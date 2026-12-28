@@ -1,0 +1,433 @@
+// RustyPhotos Viewer (Phase 1 v0.1)
+// Tokens follow docs/UI.md: Segoe UI Variable (OS font), #1C1C1C dark / #F3F3F3 light,
+// spacing 4/8/12/16/24, radius 4 controls / 8 surfaces, quiet photo-first chrome.
+
+component ToolbarButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> dark-mode: true;
+    callback clicked;
+
+    min-width: 36px;
+    height: 32px;
+    border-radius: 4px;
+    background: active
+        ? (dark-mode ? #2b579a : #0067c0)
+        : (touch.pressed
+            ? (dark-mode ? #383838 : #dcdcdc)
+            : (touch.has-hover
+                ? (dark-mode ? #2d2d2d : #e5e5e5)
+                : transparent));
+
+    animate background { duration: 83ms; easing: ease-out; }
+
+    Text {
+        text: root.label;
+        color: active ? #ffffff : (dark-mode ? #f0f0f0 : #1a1a1a);
+        font-family: "Segoe UI Variable Text";
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: root.window-title;
+    min-width: 820px;
+    min-height: 540px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: dark-mode ? #1c1c1c : #f3f3f3;
+
+    in-out property <string> window-title: "RustyPhotos";
+    in-out property <bool> dark-mode: true;
+    in-out property <bool> has-image: false;
+    in-out property <bool> loading: false;
+    in-out property <bool> show-info: false;
+    in-out property <string> error-message: "";
+
+    in-out property <image> current-image;
+    in-out property <float> zoom-factor: 1.0;
+    in-out property <string> zoom-label: "Fit";
+    in-out property <int> rotation-deg: 0;
+    in-out property <bool> flip-h: false;
+
+    in-out property <string> file-name: "";
+    in-out property <string> file-path: "";
+    in-out property <string> file-format: "";
+    in-out property <string> image-dimensions: "";
+    in-out property <string> file-size: "";
+    in-out property <string> camera-info: "—";
+    in-out property <string> orientation-info: "Normal";
+    in-out property <string> folder-position: "";
+    in-out property <bool> can-navigate: false;
+
+    callback open-file;
+    callback prev-image;
+    callback next-image;
+    callback zoom-in;
+    callback zoom-out;
+    callback zoom-fit;
+    callback zoom-actual;
+    callback rotate-left;
+    callback rotate-right;
+    callback toggle-flip-h;
+    callback toggle-info;
+    callback toggle-theme;
+
+    property <color> chrome-bg: dark-mode ? #242424 : #fafafa;
+    property <color> border-col: dark-mode ? #333333 : #e0e0e0;
+    property <color> text-primary: dark-mode ? #f3f3f3 : #1c1c1c;
+    property <color> text-muted: dark-mode ? #a6a6a6 : #5f5f5f;
+
+    forward-focus: key-handler;
+
+    key-handler := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control && event.text == "o") {
+                root.open-file();
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.Back) {
+                root.prev-image();
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == " ") {
+                root.next-image();
+                return accept;
+            }
+            if (event.text == "+" || event.text == "=") {
+                root.zoom-in();
+                return accept;
+            }
+            if (event.text == "-") {
+                root.zoom-out();
+                return accept;
+            }
+            if (event.text == "0") {
+                root.zoom-fit();
+                return accept;
+            }
+            if (event.text == "1") {
+                root.zoom-actual();
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R") {
+                root.rotate-right();
+                return accept;
+            }
+            if (event.text == "f" || event.text == "F") {
+                root.toggle-flip-h();
+                return accept;
+            }
+            if (event.text == "i" || event.text == "I") {
+                root.toggle-info();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            // Top Command Bar
+            Rectangle {
+                height: 48px;
+                background: chrome-bg;
+                border-width: 0px;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        ToolbarButton {
+                            label: "Open";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.open-file(); }
+                        }
+                        if can-navigate : ToolbarButton {
+                            label: "Prev";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.prev-image(); }
+                        }
+                        if can-navigate : ToolbarButton {
+                            label: "Next";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.next-image(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: center;
+
+                        if has-image : ToolbarButton {
+                            label: "−";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.zoom-out(); }
+                        }
+                        if has-image : ToolbarButton {
+                            label: root.zoom-label;
+                            dark-mode: root.dark-mode;
+                            clicked => { root.zoom-fit(); }
+                        }
+                        if has-image : ToolbarButton {
+                            label: "+";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.zoom-in(); }
+                        }
+                        if has-image : ToolbarButton {
+                            label: "100%";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.zoom-actual(); }
+                        }
+                        if has-image : ToolbarButton {
+                            label: "↺";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.rotate-left(); }
+                        }
+                        if has-image : ToolbarButton {
+                            label: "↻";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.rotate-right(); }
+                        }
+                        if has-image : ToolbarButton {
+                            label: "Flip";
+                            active: root.flip-h;
+                            dark-mode: root.dark-mode;
+                            clicked => { root.toggle-flip-h(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+
+                        ToolbarButton {
+                            label: "Info";
+                            active: root.show-info;
+                            dark-mode: root.dark-mode;
+                            clicked => { root.toggle-info(); }
+                        }
+                        ToolbarButton {
+                            label: root.dark-mode ? "Light" : "Dark";
+                            dark-mode: root.dark-mode;
+                            clicked => { root.toggle-theme(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: border-col;
+                }
+            }
+
+            // Main Canvas + Optional Info Pane
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    background: dark-mode ? #1c1c1c : #f3f3f3;
+
+                    if has-image : Image {
+                        source: root.current-image;
+                        image-fit: contain;
+                        width: parent.width * root.zoom-factor;
+                        height: parent.height * root.zoom-factor;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    if !has-image && !loading && error-message == "" : VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+                        padding: 24px;
+
+                        Text {
+                            text: "RustyPhotos";
+                            font-family: "Segoe UI Variable Display";
+                            font-size: 28px;
+                            color: text-primary;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Fast, offline-first photo viewer. Originals are never modified.";
+                            font-family: "Segoe UI Variable Text";
+                            font-size: 14px;
+                            color: text-muted;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            ToolbarButton {
+                                label: "Open Image (Ctrl+O)";
+                                active: true;
+                                dark-mode: root.dark-mode;
+                                min-width: 168px;
+                                clicked => { root.open-file(); }
+                            }
+                        }
+                    }
+
+                    if loading : Text {
+                        text: "Loading…";
+                        font-family: "Segoe UI Variable Text";
+                        font-size: 14px;
+                        color: text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    if !loading && error-message != "" : VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        padding: 24px;
+
+                        Text {
+                            text: "Could not open image";
+                            font-family: "Segoe UI Variable Display";
+                            font-size: 18px;
+                            color: text-primary;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.error-message;
+                            font-family: "Segoe UI Variable Text";
+                            font-size: 12px;
+                            color: text-muted;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Toggleable Info Side Pane
+                if show-info : Rectangle {
+                    width: 280px;
+                    background: chrome-bg;
+
+                    Rectangle {
+                        x: 0;
+                        width: 1px;
+                        background: border-col;
+                    }
+
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        alignment: start;
+
+                        Text {
+                            text: "File Info";
+                            font-family: "Segoe UI Variable Display";
+                            font-size: 18px;
+                            color: text-primary;
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Name"; font-size: 12px; color: text-muted; }
+                            Text { text: file-name == "" ? "—" : file-name; font-size: 12px; color: text-primary; wrap: word-wrap; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Format"; font-size: 12px; color: text-muted; }
+                            Text { text: file-format == "" ? "—" : file-format; font-size: 12px; color: text-primary; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Dimensions"; font-size: 12px; color: text-muted; }
+                            Text { text: image-dimensions == "" ? "—" : image-dimensions; font-size: 12px; color: text-primary; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "File Size"; font-size: 12px; color: text-muted; }
+                            Text { text: file-size == "" ? "—" : file-size; font-size: 12px; color: text-primary; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Camera"; font-size: 12px; color: text-muted; }
+                            Text { text: camera-info; font-size: 12px; color: text-primary; wrap: word-wrap; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "EXIF Orientation"; font-size: 12px; color: text-muted; }
+                            Text { text: orientation-info; font-size: 12px; color: text-primary; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Path"; font-size: 12px; color: text-muted; }
+                            Text { text: file-path == "" ? "—" : file-path; font-size: 12px; color: text-muted; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Status Bar
+            Rectangle {
+                height: 32px;
+                background: chrome-bg;
+
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: border-col;
+                }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 16px;
+                    alignment: space-between;
+
+                    Text {
+                        text: file-name == "" ? "No image open" : file-name;
+                        font-family: "Segoe UI Variable Text";
+                        font-size: 12px;
+                        color: text-muted;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Text {
+                            text: root.folder-position;
+                            font-family: "Segoe UI Variable Text";
+                            font-size: 12px;
+                            color: text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.image-dimensions;
+                            font-family: "Segoe UI Variable Text";
+                            font-size: 12px;
+                            color: text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.file-format;
+                            font-family: "Segoe UI Variable Text";
+                            font-size: 12px;
+                            color: text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

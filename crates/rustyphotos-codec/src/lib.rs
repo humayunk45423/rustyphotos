@@ -1,0 +1,266 @@
+//! Safe image probing, EXIF orientation, and RGBA8 decoding for `RustyPhotos`.
+//!
+//! Enforces `AGENTS.md` and `codec-integration` invariants:
+//! - Probe dimensions before allocating pixel buffers.
+//! - Reject decompression bombs exceeding [`DEFAULT_MAX_DECODE_PIXELS`].
+//! - Apply EXIF orientation on display copy; never mutate original files.
+//! - Zero `unsafe` code.
+
+pub mod error;
+pub mod meta;
+
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+
+use image::{DynamicImage, ImageReader};
+use rustyphotos_contracts::{
+    DEFAULT_MAX_DECODE_PIXELS, Dimensions, ImageFormat, MetadataSnapshot, Orientation,
+};
+
+pub use error::{CodecError, Result};
+pub use meta::parse_exif_best_effort;
+
+/// Decoded RGBA8 image ready for GPU upload or preview display.
+#[derive(Debug, Clone)]
+pub struct DecodedImage {
+    /// Detected format.
+    pub format: ImageFormat,
+    /// Post-orientation width in pixels.
+    pub width: u32,
+    /// Post-orientation height in pixels.
+    pub height: u32,
+    /// Tightly packed RGBA8 pixels (`width * height * 4` bytes).
+    pub rgba: Vec<u8>,
+    /// File size on disk in bytes.
+    pub file_size_bytes: u64,
+    /// Best-effort extracted metadata snapshot.
+    pub metadata: MetadataSnapshot,
+}
+
+/// Detects [`ImageFormat`] from file extension (fast filter for folder listing).
+pub fn format_from_path(path: &Path) -> ImageFormat {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("jpg" | "jpeg" | "jpe" | "jfif") => ImageFormat::Jpeg,
+        Some("png" | "apng") => ImageFormat::Png,
+        Some("gif") => ImageFormat::Gif,
+        Some("bmp" | "dib") => ImageFormat::Bmp,
+        Some("tif" | "tiff") => ImageFormat::Tiff,
+        Some("webp") => ImageFormat::WebP,
+        Some("avif") => ImageFormat::Avif,
+        Some("heic" | "heif") => ImageFormat::Heic,
+        Some("jxl") => ImageFormat::Jxl,
+        Some("svg" | "svgz") => ImageFormat::Svg,
+        Some("ico") => ImageFormat::Ico,
+        Some("dds") => ImageFormat::Dds,
+        Some("psd") => ImageFormat::PsdPreview,
+        Some("dng" | "cr2" | "cr3" | "nef" | "nrw" | "arw" | "raf" | "orf" | "rw2") => {
+            ImageFormat::Raw
+        }
+        _ => ImageFormat::Unknown,
+    }
+}
+
+/// Returns `true` if the path extension belongs to a viewable image format.
+pub fn is_supported_extension(path: &Path) -> bool {
+    !matches!(format_from_path(path), ImageFormat::Unknown)
+}
+
+/// Human-readable label for an [`ImageFormat`].
+pub fn format_label(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Jpeg => "JPEG",
+        ImageFormat::Png => "PNG",
+        ImageFormat::Gif => "GIF",
+        ImageFormat::Bmp => "BMP",
+        ImageFormat::Tiff => "TIFF",
+        ImageFormat::WebP => "WebP",
+        ImageFormat::Avif => "AVIF",
+        ImageFormat::Heic => "HEIC",
+        ImageFormat::Jxl => "JPEG XL",
+        ImageFormat::Svg => "SVG",
+        ImageFormat::Ico => "ICO",
+        ImageFormat::Dds => "DDS",
+        ImageFormat::PsdPreview => "PSD",
+        ImageFormat::Raw => "RAW",
+        ImageFormat::Unknown => "Unknown",
+    }
+}
+
+/// Decodes an image file from disk with dimension safety caps and EXIF orientation.
+///
+/// # Errors
+/// Returns [`CodecError`] for IO failures, unsupported formats, corrupt files,
+/// or dimensions exceeding `DEFAULT_MAX_DECODE_PIXELS`.
+pub fn decode_file(path: &Path) -> Result<DecodedImage> {
+    let format = format_from_path(path);
+    match format {
+        ImageFormat::Heic => {
+            return Err(CodecError::UnsupportedDecoder {
+                format: "HEIC/HEIF",
+                requirement: "Windows Imaging Component (WIC) HEIF extension (MSVC build)",
+            });
+        }
+        ImageFormat::Avif => {
+            return Err(CodecError::UnsupportedDecoder {
+                format: "AVIF",
+                requirement: "AVIF decoder feature (planned in Phase 1 update)",
+            });
+        }
+        ImageFormat::Jxl => {
+            return Err(CodecError::UnsupportedDecoder {
+                format: "JPEG XL",
+                requirement: "jxl-oxide integration (planned in Phase 1 update)",
+            });
+        }
+        ImageFormat::Svg => {
+            return Err(CodecError::UnsupportedDecoder {
+                format: "SVG",
+                requirement: "resvg integration (planned in Phase 1 update)",
+            });
+        }
+        ImageFormat::Raw => {
+            return Err(CodecError::UnsupportedDecoder {
+                format: "RAW",
+                requirement: "rawler license verification & integration (Phase 1)",
+            });
+        }
+        ImageFormat::PsdPreview => {
+            return Err(CodecError::UnsupportedDecoder {
+                format: "PSD",
+                requirement: "PSD preview extractor (planned in Phase 1 update)",
+            });
+        }
+        _ => {}
+    }
+
+    let bytes = fs::read(path).map_err(|source| CodecError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let file_size_bytes = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    decode_bytes(path, format, &bytes, file_size_bytes)
+}
+
+/// Decodes raw image bytes with pre-allocation dimension checks and EXIF orientation.
+///
+/// # Errors
+/// Returns [`CodecError`] if the image is corrupt or exceeds [`DEFAULT_MAX_DECODE_PIXELS`].
+pub fn decode_bytes(
+    path: &Path,
+    hint: ImageFormat,
+    bytes: &[u8],
+    file_size_bytes: u64,
+) -> Result<DecodedImage> {
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| CodecError::Decode {
+            path: path.to_path_buf(),
+            message: e.to_string(),
+        })?;
+
+    let detected = reader.format().map_or(hint, map_image_format);
+    let (w, h) = reader.into_dimensions().map_err(|e| CodecError::Decode {
+        path: path.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    let dims = Dimensions::try_new(w, h, DEFAULT_MAX_DECODE_PIXELS)?;
+    let _expected_bytes = dims.checked_byte_len(4)?;
+
+    let metadata = parse_exif_best_effort(bytes);
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| CodecError::Decode {
+            path: path.to_path_buf(),
+            message: e.to_string(),
+        })?;
+
+    let decoded = reader.decode().map_err(|e| CodecError::Decode {
+        path: path.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    let oriented = apply_orientation(decoded, metadata.orientation);
+    let rgba_img = oriented.to_rgba8();
+    let (width, height) = rgba_img.dimensions();
+
+    Ok(DecodedImage {
+        format: detected,
+        width,
+        height,
+        rgba: rgba_img.into_raw(),
+        file_size_bytes,
+        metadata,
+    })
+}
+
+fn apply_orientation(img: DynamicImage, orientation: Orientation) -> DynamicImage {
+    match orientation {
+        Orientation::Normal => img,
+        Orientation::FlipHorizontal => img.fliph(),
+        Orientation::Rotate180 => img.rotate180(),
+        Orientation::FlipVertical => img.flipv(),
+        Orientation::Transpose => img.rotate90().fliph(),
+        Orientation::Rotate90Cw => img.rotate90(),
+        Orientation::Transverse => img.rotate270().fliph(),
+        Orientation::Rotate270Cw => img.rotate270(),
+    }
+}
+
+fn map_image_format(fmt: image::ImageFormat) -> ImageFormat {
+    match fmt {
+        image::ImageFormat::Png => ImageFormat::Png,
+        image::ImageFormat::Jpeg => ImageFormat::Jpeg,
+        image::ImageFormat::Gif => ImageFormat::Gif,
+        image::ImageFormat::WebP => ImageFormat::WebP,
+        image::ImageFormat::Tiff => ImageFormat::Tiff,
+        image::ImageFormat::Bmp => ImageFormat::Bmp,
+        image::ImageFormat::Ico => ImageFormat::Ico,
+        image::ImageFormat::Dds => ImageFormat::Dds,
+        image::ImageFormat::Avif => ImageFormat::Avif,
+        _ => ImageFormat::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageBuffer, Rgba};
+
+    #[test]
+    fn round_trip_generated_png() -> Result<()> {
+        let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_fn(32, 16, |x, y| {
+            Rgba([
+                u8::try_from(x * 8).unwrap_or(0),
+                u8::try_from(y * 16).unwrap_or(0),
+                128,
+                255,
+            ])
+        });
+        let mut encoded = Vec::new();
+        let write_ok = img.write_to(&mut Cursor::new(&mut encoded), image::ImageFormat::Png);
+        assert!(write_ok.is_ok());
+
+        let decoded = decode_bytes(
+            Path::new("generated.png"),
+            ImageFormat::Png,
+            &encoded,
+            u64::try_from(encoded.len()).unwrap_or(0),
+        )?;
+        assert_eq!(decoded.format, ImageFormat::Png);
+        assert_eq!(decoded.width, 32);
+        assert_eq!(decoded.height, 16);
+        assert_eq!(decoded.rgba.len(), 32 * 16 * 4);
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_bytes_fail_cleanly_without_panic() {
+        let garbage = b"not a valid image payload at all";
+        let res = decode_bytes(Path::new("corrupt.jpg"), ImageFormat::Jpeg, garbage, 32);
+        assert!(res.is_err());
+    }
+}

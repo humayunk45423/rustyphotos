@@ -1,0 +1,65 @@
+# RustyPhotos Offline AI Model Registry
+# Rule: Every entry MUST have a verified permissive license, pinned source URL,
+# opset version, SHA-256 hash, and accompanying license file before `enabled = true`.
+# Banned: RMBG-1.4/2.0, InsightFace weights, Depth Anything V2 Base/Large/Giant,
+# and any non-commercial (NC), no-derivatives (ND), research-only, or unlicensed weights.
+
+schema_version = 1
+
+# No models are enabled yet. Entries are populated after Phase 4 license-audit and
+# ONNX export/verification (see docs/research/ai-models-licenses.md).
+
+[[models]]
+id = "birefnet-lite"
+task = "background_removal"
+license = "MIT"
+status = "candidate"
+enabled = false
+url = ""
+sha256 = ""
+opset = 0
+license_url = "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE"
+
+[[models]]
+id = "depth-anything-v2-small"
+task = "depth_estimation"
+license = "Apache-2.0"
+status = "candidate"
+enabled = false
+url = ""
+sha256 = ""
+opset = 0
+license_url = "https://github.com/DepthAnything/Depth-Anything-V2/blob/main/LICENSE"
+
+[[models]]
+id = "yunet-face-detect"
+task = "face_detection"
+license = "MIT"
+status = "candidate"
+enabled = false
+url = ""
+sha256 = ""
+opset = 0
+license_url = "https://github.com/opencv/opencv_zoo/blob/main/LICENSE"
+
+[[models]]
+id = "sface-face-recognition"
+task = "face_recognition"
+license = "Apache-2.0"
+status = "candidate"
+enabled = false
+url = ""
+sha256 = ""
+opset = 0
+license_url = "https://github.com/opencv/opencv_zoo/blob/main/LICENSE"
+
+[[models]]
+id = "siglip-2"
+task = "semantic_search"
+license = "Apache-2.0"
+status = "candidate"
+enabled = false
+url = ""
+sha256 = ""
+opset = 0
+license_url = "https://github.com/google-research/big_vision/blob/main/LICENSE"

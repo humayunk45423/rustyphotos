@@ -1,0 +1,31 @@
+# Rust build artifacts
+/target/
+*.rs.bk
+*.pdb
+
+# Cargo machine-local overrides (e.g., target-dir on D:\)
+/.cargo/config.local.toml
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+
+# Local models, caches, and benchmark corpora (large / user-downloaded)
+/models/cache/
+/models/downloads/
+/benches/corpus/
+*.onnx
+*.bin
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Logs and temporary outputs
+*.log
+/tmp/
+/scratch/
+/dist/

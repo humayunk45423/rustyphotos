@@ -1,0 +1,92 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/rustyphotos-contracts",
+    "crates/rustyphotos-codec",
+    "crates/rustyphotos-app",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.98"
+license = "GPL-3.0-or-later"
+authors = ["Humayoun Kobir"]
+repository = "https://github.com/humayunk45423/rustyphotos"
+
+[workspace.dependencies]
+# Core error & serialization
+anyhow = "1.0.105"
+thiserror = "2.0.27"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Hashing, parallelism, tracing
+blake3 = "1.8.9"
+crossbeam-channel = "0.5.17"
+rayon = "1.12.0"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+# UI & GPU (pinned to match Slint 1.19.1 unstable-wgpu-30)
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg-wgpu",
+    "renderer-software",
+    "accessibility",
+] }
+slint-build = "1.19.1"
+rfd = "0.18.0"
+kamadak-exif = "0.6.2"
+zune-core = "0.5.6"
+wgpu = "30.0.2"
+winit = "0.30.13"
+
+# Windows platform
+windows = "0.101.0"
+
+# Imaging (pure Rust first; native codecs evaluated behind features)
+image = { version = "0.25.10", default-features = false }
+zune-jpeg = "0.5.19"
+jxl-oxide = "0.12.6"
+resvg = "0.51.0"
+
+# Library catalog
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+# Testing & benchmarks
+criterion = "0.8.2"
+proptest = "1.12.0"
+
+# Internal crates
+rustyphotos-contracts = { path = "crates/rustyphotos-contracts" }
+rustyphotos-codec = { path = "crates/rustyphotos-codec" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "warn"
+unimplemented = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[profile.bench]
+inherits = "release"
+debug = true
+strip = "none"

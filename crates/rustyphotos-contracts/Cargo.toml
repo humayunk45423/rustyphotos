@@ -1,0 +1,17 @@
+[package]
+name = "rustyphotos-contracts"
+description = "Shared cross-crate types, edit-graph schema, cancellation tokens, and performance budget contracts for RustyPhotos."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

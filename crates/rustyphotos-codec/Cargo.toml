@@ -1,0 +1,19 @@
+[package]
+name = "rustyphotos-codec"
+description = "Safe, dimension-checked image probing, EXIF orientation, and decoding pipeline for RustyPhotos."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+image = { workspace = true, features = ["png", "gif", "bmp", "tiff", "webp", "ico", "jpeg", "dds"] }
+kamadak-exif.workspace = true
+rustyphotos-contracts.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
