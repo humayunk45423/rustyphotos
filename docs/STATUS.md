@@ -1,21 +1,23 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Release:** `v1.0.0` (Offline-first Windows photo viewer)
+**Current Build:** `v1.1.0` (Fluent 2 UI overhaul — built & visually screenshot-verified locally)
 
-## Shipped in `v1.0.0`
-- [x] License: canonical **GNU GPL v3.0 (`GPL-3.0-or-later`)**
-- [x] Governance & OSS docs: `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY.md`, `.github/workflows/ci.yml`, `.github/ISSUE_TEMPLATE/`
-- [x] `crates/rustyphotos-contracts`: shared cross-crate contracts, 9/9 performance budget constants, edit-graph schema v1, `CancelToken` (7/7 unit tests passing, zero `unsafe`)
-- [x] `crates/rustyphotos-codec`: dimension-bomb-safe probing, EXIF orientation, PNG/JPEG/GIF/BMP/TIFF/WebP/ICO/DDS decoding (2/2 unit tests passing, zero `unsafe`)
-- [x] `crates/rustyphotos-app`: Slint Fluent dark/light viewer (`rustyphotos.exe`), background decode thread, keyboard shortcuts, zoom/fit/100%/rotate/flip, folder navigation, Info pane
-- [x] `clippy --workspace --all-targets -- -D warnings` clean
-- [x] `cargo deny check advisories bans licenses sources` passing (exit 0)
-- [x] Packaged locally with Inno Setup 6.7.3 (`RustyPhotos-Setup-1.0.0-x64.exe` + portable `rustyphotos.exe` + `SHA256SUMS.txt`)
+## Shipped in `v1.1.0`
+- [x] Crisp original **vector SVG `<Path>` icons** (`ui/icons.slint`, explicit `fill: transparent` — zero Unicode tofu boxes)
+- [x] Proper Windows 11 Fluent 2 scale (`13–15px` labels, `36px` rounded pills, borders, Dark/Light theme synced to Slint `Palette.color-scheme`)
+- [x] **Viewer mode:** mouse-wheel zoom, drag-to-pan, double-click Fit/100%, floating circular Prev/Next arrows, scrollable thumbnail filmstrip (lazy LRU cache for large 3,400+ photo folders), Slideshow (3s), Fullscreen (`F11`), toast banners
+- [x] **Gallery mode:** responsive visual thumbnail card grid with live search input, Favorites filter, Name/Size/Date sort, `Open Folder` picker
+- [x] **Live Non-Destructive Edit mode:** 9 parallel (`rayon`) sliders (Exposure, Brightness, Contrast, Highlights, Shadows, Saturation, Warmth, Sharpness, Vignette), 10 one-click filter presets + strength, 6 centered crop aspect ratios, Rotate L/R, Flip H/V, hold `Compare`, `Reset`, `Save Copy…` (originals never modified)
+- [x] **Info & Histogram drawer:** live RGB + Luminance histogram, file properties, megapixels, camera/lens/ISO/aperture/shutter/focal length/date EXIF, `Reveal in Explorer`, `Copy Path`, `Copy Image`, `Delete to Recycle Bin` (with confirmation bar)
+- [x] Persistent local Favorites & theme (`%LOCALAPPDATA%\RustyPhotos\state.json`, zero network)
+- [x] Unit tests: **11/11 passing** (`rustyphotos-contracts`: 7, `rustyphotos-codec`: 4)
+- [x] `clippy --workspace --all-targets -- -D warnings`: **0 warnings**
+- [x] `cargo deny check advisories bans licenses sources`: **all ok** (exit 0)
 
-## Roadmap (Not Yet Implemented in `v1.0.0`)
-- [ ] Viewer idle RAM optimization (measured ~142 MB vs 120 MB target)
-- [ ] Remaining formats: AVIF, JPEG XL (`jxl-oxide`), SVG (`resvg`), PSD preview, HEIC (WIC/MSVC), RAW (pending `rawler` LGPL-2.1 `only` vs `or-later` verification)
-- [ ] Pan/drag canvas, pixel grid, thumbnail filmstrip, HDR/color management, editable metadata, Recycle Bin delete, print/share/wallpaper
-- [ ] Library/SQLite catalog, timeline, albums, search, duplicates, Locked Folder
-- [ ] Non-destructive Simple & Pro Editor, Vector tools, Offline AI, Memories & Video Studio, WASM plugins, CLI/MCP, code signing
+## Next Toward Full v2.0 Production
+- [ ] Viewer RAM optimization (measured ~247 MB with preview + thumbs + Slint renderer; target `<= 120 MB` idle)
+- [ ] Additional formats: AVIF, JPEG XL (`jxl-oxide`), SVG (`resvg`), PSD preview, HEIC (WIC/MSVC), Camera RAW
+- [ ] Persistent SQLite library catalog (`L01`–`L04`), timeline scrubber, albums, smart search
+- [ ] Free-form interactive crop handle box, undo/redo history stack, sidecar persistence (`.rphoto`)
+- [ ] Offline AI, Memories/Video Studio, Vector tools, WASM plugins, CLI/MCP, code signing

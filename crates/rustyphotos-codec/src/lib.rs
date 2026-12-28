@@ -1,4 +1,4 @@
-//! Safe image probing, EXIF orientation, and RGBA8 decoding for `RustyPhotos`.
+//! Safe image probing, EXIF orientation, editing, histogram, and decoding for `RustyPhotos`.
 //!
 //! Enforces `AGENTS.md` and `codec-integration` invariants:
 //! - Probe dimensions before allocating pixel buffers.
@@ -6,6 +6,7 @@
 //! - Apply EXIF orientation on display copy; never mutate original files.
 //! - Zero `unsafe` code.
 
+pub mod editor;
 pub mod error;
 pub mod meta;
 
@@ -18,8 +19,12 @@ use rustyphotos_contracts::{
     DEFAULT_MAX_DECODE_PIXELS, Dimensions, ImageFormat, MetadataSnapshot, Orientation,
 };
 
+pub use editor::{
+    CropPreset, EditParams, FilterPreset, apply_edits, decode_thumbnail, make_preview,
+    render_histogram_rgba, save_rgba_copy,
+};
 pub use error::{CodecError, Result};
-pub use meta::parse_exif_best_effort;
+pub use meta::{ExifDetails, parse_exif_best_effort, parse_exif_full};
 
 /// Decoded RGBA8 image ready for GPU upload or preview display.
 #[derive(Debug, Clone)]
@@ -36,6 +41,8 @@ pub struct DecodedImage {
     pub file_size_bytes: u64,
     /// Best-effort extracted metadata snapshot.
     pub metadata: MetadataSnapshot,
+    /// Extended EXIF camera exposure details.
+    pub exif_details: ExifDetails,
 }
 
 /// Detects [`ImageFormat`] from file extension (fast filter for folder listing).
@@ -68,6 +75,21 @@ pub fn format_from_path(path: &Path) -> ImageFormat {
 /// Returns `true` if the path extension belongs to a viewable image format.
 pub fn is_supported_extension(path: &Path) -> bool {
     !matches!(format_from_path(path), ImageFormat::Unknown)
+}
+
+/// Returns `true` if the file format is decoded in `v1.x` today.
+pub fn is_decodable_now(path: &Path) -> bool {
+    matches!(
+        format_from_path(path),
+        ImageFormat::Jpeg
+            | ImageFormat::Png
+            | ImageFormat::Gif
+            | ImageFormat::Bmp
+            | ImageFormat::Tiff
+            | ImageFormat::WebP
+            | ImageFormat::Ico
+            | ImageFormat::Dds
+    )
 }
 
 /// Human-readable label for an [`ImageFormat`].
@@ -108,31 +130,31 @@ pub fn decode_file(path: &Path) -> Result<DecodedImage> {
         ImageFormat::Avif => {
             return Err(CodecError::UnsupportedDecoder {
                 format: "AVIF",
-                requirement: "AVIF decoder feature (planned in Phase 1 update)",
+                requirement: "AVIF decoder integration (planned)",
             });
         }
         ImageFormat::Jxl => {
             return Err(CodecError::UnsupportedDecoder {
                 format: "JPEG XL",
-                requirement: "jxl-oxide integration (planned in Phase 1 update)",
+                requirement: "jxl-oxide integration (planned)",
             });
         }
         ImageFormat::Svg => {
             return Err(CodecError::UnsupportedDecoder {
                 format: "SVG",
-                requirement: "resvg integration (planned in Phase 1 update)",
+                requirement: "resvg integration (planned)",
             });
         }
         ImageFormat::Raw => {
             return Err(CodecError::UnsupportedDecoder {
                 format: "RAW",
-                requirement: "rawler license verification & integration (Phase 1)",
+                requirement: "rawler license verification & integration (planned)",
             });
         }
         ImageFormat::PsdPreview => {
             return Err(CodecError::UnsupportedDecoder {
                 format: "PSD",
-                requirement: "PSD preview extractor (planned in Phase 1 update)",
+                requirement: "PSD preview extractor (planned)",
             });
         }
         _ => {}
@@ -171,7 +193,7 @@ pub fn decode_bytes(
     let dims = Dimensions::try_new(w, h, DEFAULT_MAX_DECODE_PIXELS)?;
     let _expected_bytes = dims.checked_byte_len(4)?;
 
-    let metadata = parse_exif_best_effort(bytes);
+    let (metadata, exif_details) = parse_exif_full(bytes);
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| CodecError::Decode {
@@ -194,6 +216,7 @@ pub fn decode_bytes(
         rgba: rgba_img.into_raw(),
         file_size_bytes,
         metadata,
+        exif_details,
     })
 }
 

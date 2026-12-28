@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 image = { workspace = true, features = ["png", "gif", "bmp", "tiff", "webp", "ico", "jpeg", "dds"] }
 kamadak-exif.workspace = true
+rayon.workspace = true
 rustyphotos-contracts.workspace = true
 thiserror.workspace = true
 

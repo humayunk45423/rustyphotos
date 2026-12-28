@@ -1,0 +1,301 @@
+// Reusable Windows 11 Fluent 2 controls for RustyPhotos.
+// Proper scale: 13-14px labels, 36px min hit targets, subtle borders, crisp focus states.
+
+import { VectorIcon } from "icons.slint";
+
+export global Theme {
+    in-out property <bool> dark: true;
+
+    out property <color> canvas-bg: dark ? #141414 : #f0f0f0;
+    out property <color> surface-bg: dark ? #1f1f1f : #fbfbfb;
+    out property <color> card-bg: dark ? #2a2a2a : #ffffff;
+    out property <color> hover-bg: dark ? #333333 : #eaeaea;
+    out property <color> pressed-bg: dark ? #3d3d3d : #dcdcdc;
+    out property <color> border-subtle: dark ? #343434 : #dedede;
+    out property <color> border-strong: dark ? #474747 : #c6c6c6;
+    out property <color> text-primary: dark ? #f5f5f5 : #181818;
+    out property <color> text-muted: dark ? #adadad : #5c5c5c;
+    out property <color> accent: dark ? #4cc2ff : #0067c0;
+    out property <color> accent-text: dark ? #0a0a0a : #ffffff;
+    out property <color> danger: #e5484d;
+    out property <color> heart-active: #ff5c8a;
+}
+
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> label: "";
+    in property <bool> active: false;
+    in property <bool> filled-icon: false;
+    in property <bool> danger: false;
+    in property <bool> show-border: false;
+    in property <color> icon-tint: transparent;
+    callback clicked;
+
+    height: 36px;
+    min-width: label == "" ? 36px : 0px;
+    border-radius: 6px;
+    border-width: (active || show-border) ? 1px : 0px;
+    border-color: active ? Theme.accent : Theme.border-subtle;
+    background: active
+        ? (Theme.dark ? #1c3a4c : #e6f2fc)
+        : (touch.pressed ? Theme.pressed-bg
+        : (touch.has-hover ? Theme.hover-bg : transparent));
+
+    animate background { duration: 83ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: label == "" ? 9px : 11px;
+        padding-right: label == "" ? 9px : 12px;
+        spacing: 7px;
+        alignment: center;
+
+        if icon != "" : VectorIcon {
+            kind: root.icon;
+            filled: root.filled-icon;
+            icon-size: 17px;
+            y: (parent.height - self.height) / 2;
+            icon-color: root.icon-tint != transparent
+                ? root.icon-tint
+                : (danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary));
+        }
+        if label != "" : Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px;
+            font-weight: active ? 600 : 400;
+            color: danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary);
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: label == "" ? icon : label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component PrimaryBtn inherits Rectangle {
+    in property <string> icon: "";
+    in property <string> label;
+    in property <bool> danger: false;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 6px;
+    background: danger
+        ? (touch.pressed ? #c4363b : (touch.has-hover ? #eb5a5e : Theme.danger))
+        : (touch.pressed ? (Theme.dark ? #359cd6 : #00549e)
+        : (touch.has-hover ? (Theme.dark ? #63cbff : #1077d1) : Theme.accent));
+
+    animate background { duration: 83ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 16px;
+        spacing: 7px;
+        alignment: center;
+
+        if icon != "" : VectorIcon {
+            kind: root.icon;
+            icon-size: 16px;
+            y: (parent.height - self.height) / 2;
+            icon-color: danger ? #ffffff : Theme.accent-text;
+        }
+        Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px;
+            font-weight: 600;
+            color: danger ? #ffffff : Theme.accent-text;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ModeTab inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+
+    height: 32px;
+    border-radius: 5px;
+    background: selected
+        ? Theme.card-bg
+        : (touch.has-hover ? Theme.hover-bg : transparent);
+    border-width: selected ? 1px : 0px;
+    border-color: Theme.border-subtle;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 13px;
+        spacing: 6px;
+        alignment: center;
+
+        VectorIcon {
+            kind: root.icon;
+            icon-size: 15px;
+            y: (parent.height - self.height) / 2;
+            icon-color: selected ? Theme.accent : Theme.text-muted;
+        }
+        Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px;
+            font-weight: selected ? 600 : 500;
+            color: selected ? Theme.text-primary : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        accessible-role: tab;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AdjSlider inherits VerticalLayout {
+    in property <string> label;
+    in property <float> value: 0.0;
+    in property <float> min-val: -1.0;
+    in property <float> max-val: 1.0;
+    in property <string> value-text: "0";
+    callback changed(float);
+    callback reset-requested;
+
+    spacing: 5px;
+
+    HorizontalLayout {
+        alignment: space-between;
+        Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px;
+            color: Theme.text-primary;
+        }
+        Text {
+            text: root.value-text;
+            font-family: "Segoe UI Variable Text";
+            font-size: 12px;
+            font-weight: 600;
+            color: Math.abs(root.value) > 0.005 ? Theme.accent : Theme.text-muted;
+        }
+    }
+
+    track-wrap := Rectangle {
+        height: 22px;
+        background: transparent;
+
+        property <float> ratio: Math.clamp((root.value - root.min-val) / Math.max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
+        property <float> zero-ratio: Math.clamp((0.0 - root.min-val) / Math.max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
+
+        Rectangle {
+            y: 9px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.dark ? #3d3d3d : #d2d2d2;
+        }
+
+        // Active fill from zero point (or left edge) to thumb
+        Rectangle {
+            y: 9px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.accent;
+            x: (parent.width - 14px) * Math.min(parent.ratio, parent.zero-ratio) + 7px;
+            width: Math.max(0px, (parent.width - 14px) * Math.abs(parent.ratio - parent.zero-ratio));
+        }
+
+        Rectangle {
+            x: (parent.width - 14px) * parent.ratio;
+            y: 4px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: Theme.dark ? #f5f5f5 : #ffffff;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down || (self.pressed && event.kind == PointerEventKind.move)) {
+                    let frac = Math.clamp((self.mouse-x - 7px) / Math.max(1px, parent.width - 14px), 0.0, 1.0);
+                    root.changed(root.min-val + frac * (root.max-val - root.min-val));
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    let frac = Math.clamp((self.mouse-x - 7px) / Math.max(1px, parent.width - 14px), 0.0, 1.0);
+                    root.changed(root.min-val + frac * (root.max-val - root.min-val));
+                }
+            }
+            double-clicked => {
+                root.reset-requested();
+            }
+        }
+    }
+}
+
+export component InfoRow inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 2px;
+
+    Text {
+        text: root.label;
+        font-family: "Segoe UI Variable Text";
+        font-size: 12px;
+        color: Theme.text-muted;
+    }
+    Text {
+        text: root.value == "" ? "—" : root.value;
+        font-family: "Segoe UI Variable Text";
+        font-size: 13px;
+        color: Theme.text-primary;
+        wrap: word-wrap;
+    }
+}
+
+export component ChipBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+
+    height: 34px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: selected ? Theme.accent : Theme.border-subtle;
+    background: selected
+        ? (Theme.dark ? #1c3a4c : #e6f2fc)
+        : (touch.has-hover ? Theme.hover-bg : Theme.card-bg);
+
+    Text {
+        text: root.label;
+        font-family: "Segoe UI Variable Text";
+        font-size: 12px;
+        font-weight: selected ? 600 : 500;
+        color: selected ? Theme.accent : Theme.text-primary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

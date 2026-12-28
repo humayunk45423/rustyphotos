@@ -1,6 +1,6 @@
 # RustyPhotos
 
-> **Status:** `v1.0.0` released — offline-first Windows photo viewer (`RustyPhotos-Setup-1.0.0-x64.exe` & portable `rustyphotos.exe`). Library, non-destructive Editor, Offline AI, Memories/Video, and Vector tools are tracked on the roadmap.
+> **Status:** `v1.1.0` — Offline-first Windows photo viewer, gallery grid, and live non-destructive editor (Fluent 2 UI with vector icons, filmstrip, RGB histogram, EXIF, Recycle Bin, Clipboard, Favorites).
 
 Fast, offline-first, open-source photo viewer, library, non-destructive editor, vector studio, and memories/video app for Windows — written in Rust.
 
