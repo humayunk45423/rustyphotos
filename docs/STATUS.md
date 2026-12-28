@@ -1,12 +1,13 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Release:** `v1.3.1` (Exact original logo restored; `v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` archived on Releases)
+**Current Release:** `v1.4.0` (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.3.1` archived on Releases)
 
-## Shipped in `v1.3.0`
-- [x] Decode-first startup (`62.7–110.7 ms` cold HWND), async folder scan, `zune-jpeg` SIMD path, embedded EXIF thumbnail first-frame
-- [x] **Forensic Inspector (`General | Advanced`)**: `SHA-256`, `BLAKE3`, magic mismatch alert, Shannon entropy, trailing bytes stego check, 64-byte hex dump, PNG/JPEG chunk map, all raw EXIF tags, Copy Full Forensic Report, editable `.rphoto.json` sidecar, Save Metadata-Stripped Copy
-- [x] **Windows `Auto` theme** default (`Auto → Light → Dark`)
-- [x] **Pure-vector logo** (`assets/rustyphotos.svg`, 4.4 KB vs 605 KB original) + multi-res `assets/rustyphotos.ico` embedded into `rustyphotos.exe` and Inno Setup
-- [x] Fixed empty Gallery toolbar overlap, Welcome card width, and Forensic monospace wrapping
-- [x] Tests: **17/17 passing** | `clippy -D warnings`: **0 warnings** | `cargo deny`: **all ok**
+## Shipped in `v1.4.0`
+- [x] **83–102 ms instant launch** (`winit` + `software` default renderer, parallel `<= 2560px` display downscale, lazy full-res on zoom > `1.5×`, `180 ms` thumbnail yield) — down from `1,316–1,439 ms` on `femtovg-wgpu`
+- [x] **Fixed maximized `Gallery` shrink** (`1936×1048` → `1936×1048`, `Zoomed=True`)
+- [x] **Windows 11 Fluent 2 UI** (`8px`/`12px` rounded corners, zero floating black toast, quiet status bar messages, exact original logo in titlebar/placeholders/modals)
+- [x] **Explorer-grade Gallery**: Sort By (`Name`/`Modified`/`Created`/`Size`/`Type` + `Asc/Desc`), Group By (`Date`/`Type`/`Size`/`Favorites`), Format & Size filters, safe file Rename (`F2` + modal + sidecar move)
+- [x] **Dedicated Settings modal**: Theme (`Auto`/`Light`/`Dark`), 5 Accent presets (**Rust Orange** default), Card Size, Filmstrip toggle, Wheel mode, Slideshow interval, Loop Folder, RAM/Disk cache controls, Confirm Delete, Data Folder, Updates
+- [x] **Inspector polish**: fixed `General | Advanced` tabs, widened `432px` drawer, `11–11.5px` Consolas forensic text, inline `SHA-256` & `BLAKE3` Copy buttons
+- [x] Tests: **20/20 passing** | `clippy -D warnings`: **0 warnings** | `cargo deny`: **all ok**

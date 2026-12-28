@@ -1,8 +1,12 @@
 //! `RustyPhotos` — blazing-fast, offline-first Windows photo viewer, gallery,
 //! non-destructive editor, and forensic metadata inspector.
 //!
-//! Startup path is decode-first: image decode begins *before* `MainWindow::new()`
-//! and folder scanning runs asynchronously so large folders (3,000+ photos) never stall launch.
+//! Startup & open path are ultra-fast:
+//! - Decode begins *before* `MainWindow::new()` with instant EXIF thumbnail first-frame.
+//! - Display texture is downscaled in parallel on the worker thread (`<= 2560px`) so the
+//!   UI thread never clones or uploads 48–96 MB RGBA buffers; full-res stays ready for
+//!   `100%` zoom, clipboard copy, and `Save Copy`.
+//! - Sibling thumbnail decodes yield 180 ms so the active image gets 100% I/O and CPU.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -19,22 +23,23 @@ use std::thread;
 use std::time::Duration;
 
 use actions::{
-    FolderEntry, copy_rgba_to_clipboard, copy_text_to_clipboard, format_bytes, move_to_recycle_bin,
-    reveal_in_explorer, scan_folder, sort_entries,
+    FolderEntry, GalleryFilter, copy_rgba_to_clipboard, copy_text_to_clipboard, format_bytes,
+    group_label, matches_filter, move_to_recycle_bin, rename_image_file, reveal_in_explorer,
+    scan_folder, sort_entries,
 };
 use anyhow::Result;
 use rustyphotos_codec::{
     CropPreset, DecodedImage, EditParams, FilterPreset, ForensicReport, SidecarMeta, analyze_file,
-    apply_edits, decode_fast_preview_from_bytes, decode_file, format_label, make_preview,
-    render_histogram_rgba, save_rgba_copy,
+    apply_edits, decode_fast_preview_from_bytes, decode_file, fast_downscale_rgba, format_label,
+    make_preview, render_histogram_rgba, save_rgba_copy,
 };
 use rustyphotos_contracts::CancelToken;
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
     VecModel, Weak,
 };
-use state::LocalPrefs;
-use thumbs::ThumbCache;
+use state::{LocalPrefs, ThemeMode, app_data_dir};
+use thumbs::{ThumbCache, clear_disk_cache};
 use updater::{CURRENT_VERSION, CheckOutcome, UpdateInfo};
 
 #[allow(
@@ -50,11 +55,19 @@ use updater::{CURRENT_VERSION, CheckOutcome, UpdateInfo};
 mod generated_ui {
     slint::include_modules!();
 }
-use generated_ui::{MainWindow, ThumbItem};
+use generated_ui::{GalleryGroup, MainWindow, ThumbItem};
 
+const DISPLAY_MAX_EDGE: u32 = 2560;
 const PREVIEW_MAX_EDGE: u32 = 1600;
 const FILMSTRIP_RADIUS: usize = 5;
-const GALLERY_MAX_ITEMS: usize = 120;
+const GALLERY_MAX_ITEMS: usize = 160;
+const THUMB_DELAY_AFTER_LOAD_MS: u64 = 180;
+
+struct DisplayBitmap {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
 
 struct AppState {
     folder_path: Option<PathBuf>,
@@ -62,6 +75,8 @@ struct AppState {
     current_index: Option<usize>,
     active_path: Option<PathBuf>,
     base_image: Option<DecodedImage>,
+    display_bitmap: Option<DisplayBitmap>,
+    showing_full_res: bool,
     preview_w: u32,
     preview_h: u32,
     preview_rgba: Vec<u8>,
@@ -75,9 +90,8 @@ struct AppState {
     scan_cancel: Option<CancelToken>,
     forensic_report: Option<ForensicReport>,
     forensic_for_path: Option<PathBuf>,
-    gallery_query: String,
-    gallery_fav_only: bool,
-    gallery_sort: i32,
+    filter: GalleryFilter,
+    rename_target_path: Option<PathBuf>,
     pending_update: Option<UpdateInfo>,
     verified_installer: Option<PathBuf>,
     update_cancel: Option<CancelToken>,
@@ -85,12 +99,15 @@ struct AppState {
 
 impl AppState {
     fn new(prefs: LocalPrefs, dark_resolved: bool) -> Self {
+        let cap = usize::try_from(prefs.cache_limit.max(64)).unwrap_or(500);
         Self {
             folder_path: None,
             folder_items: Vec::new(),
             current_index: None,
             active_path: None,
             base_image: None,
+            display_bitmap: None,
+            showing_full_res: false,
             preview_w: 0,
             preview_h: 0,
             preview_rgba: Vec::new(),
@@ -99,14 +116,13 @@ impl AppState {
             zoom: 1.0,
             dark_resolved,
             prefs,
-            thumbs: ThumbCache::new(320),
+            thumbs: ThumbCache::new(cap),
             active_cancel: None,
             scan_cancel: None,
             forensic_report: None,
             forensic_for_path: None,
-            gallery_query: String::new(),
-            gallery_fav_only: false,
-            gallery_sort: 0,
+            filter: GalleryFilter::default(),
+            rename_target_path: None,
             pending_update: None,
             verified_installer: None,
             update_cancel: None,
@@ -131,19 +147,34 @@ fn to_slint_img(w: u32, h: u32, rgba: &[u8]) -> Image {
     Image::from_rgba8(buf)
 }
 
-fn show_toast(weak: &Weak<MainWindow>, message: impl Into<String>) {
+/// Shows a quiet inline status message in the bottom bar (never a jarring black overlay).
+fn set_status(weak: &Weak<MainWindow>, message: impl Into<String>) {
     let msg = message.into();
     if let Some(ui) = weak.upgrade() {
-        ui.set_toast_message(SharedString::from(&msg));
+        ui.set_status_message(SharedString::from(&msg));
     }
     let weak_clear = weak.clone();
     Timer::single_shot(Duration::from_millis(2400), move || {
         if let Some(ui) = weak_clear.upgrade()
-            && ui.get_toast_message().as_str() == msg.as_str()
+            && ui.get_status_message().as_str() == msg.as_str()
         {
-            ui.set_toast_message(SharedString::from(""));
+            ui.set_status_message(SharedString::from(""));
         }
     });
+}
+
+fn sync_settings_to_ui(ui: &MainWindow, prefs: &LocalPrefs, dark_resolved: bool) {
+    ui.set_dark_mode(dark_resolved);
+    ui.set_theme_label(SharedString::from(prefs.theme_mode.label()));
+    ui.set_theme_mode_index(prefs.theme_mode.to_index());
+    ui.set_accent_preset(prefs.accent_preset.clamp(0, 4));
+    ui.set_gallery_card_size(prefs.gallery_card_size.clamp(0, 2));
+    ui.set_show_filmstrip(prefs.show_filmstrip);
+    ui.set_wheel_mode(prefs.wheel_mode.clamp(0, 1));
+    ui.set_slideshow_secs(prefs.slideshow_secs.max(2));
+    ui.set_loop_folder(prefs.loop_folder);
+    ui.set_confirm_delete_enabled(prefs.confirm_delete);
+    ui.set_cache_limit(prefs.cache_limit.max(64));
 }
 
 fn update_zoom_ui(ui: &MainWindow, zoom: f32) {
@@ -192,11 +223,35 @@ fn ensure_preview_ready(st: &mut AppState) {
     if !st.preview_rgba.is_empty() {
         return;
     }
-    if let Some(d) = st.base_image.as_ref() {
+    if let Some(d) = st.display_bitmap.as_ref() {
         let (pw, ph, prgba) = make_preview(d.width, d.height, &d.rgba, PREVIEW_MAX_EDGE);
         st.preview_w = pw;
         st.preview_h = ph;
         st.preview_rgba = prgba;
+    } else if let Some(d) = st.base_image.as_ref() {
+        let (pw, ph, prgba) = make_preview(d.width, d.height, &d.rgba, PREVIEW_MAX_EDGE);
+        st.preview_w = pw;
+        st.preview_h = ph;
+        st.preview_rgba = prgba;
+    }
+}
+
+fn refresh_histogram_only(ui: &MainWindow, st: &AppState) {
+    if !ui.get_show_info() || ui.get_info_tab() != 0 {
+        return;
+    }
+    let src = if !st.compare_original && !st.edits.is_identity() && !st.preview_rgba.is_empty() {
+        Some(st.preview_rgba.as_slice())
+    } else {
+        st.display_bitmap
+            .as_ref()
+            .map(|d| d.rgba.as_slice())
+            .or_else(|| st.base_image.as_ref().map(|b| b.rgba.as_slice()))
+    };
+    if let Some(rgba) = src {
+        let (hw, hh, hrgba) = render_histogram_rgba(rgba, st.dark_resolved);
+        ui.set_histogram_image(to_slint_img(hw, hh, &hrgba));
+        ui.set_has_histogram(true);
     }
 }
 
@@ -206,17 +261,25 @@ fn render_current_view(ui: &MainWindow, st: &mut AppState) {
     };
     let identity = st.compare_original || st.edits.is_identity();
     if identity {
-        ui.set_current_image(to_slint_img(base.width, base.height, &base.rgba));
-        ui.set_has_edits(!st.edits.is_identity());
-        if ui.get_show_info() && ui.get_info_tab() == 0 {
-            let (hw, hh, hrgba) = render_histogram_rgba(&base.rgba, st.dark_resolved);
-            ui.set_histogram_image(to_slint_img(hw, hh, &hrgba));
-            ui.set_has_histogram(true);
+        let want_full = st.zoom > 1.5;
+        if want_full && !st.showing_full_res {
+            ui.set_current_image(to_slint_img(base.width, base.height, &base.rgba));
+            st.showing_full_res = true;
+        } else if !want_full {
+            if let Some(disp) = st.display_bitmap.as_ref() {
+                ui.set_current_image(to_slint_img(disp.width, disp.height, &disp.rgba));
+            } else {
+                ui.set_current_image(to_slint_img(base.width, base.height, &base.rgba));
+            }
+            st.showing_full_res = false;
         }
+        ui.set_has_edits(!st.edits.is_identity());
+        refresh_histogram_only(ui, st);
     } else {
         ensure_preview_ready(st);
         let (w, h, rgba) = apply_edits(st.preview_w, st.preview_h, &st.preview_rgba, &st.edits);
         ui.set_current_image(to_slint_img(w, h, &rgba));
+        st.showing_full_res = false;
         ui.set_has_edits(true);
         if ui.get_show_info() && ui.get_info_tab() == 0 {
             let (hw, hh, hrgba) = render_histogram_rgba(&rgba, st.dark_resolved);
@@ -311,7 +374,7 @@ fn spawn_async_folder_scan(weak: &Weak<MainWindow>, state: &Arc<Mutex<AppState>>
         return;
     };
     let parent_buf = parent.to_path_buf();
-    let (cancel, sort_mode, active_path) = {
+    let (cancel, sort_by, sort_desc, active_path) = {
         let Ok(mut st) = state.lock() else { return };
         if st.folder_path.as_ref() == Some(&parent_buf) {
             return;
@@ -322,14 +385,19 @@ fn spawn_async_folder_scan(weak: &Weak<MainWindow>, state: &Arc<Mutex<AppState>>
         let c = CancelToken::new();
         st.scan_cancel = Some(c.clone());
         st.folder_path = Some(parent_buf.clone());
-        (c, st.gallery_sort, path.to_path_buf())
+        (
+            c,
+            st.filter.sort_by,
+            st.filter.sort_desc,
+            path.to_path_buf(),
+        )
     };
 
     let (w_bg, s_bg) = (weak.clone(), Arc::clone(state));
     let _ = thread::Builder::new()
         .name("rustyphotos-scan".to_owned())
         .spawn(move || {
-            let items = scan_folder(&parent_buf, sort_mode);
+            let items = scan_folder(&parent_buf, sort_by, sort_desc);
             if cancel.is_cancelled() {
                 return;
             }
@@ -354,16 +422,16 @@ fn spawn_async_folder_scan(weak: &Weak<MainWindow>, state: &Arc<Mutex<AppState>>
                     ui.set_folder_position(SharedString::from(pos));
                     ui.set_can_navigate(len > 1);
                     if ui.get_app_mode() == 1 {
-                        refresh_gallery(&w_bg, &mut st);
+                        refresh_gallery(&w_bg, &mut st, 0);
                     } else {
-                        refresh_filmstrip(&w_bg, &mut st);
+                        refresh_filmstrip(&w_bg, &mut st, THUMB_DELAY_AFTER_LOAD_MS);
                     }
                 }
             });
         });
 }
 
-fn refresh_filmstrip(weak: &Weak<MainWindow>, st: &mut AppState) {
+fn refresh_filmstrip(weak: &Weak<MainWindow>, st: &mut AppState, delay_ms: u64) {
     let Some(ui) = weak.upgrade() else { return };
     let len = st.folder_items.len();
     if len <= 1 {
@@ -387,6 +455,11 @@ fn refresh_filmstrip(weak: &Weak<MainWindow>, st: &mut AppState) {
             model_items.push(ThumbItem {
                 index: i32::try_from(idx).unwrap_or(0),
                 name: SharedString::from(&entry.name),
+                meta: SharedString::from(format!(
+                    "{} • {}",
+                    entry.ext_label,
+                    format_bytes(entry.size_bytes)
+                )),
                 has_thumb,
                 thumb,
                 is_current: idx == cur,
@@ -395,86 +468,128 @@ fn refresh_filmstrip(weak: &Weak<MainWindow>, st: &mut AppState) {
         }
     }
     ui.set_filmstrip_items(ModelRc::from(Rc::new(VecModel::from(model_items))));
-    schedule_thumbs(weak, st, missing, 12);
+    schedule_thumbs(weak, st, missing, 12, delay_ms);
 }
 
-fn refresh_gallery(weak: &Weak<MainWindow>, st: &mut AppState) {
+fn refresh_gallery(weak: &Weak<MainWindow>, st: &mut AppState, delay_ms: u64) {
     let Some(ui) = weak.upgrade() else { return };
-    let q = st.gallery_query.to_ascii_lowercase();
-    let fav_only = st.gallery_fav_only;
     let cur = st.current_index;
     let mut matched = Vec::new();
     let mut missing = Vec::new();
 
     for (idx, entry) in st.folder_items.iter().enumerate() {
-        if fav_only && !st.is_fav(&entry.path) {
-            continue;
+        if matches_filter(entry, &st.filter, &st.prefs.favorites) {
+            matched.push(idx);
         }
-        if !q.is_empty() && !entry.name_lower.contains(&q) {
-            continue;
-        }
-        matched.push(idx);
     }
 
     let total_matched = matched.len();
     let shown = total_matched.min(GALLERY_MAX_ITEMS);
-    let mut items = Vec::with_capacity(shown);
+    let mut groups_vec: Vec<(String, Vec<ThumbItem>)> = Vec::new();
+
     for &idx in matched.iter().take(shown) {
-        if let Some(entry) = st.folder_items.get(idx) {
-            let (has_thumb, thumb) = if let Some(t) = st.thumbs.get(&entry.path) {
-                (true, t.to_slint_image())
-            } else {
-                missing.push(entry.path.clone());
-                (false, Image::default())
-            };
-            items.push(ThumbItem {
-                index: i32::try_from(idx).unwrap_or(0),
-                name: SharedString::from(&entry.name),
-                has_thumb,
-                thumb,
-                is_current: cur == Some(idx),
-                is_favorite: st.is_fav(&entry.path),
-            });
+        let Some(entry) = st.folder_items.get(idx) else {
+            continue;
+        };
+        let is_fav = st.is_fav(&entry.path);
+        let (has_thumb, thumb) = if let Some(t) = st.thumbs.get(&entry.path) {
+            (true, t.to_slint_image())
+        } else {
+            missing.push(entry.path.clone());
+            (false, Image::default())
+        };
+        let item = ThumbItem {
+            index: i32::try_from(idx).unwrap_or(0),
+            name: SharedString::from(&entry.name),
+            meta: SharedString::from(format!(
+                "{} • {}",
+                entry.ext_label,
+                format_bytes(entry.size_bytes)
+            )),
+            has_thumb,
+            thumb,
+            is_current: cur == Some(idx),
+            is_favorite: is_fav,
+        };
+        let header = group_label(entry, st.filter.group_by, is_fav);
+        if let Some((_, list)) = groups_vec.iter_mut().find(|(h, _)| h == &header) {
+            list.push(item);
+        } else {
+            groups_vec.push((header, vec![item]));
         }
     }
 
+    let model_groups: Vec<GalleryGroup> = groups_vec
+        .into_iter()
+        .map(|(header, items)| {
+            let count = i32::try_from(items.len()).unwrap_or(0);
+            GalleryGroup {
+                header: SharedString::from(header),
+                count,
+                items: ModelRc::from(Rc::new(VecModel::from(items))),
+            }
+        })
+        .collect();
+
     let summary = if total_matched > shown {
-        format!("Showing {shown} of {total_matched} photos")
+        format!("{shown} / {total_matched}")
     } else if total_matched == 0 {
         String::new()
     } else {
         format!("{total_matched} photos")
     };
+    ui.set_gallery_total_shown(i32::try_from(shown).unwrap_or(0));
     ui.set_gallery_summary(SharedString::from(summary));
-    ui.set_gallery_items(ModelRc::from(Rc::new(VecModel::from(items))));
-    schedule_thumbs(weak, st, missing, 24);
+    ui.set_gallery_groups(ModelRc::from(Rc::new(VecModel::from(model_groups))));
+    schedule_thumbs(weak, st, missing, 24, delay_ms);
 }
 
-fn schedule_thumbs(weak: &Weak<MainWindow>, st: &mut AppState, missing: Vec<PathBuf>, max: usize) {
+fn schedule_thumbs(
+    weak: &Weak<MainWindow>,
+    st: &mut AppState,
+    missing: Vec<PathBuf>,
+    max: usize,
+    delay_ms: u64,
+) {
     if missing.is_empty() {
         return;
     }
     let weak_cb = weak.clone();
     if let Some(state_arc) = GLOBAL_STATE.get().cloned() {
-        st.thumbs.request_batch(missing, max, move |path, thumb| {
-            let state_arc = Arc::clone(&state_arc);
-            let weak_cb = weak_cb.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Ok(mut st) = state_arc.lock() {
-                    match thumb {
-                        Some(t) => st.thumbs.insert(path, t),
-                        None => st.thumbs.mark_failed(&path),
-                    }
-                    if let Some(ui) = weak_cb.upgrade() {
-                        if ui.get_app_mode() == 1 {
-                            refresh_gallery(&weak_cb, &mut st);
-                        } else {
-                            refresh_filmstrip(&weak_cb, &mut st);
+        st.thumbs
+            .request_batch(missing, max, delay_ms, move |path, thumb| {
+                let state_arc = Arc::clone(&state_arc);
+                let weak_cb = weak_cb.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Ok(mut st) = state_arc.lock() {
+                        match thumb {
+                            Some(t) => st.thumbs.insert(path, t),
+                            None => st.thumbs.mark_failed(&path),
+                        }
+                        if let Some(ui) = weak_cb.upgrade() {
+                            if ui.get_app_mode() == 1 {
+                                refresh_gallery(&weak_cb, &mut st, 0);
+                            } else {
+                                refresh_filmstrip(&weak_cb, &mut st, 0);
+                            }
                         }
                     }
-                }
+                });
             });
-        });
+    }
+}
+
+fn build_display_bitmap(decoded: &DecodedImage) -> DisplayBitmap {
+    let (w, h, rgba) = fast_downscale_rgba(
+        decoded.width,
+        decoded.height,
+        &decoded.rgba,
+        DISPLAY_MAX_EDGE,
+    );
+    DisplayBitmap {
+        width: w,
+        height: h,
+        rgba,
     }
 }
 
@@ -483,6 +598,7 @@ fn apply_decoded_image(
     state: &Arc<Mutex<AppState>>,
     path: &Path,
     decoded: DecodedImage,
+    display: DisplayBitmap,
 ) {
     let Some(ui) = weak.upgrade() else { return };
     ui.set_loading(false);
@@ -501,21 +617,98 @@ fn apply_decoded_image(
         };
         st.compare_original = false;
         st.zoom = 1.0;
+        st.showing_full_res = false;
         st.preview_rgba.clear();
         st.preview_w = 0;
         st.preview_h = 0;
         st.forensic_report = None;
         st.forensic_for_path = None;
+        st.display_bitmap = Some(display);
         st.base_image = Some(decoded);
         sync_edit_sliders(&ui, &st.edits);
         update_zoom_ui(&ui, 1.0);
         render_current_view(&ui, &mut st);
-        refresh_filmstrip(weak, &mut st);
+        refresh_filmstrip(weak, &mut st, THUMB_DELAY_AFTER_LOAD_MS);
     }
 
     if ui.get_show_info() && ui.get_info_tab() == 1 {
         trigger_forensic_if_needed(weak, state);
     }
+}
+
+fn spawn_fast_decode_worker(
+    weak: Weak<MainWindow>,
+    state: Arc<Mutex<AppState>>,
+    path: PathBuf,
+    cancel: CancelToken,
+) {
+    let _ = thread::Builder::new()
+        .name("rustyphotos-decode".to_owned())
+        .spawn(move || {
+            if let Ok(bytes) = std::fs::read(&path) {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                // Instant first-frame preview via embedded EXIF JPEG thumbnail if present.
+                if let Some((tw, th, trgba)) = decode_fast_preview_from_bytes(&bytes) {
+                    let w_thumb = weak.clone();
+                    let cancel_thumb = cancel.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if !cancel_thumb.is_cancelled()
+                            && let Some(ui) = w_thumb.upgrade()
+                            && ui.get_loading()
+                        {
+                            ui.set_current_image(to_slint_img(tw, th, &trgba));
+                            ui.set_has_image(true);
+                        }
+                    });
+                }
+                let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                let hint = rustyphotos_codec::format_from_path(&path);
+                let result = rustyphotos_codec::decode_bytes(&path, hint, &bytes, size);
+                if cancel.is_cancelled() {
+                    return;
+                }
+                match result {
+                    Ok(decoded) => {
+                        let display = build_display_bitmap(&decoded);
+                        if cancel.is_cancelled() {
+                            return;
+                        }
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if !cancel.is_cancelled() {
+                                apply_decoded_image(&weak, &state, &path, decoded, display);
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if !cancel.is_cancelled()
+                                && let Some(ui) = weak.upgrade()
+                            {
+                                ui.set_loading(false);
+                                ui.set_has_image(false);
+                                ui.set_error_message(SharedString::from(err.to_string()));
+                            }
+                        });
+                    }
+                }
+            } else {
+                let res = decode_file(&path);
+                if cancel.is_cancelled() {
+                    return;
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Err(err) = res
+                        && let Some(ui) = weak.upgrade()
+                    {
+                        ui.set_loading(false);
+                        ui.set_has_image(false);
+                        ui.set_error_message(SharedString::from(err.to_string()));
+                    }
+                });
+            }
+        });
 }
 
 fn request_load(
@@ -559,65 +752,7 @@ fn request_load(
         ui.set_is_favorite(fav);
     }
 
-    let (w_bg, s_bg, p_bg) = (weak_ui.clone(), Arc::clone(state_arc), path.clone());
-    let _ = thread::Builder::new()
-        .name("rustyphotos-decode".to_owned())
-        .spawn(move || {
-            // Instant first-frame preview via embedded EXIF thumbnail if JPEG.
-            if let Ok(bytes) = std::fs::read(&p_bg) {
-                if cancel.is_cancelled() {
-                    return;
-                }
-                if let Some((tw, th, trgba)) = decode_fast_preview_from_bytes(&bytes) {
-                    let w_thumb = w_bg.clone();
-                    let cancel_thumb = cancel.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if !cancel_thumb.is_cancelled()
-                            && let Some(ui) = w_thumb.upgrade()
-                            && ui.get_loading()
-                        {
-                            ui.set_current_image(to_slint_img(tw, th, &trgba));
-                            ui.set_has_image(true);
-                        }
-                    });
-                }
-                let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-                let hint = rustyphotos_codec::format_from_path(&p_bg);
-                let result = rustyphotos_codec::decode_bytes(&p_bg, hint, &bytes, size);
-                if cancel.is_cancelled() {
-                    return;
-                }
-                let _ = slint::invoke_from_event_loop(move || {
-                    if cancel.is_cancelled() {
-                        return;
-                    }
-                    match result {
-                        Ok(decoded) => apply_decoded_image(&w_bg, &s_bg, &p_bg, decoded),
-                        Err(err) => {
-                            if let Some(ui) = w_bg.upgrade() {
-                                ui.set_loading(false);
-                                ui.set_has_image(false);
-                                ui.set_error_message(SharedString::from(err.to_string()));
-                            }
-                        }
-                    }
-                });
-            } else {
-                let res = decode_file(&p_bg);
-                if cancel.is_cancelled() {
-                    return;
-                }
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Err(err) = res
-                        && let Some(ui) = w_bg.upgrade()
-                    {
-                        ui.set_loading(false);
-                        ui.set_has_image(false);
-                        ui.set_error_message(SharedString::from(err.to_string()));
-                    }
-                });
-            }
-        });
+    spawn_fast_decode_worker(weak_ui.clone(), Arc::clone(state_arc), path.clone(), cancel);
 
     if scan_parent_async {
         spawn_async_folder_scan(weak_ui, state_arc, &path);
@@ -680,9 +815,19 @@ fn step_image(weak: &Weak<MainWindow>, state: &Arc<Mutex<AppState>>, delta: isiz
         } else {
             let cur = st.current_index.unwrap_or(0);
             let next = if delta >= 0 {
-                (cur + 1) % len
+                if cur + 1 < len {
+                    cur + 1
+                } else if st.prefs.loop_folder {
+                    0
+                } else {
+                    return;
+                }
+            } else if cur > 0 {
+                cur - 1
+            } else if st.prefs.loop_folder {
+                len - 1
             } else {
-                (cur + len - 1) % len
+                return;
             };
             st.folder_items.get(next).map(|e| e.path.clone())
         }
@@ -697,7 +842,63 @@ fn wire_all(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer: &Rc<
     wire_view_and_actions(ui, state);
     wire_editor(ui, state);
     wire_inspector(ui, state);
+    wire_settings(ui, state, slideshow_timer);
     wire_updater(ui, state);
+}
+
+#[allow(clippy::too_many_lines)]
+fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer: &Rc<Timer>) {
+    let weak = ui.as_weak();
+    {
+        let (w, s, timer) = (weak.clone(), Arc::clone(state), Rc::clone(slideshow_timer));
+        ui.on_settings_changed(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            st.prefs.theme_mode = ThemeMode::from_index(ui.get_theme_mode_index());
+            st.prefs.accent_preset = ui.get_accent_preset().clamp(0, 4);
+            st.prefs.gallery_card_size = ui.get_gallery_card_size().clamp(0, 2);
+            st.prefs.show_filmstrip = ui.get_show_filmstrip();
+            st.prefs.wheel_mode = ui.get_wheel_mode().clamp(0, 1);
+            st.prefs.slideshow_secs = ui.get_slideshow_secs().max(2);
+            st.prefs.loop_folder = ui.get_loop_folder();
+            st.prefs.confirm_delete = ui.get_confirm_delete_enabled();
+            st.prefs.cache_limit = ui.get_cache_limit().max(64);
+            let dark = st.prefs.theme_mode.resolves_dark();
+            st.dark_resolved = dark;
+            let cache_cap = usize::try_from(st.prefs.cache_limit).unwrap_or(500);
+            st.thumbs.set_capacity(cache_cap);
+            sync_settings_to_ui(&ui, &st.prefs, dark);
+            st.prefs.save();
+            refresh_histogram_only(&ui, &st);
+            if ui.get_slideshow_active() {
+                let secs = u64::try_from(st.prefs.slideshow_secs.max(2)).unwrap_or(3);
+                let (w2, s2) = (w.clone(), Arc::clone(&s));
+                timer.start(TimerMode::Repeated, Duration::from_secs(secs), move || {
+                    step_image(&w2, &s2, 1);
+                });
+            }
+            set_status(&w, "Settings saved");
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_clear_cache(move || {
+            let removed = clear_disk_cache();
+            if let Ok(mut st) = s.lock() {
+                st.thumbs.clear_ram();
+            }
+            set_status(&w, format!("Cleared thumbnail cache ({removed} files)"));
+        });
+    }
+    let w = weak;
+    ui.on_open_data_folder(move || {
+        if let Some(dir) = app_data_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            if let Err(e) = open::that(&dir) {
+                set_status(&w, format!("Could not open folder: {e}"));
+            }
+        }
+    });
 }
 
 #[allow(clippy::too_many_lines)]
@@ -709,9 +910,9 @@ fn wire_inspector(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             if tab == 1 {
                 trigger_forensic_if_needed(&w, &s);
             } else if let Some(ui) = w.upgrade()
-                && let Ok(mut st) = s.lock()
+                && let Ok(st) = s.lock()
             {
-                render_current_view(&ui, &mut st);
+                refresh_histogram_only(&ui, &st);
             }
         });
     }
@@ -727,8 +928,8 @@ fn wire_inspector(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 notes: notes.to_string(),
             };
             match meta.save(&path) {
-                Ok(()) => show_toast(&w, "Metadata saved to sidecar (.rphoto.json)"),
-                Err(e) => show_toast(&w, format!("Save failed: {e}")),
+                Ok(()) => set_status(&w, "Saved metadata sidecar (.rphoto.json)"),
+                Err(e) => set_status(&w, format!("Save failed: {e}")),
             }
         });
     }
@@ -759,8 +960,38 @@ fn wire_inspector(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             }
             if let Some(dest) = dialog.save_file() {
                 match save_rgba_copy(&dest, bw, bh, &brgba) {
-                    Ok(()) => show_toast(&w, "Saved clean copy (all EXIF/XMP/GPS stripped)"),
-                    Err(e) => show_toast(&w, format!("Save failed: {e}")),
+                    Ok(()) => set_status(&w, "Saved clean copy (EXIF/XMP/GPS stripped)"),
+                    Err(e) => set_status(&w, format!("Save failed: {e}")),
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_copy_sha256(move || {
+            let hash = s
+                .lock()
+                .ok()
+                .and_then(|st| st.forensic_report.as_ref().map(|r| r.sha256.clone()));
+            if let Some(h) = hash {
+                match copy_text_to_clipboard(&h) {
+                    Ok(()) => set_status(&w, "SHA-256 copied"),
+                    Err(e) => set_status(&w, format!("Copy failed: {e}")),
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_copy_blake3(move || {
+            let hash = s
+                .lock()
+                .ok()
+                .and_then(|st| st.forensic_report.as_ref().map(|r| r.blake3.clone()));
+            if let Some(h) = hash {
+                match copy_text_to_clipboard(&h) {
+                    Ok(()) => set_status(&w, "BLAKE3 copied"),
+                    Err(e) => set_status(&w, format!("Copy failed: {e}")),
                 }
             }
         });
@@ -778,8 +1009,8 @@ fn wire_inspector(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         });
         if let Some(t) = text {
             match copy_text_to_clipboard(&t) {
-                Ok(()) => show_toast(&w, "Forensic report copied to clipboard"),
-                Err(e) => show_toast(&w, format!("Copy failed: {e}")),
+                Ok(()) => set_status(&w, "Forensic report copied"),
+                Err(e) => set_status(&w, format!("Copy failed: {e}")),
             }
         }
     });
@@ -962,7 +1193,7 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
             if let Some(dir) = rfd::FileDialog::new().pick_folder()
                 && let Ok(mut st) = s.lock()
             {
-                st.folder_items = scan_folder(&dir, st.gallery_sort);
+                st.folder_items = scan_folder(&dir, st.filter.sort_by, st.filter.sort_desc);
                 st.folder_path = Some(dir.clone());
                 st.current_index = None;
                 let fname = dir
@@ -973,7 +1204,7 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
                     ui.set_folder_name(SharedString::from(fname));
                     ui.set_app_mode(1);
                 }
-                refresh_gallery(&w, &mut st);
+                refresh_gallery(&w, &mut st, 0);
             }
         });
     }
@@ -985,7 +1216,7 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
                 if mode == 1
                     && let Ok(mut st) = s.lock()
                 {
-                    refresh_gallery(&w, &mut st);
+                    refresh_gallery(&w, &mut st, 0);
                 }
             }
         });
@@ -1013,15 +1244,45 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
-        ui.on_gallery_filter_changed(move |query, fav_only, sort_mode| {
+        ui.on_gallery_filter_changed(move || {
+            let Some(ui) = w.upgrade() else { return };
             if let Ok(mut st) = s.lock() {
-                if st.gallery_sort != sort_mode {
-                    st.gallery_sort = sort_mode;
-                    sort_entries(&mut st.folder_items, sort_mode);
+                let sort_by = ui.get_gallery_sort();
+                let sort_desc = ui.get_gallery_sort_desc();
+                if st.filter.sort_by != sort_by || st.filter.sort_desc != sort_desc {
+                    st.filter.sort_by = sort_by;
+                    st.filter.sort_desc = sort_desc;
+                    sort_entries(&mut st.folder_items, sort_by, sort_desc);
+                    let cur = st.active_path.clone();
+                    st.current_index = cur
+                        .as_ref()
+                        .and_then(|cp| st.folder_items.iter().position(|e| &e.path == cp));
                 }
-                st.gallery_query = query.to_string();
-                st.gallery_fav_only = fav_only;
-                refresh_gallery(&w, &mut st);
+                st.filter.query = ui.get_gallery_search().to_string();
+                st.filter.favorites_only = ui.get_gallery_favorites_only();
+                st.filter.group_by = ui.get_gallery_group_by();
+                st.filter.format_filter = ui.get_gallery_format_filter();
+                st.filter.size_filter = ui.get_gallery_size_filter();
+                refresh_gallery(&w, &mut st, 0);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_gallery_clear_filters(move || {
+            let Some(ui) = w.upgrade() else { return };
+            ui.set_gallery_search(SharedString::from(""));
+            ui.set_gallery_favorites_only(false);
+            ui.set_gallery_format_filter(0);
+            ui.set_gallery_size_filter(0);
+            ui.set_gallery_group_by(0);
+            if let Ok(mut st) = s.lock() {
+                st.filter.query.clear();
+                st.filter.favorites_only = false;
+                st.filter.format_filter = 0;
+                st.filter.size_filter = 0;
+                st.filter.group_by = 0;
+                refresh_gallery(&w, &mut st, 0);
             }
         });
     }
@@ -1031,15 +1292,18 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
             if let Some(ui) = w.upgrade() {
                 let next = !ui.get_slideshow_active();
                 ui.set_slideshow_active(next);
+                let secs = s.lock().ok().map_or(3_u64, |st| {
+                    u64::try_from(st.prefs.slideshow_secs.max(2)).unwrap_or(3)
+                });
                 if next {
                     let (w2, s2) = (w.clone(), Arc::clone(&s));
-                    t.start(TimerMode::Repeated, Duration::from_secs(3), move || {
+                    t.start(TimerMode::Repeated, Duration::from_secs(secs), move || {
                         step_image(&w2, &s2, 1);
                     });
-                    show_toast(&w, "Slideshow started (3s interval)");
+                    set_status(&w, format!("Slideshow running ({secs}s)"));
                 } else {
                     t.stop();
-                    show_toast(&w, "Slideshow paused");
+                    set_status(&w, "Slideshow paused");
                 }
             }
         });
@@ -1062,11 +1326,10 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
             st.prefs.theme_mode = st.prefs.theme_mode.next();
             let dark = st.prefs.theme_mode.resolves_dark();
             st.dark_resolved = dark;
-            ui.set_dark_mode(dark);
-            ui.set_theme_label(SharedString::from(st.prefs.theme_mode.label()));
+            sync_settings_to_ui(&ui, &st.prefs, dark);
             st.prefs.save();
-            render_current_view(&ui, &mut st);
-            show_toast(&w, format!("Theme: {}", st.prefs.theme_mode.label()));
+            refresh_histogram_only(&ui, &st);
+            set_status(&w, format!("Theme: {}", st.prefs.theme_mode.label()));
         }
     });
 }
@@ -1076,12 +1339,32 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let weak = ui.as_weak();
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_canvas_wheel(move |dir| {
+            let wheel_mode = s.lock().ok().map_or(0, |st| st.prefs.wheel_mode);
+            if wheel_mode == 1 {
+                step_image(&w, &s, if dir > 0 { -1 } else { 1 });
+            } else if let Some(ui) = w.upgrade()
+                && let Ok(mut st) = s.lock()
+            {
+                st.zoom = if dir > 0 {
+                    (st.zoom * 1.25).min(8.0)
+                } else {
+                    (st.zoom / 1.25).max(0.15)
+                };
+                update_zoom_ui(&ui, st.zoom);
+                render_current_view(&ui, &mut st);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_zoom_in(move || {
             if let Some(ui) = w.upgrade()
                 && let Ok(mut st) = s.lock()
             {
                 st.zoom = (st.zoom * 1.25).min(8.0);
                 update_zoom_ui(&ui, st.zoom);
+                render_current_view(&ui, &mut st);
             }
         });
     }
@@ -1093,6 +1376,7 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 st.zoom = (st.zoom / 1.25).max(0.15);
                 update_zoom_ui(&ui, st.zoom);
+                render_current_view(&ui, &mut st);
             }
         });
     }
@@ -1104,6 +1388,7 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 st.zoom = val.clamp(0.15, 8.0);
                 update_zoom_ui(&ui, st.zoom);
+                render_current_view(&ui, &mut st);
             }
         });
     }
@@ -1115,6 +1400,7 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 st.zoom = 1.0;
                 update_zoom_ui(&ui, 1.0);
+                render_current_view(&ui, &mut st);
             }
         });
     }
@@ -1134,6 +1420,7 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 let fit = (vw / (img.width.max(1) as f32)).min(vh / (img.height.max(1) as f32));
                 st.zoom = (1.0 / fit.max(0.01)).clamp(0.15, 8.0);
                 update_zoom_ui(&ui, st.zoom);
+                render_current_view(&ui, &mut st);
             }
         });
     }
@@ -1144,8 +1431,8 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 let Some(ui) = w.upgrade() else { return };
                 let show = !ui.get_show_info();
                 ui.set_show_info(show);
-                if show && let Ok(mut st) = s.lock() {
-                    render_current_view(&ui, &mut st);
+                if show && let Ok(st) = s.lock() {
+                    refresh_histogram_only(&ui, &st);
                 }
                 show && ui.get_info_tab() == 1
             };
@@ -1170,8 +1457,11 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 };
                 st.prefs.save();
                 ui.set_is_favorite(now_fav);
-                refresh_filmstrip(&w, &mut st);
-                show_toast(
+                refresh_filmstrip(&w, &mut st, 0);
+                if ui.get_app_mode() == 1 {
+                    refresh_gallery(&w, &mut st, 0);
+                }
+                set_status(
                     &w,
                     if now_fav {
                         "Added to Favorites"
@@ -1195,8 +1485,8 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 Some(copy_rgba_to_clipboard(rw, rh, &rgba))
             });
             match res {
-                Some(Ok(())) => show_toast(&w, "Image copied to clipboard"),
-                Some(Err(e)) => show_toast(&w, format!("Copy failed: {e}")),
+                Some(Ok(())) => set_status(&w, "Image copied to clipboard"),
+                Some(Err(e)) => set_status(&w, format!("Copy failed: {e}")),
                 None => {}
             }
         });
@@ -1208,8 +1498,8 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(p) = st.current_path()
             {
                 match copy_text_to_clipboard(&p.to_string_lossy()) {
-                    Ok(()) => show_toast(&w, "Path copied"),
-                    Err(e) => show_toast(&w, format!("Copy failed: {e}")),
+                    Ok(()) => set_status(&w, "Path copied"),
+                    Err(e) => set_status(&w, format!("Copy failed: {e}")),
                 }
             }
         });
@@ -1221,61 +1511,158 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(p) = st.current_path()
                 && let Err(e) = reveal_in_explorer(&p)
             {
-                show_toast(&w, format!("Explorer error: {e}"));
+                set_status(&w, format!("Explorer error: {e}"));
             }
         });
     }
+    // Safe rename modal open
     {
-        let w = weak.clone();
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_request_rename(move |idx| {
+            let target = {
+                let Ok(mut st) = s.lock() else { return };
+                let path = if idx >= 0 {
+                    usize::try_from(idx)
+                        .ok()
+                        .and_then(|i| st.folder_items.get(i).map(|e| e.path.clone()))
+                } else {
+                    st.current_path()
+                };
+                st.rename_target_path.clone_from(&path);
+                path
+            };
+            if let Some(p) = target
+                && let Some(ui) = w.upgrade()
+            {
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                ui.set_rename_draft(SharedString::from(name));
+                ui.set_rename_error(SharedString::from(""));
+                ui.set_rename_target_index(idx);
+                ui.set_show_rename(true);
+            }
+        });
+    }
+    // Safe rename modal confirm
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_confirm_rename(move |new_name| {
+            let Some(ui) = w.upgrade() else { return };
+            let target = s.lock().ok().and_then(|st| st.rename_target_path.clone());
+            let Some(old_path) = target else { return };
+            match rename_image_file(&old_path, new_name.as_str()) {
+                Ok(new_path) => {
+                    let display_name = new_path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if let Ok(mut st) = s.lock() {
+                        // Preserve favorite flag across rename.
+                        let old_key = old_path.to_string_lossy().into_owned();
+                        if st.prefs.favorites.remove(&old_key) {
+                            st.prefs
+                                .favorites
+                                .insert(new_path.to_string_lossy().into_owned());
+                            st.prefs.save();
+                        }
+                        if let Some(entry) = st.folder_items.iter_mut().find(|e| e.path == old_path)
+                        {
+                            entry.path.clone_from(&new_path);
+                            entry.name.clone_from(&display_name);
+                            entry.name_lower = display_name.to_ascii_lowercase();
+                        }
+                        let (sb, sd) = (st.filter.sort_by, st.filter.sort_desc);
+                        sort_entries(&mut st.folder_items, sb, sd);
+                        if st.active_path.as_ref() == Some(&old_path) {
+                            st.active_path = Some(new_path.clone());
+                            st.current_index =
+                                st.folder_items.iter().position(|e| e.path == new_path);
+                            st.forensic_for_path = None;
+                            ui.set_file_name(SharedString::from(&display_name));
+                            ui.set_file_path(SharedString::from(
+                                new_path.to_string_lossy().as_ref(),
+                            ));
+                            ui.set_window_title(SharedString::from(format!(
+                                "{display_name} — RustyPhotos"
+                            )));
+                        }
+                        st.rename_target_path = None;
+                        if ui.get_app_mode() == 1 {
+                            refresh_gallery(&w, &mut st, 0);
+                        } else {
+                            refresh_filmstrip(&w, &mut st, 0);
+                        }
+                    }
+                    ui.set_show_rename(false);
+                    set_status(&w, format!("Renamed to {display_name}"));
+                }
+                Err(err) => {
+                    ui.set_rename_error(SharedString::from(err));
+                }
+            }
+        });
+    }
+    // Delete (respects Settings confirm_delete toggle!)
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_request_delete(move || {
+            let ask = s.lock().ok().is_none_or(|st| st.prefs.confirm_delete);
             if let Some(ui) = w.upgrade() {
-                ui.set_confirm_delete(true);
+                if ask {
+                    ui.set_confirm_delete(true);
+                } else {
+                    perform_delete(&w, &s);
+                }
             }
         });
     }
     let (w, s) = (weak, Arc::clone(state));
-    ui.on_confirm_delete_yes(move || {
-        let deleted = {
-            let Ok(mut st) = s.lock() else { return };
-            let Some(path) = st.current_path() else {
-                return;
-            };
-            match move_to_recycle_bin(&path) {
-                Ok(()) => {
-                    if let Some(idx) = st.current_index {
-                        st.folder_items.remove(idx);
-                    }
-                    let next_path = st
-                        .current_index
-                        .and_then(|i| {
-                            st.folder_items
-                                .get(i.min(st.folder_items.len().saturating_sub(1)))
-                        })
-                        .map(|e| e.path.clone());
-                    Ok(next_path)
-                }
-                Err(e) => Err(e),
-            }
+    ui.on_confirm_delete_yes(move || perform_delete(&w, &s));
+}
+
+fn perform_delete(w: &Weak<MainWindow>, s: &Arc<Mutex<AppState>>) {
+    let deleted = {
+        let Ok(mut st) = s.lock() else { return };
+        let Some(path) = st.current_path() else {
+            return;
         };
-        if let Some(ui) = w.upgrade() {
-            ui.set_confirm_delete(false);
-        }
-        match deleted {
-            Ok(Some(next)) => {
-                show_toast(&w, "Moved to Recycle Bin");
-                request_load(&w, &s, &next, false);
-            }
-            Ok(None) => {
-                if let Some(ui) = w.upgrade() {
-                    ui.set_has_image(false);
-                    ui.set_file_name(SharedString::from(""));
-                    ui.set_window_title(SharedString::from("RustyPhotos"));
+        match move_to_recycle_bin(&path) {
+            Ok(()) => {
+                if let Some(idx) = st.current_index {
+                    st.folder_items.remove(idx);
                 }
-                show_toast(&w, "Moved to Recycle Bin");
+                let next_path = st
+                    .current_index
+                    .and_then(|i| {
+                        st.folder_items
+                            .get(i.min(st.folder_items.len().saturating_sub(1)))
+                    })
+                    .map(|e| e.path.clone());
+                Ok(next_path)
             }
-            Err(e) => show_toast(&w, format!("Delete failed: {e}")),
+            Err(e) => Err(e),
         }
-    });
+    };
+    if let Some(ui) = w.upgrade() {
+        ui.set_confirm_delete(false);
+    }
+    match deleted {
+        Ok(Some(next)) => {
+            set_status(w, "Moved to Recycle Bin");
+            request_load(w, s, &next, false);
+        }
+        Ok(None) => {
+            if let Some(ui) = w.upgrade() {
+                ui.set_has_image(false);
+                ui.set_file_name(SharedString::from(""));
+                ui.set_window_title(SharedString::from("RustyPhotos"));
+            }
+            set_status(w, "Moved to Recycle Bin");
+        }
+        Err(e) => set_status(w, format!("Delete failed: {e}")),
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1372,7 +1759,7 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 };
                 sync_edit_sliders(&ui, &st.edits);
                 render_current_view(&ui, &mut st);
-                show_toast(&w, "All edits reset");
+                set_status(&w, "All edits reset");
             }
         });
     }
@@ -1418,7 +1805,7 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         if let Some(dest) = dialog.save_file() {
             let (ew, eh, ergba) = apply_edits(bw, bh, &brgba, &edits);
             match save_rgba_copy(&dest, ew, eh, &ergba) {
-                Ok(()) => show_toast(
+                Ok(()) => set_status(
                     &w,
                     format!(
                         "Saved copy: {}",
@@ -1427,7 +1814,7 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             .unwrap_or_default()
                     ),
                 ),
-                Err(e) => show_toast(&w, format!("Save failed: {e}")),
+                Err(e) => set_status(&w, format!("Save failed: {e}")),
             }
         }
     });
@@ -1435,23 +1822,48 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
 fn main() -> Result<()> {
     let initial_arg = std::env::args_os().nth(1).map(PathBuf::from);
-    // Decode-first: begin reading & decoding the image in parallel with window initialization.
+    // Decode-first: begin reading & decoding (plus fast display downscale) before MainWindow::new().
     let early_decode = initial_arg.clone().filter(|p| p.exists()).map(|path| {
         thread::Builder::new()
             .name("rustyphotos-early-decode".to_owned())
             .spawn(move || {
-                let res = decode_file(&path);
-                (path, res)
+                let bytes = std::fs::read(&path);
+                let thumb = bytes
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| decode_fast_preview_from_bytes(b));
+                let res = match bytes {
+                    Ok(b) => {
+                        let size = u64::try_from(b.len()).unwrap_or(u64::MAX);
+                        let hint = rustyphotos_codec::format_from_path(&path);
+                        rustyphotos_codec::decode_bytes(&path, hint, &b, size).map(|d| {
+                            let disp = build_display_bitmap(&d);
+                            (d, disp)
+                        })
+                    }
+                    Err(e) => Err(rustyphotos_codec::CodecError::Io {
+                        path: path.clone(),
+                        source: e,
+                    }),
+                };
+                (path, thumb, res)
             })
     });
 
     let prefs = LocalPrefs::load();
     let dark_resolved = prefs.theme_mode.resolves_dark();
-    let theme_label = prefs.theme_mode.label();
+
+    // Instant-launch default (~109 ms cold start vs ~1.4 s DX12/wgpu shader/dGPU wake-up).
+    // Respects explicit SLINT_BACKEND override if user requests GPU rendering.
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        let _ = slint::BackendSelector::new()
+            .backend_name("winit".to_owned())
+            .renderer_name("software".to_owned())
+            .select();
+    }
 
     let ui = MainWindow::new()?;
-    ui.set_dark_mode(dark_resolved);
-    ui.set_theme_label(SharedString::from(theme_label));
+    sync_settings_to_ui(&ui, &prefs, dark_resolved);
 
     let state = Arc::new(Mutex::new(AppState::new(prefs, dark_resolved)));
     let _ = GLOBAL_STATE.set(Arc::clone(&state));
@@ -1478,9 +1890,22 @@ fn main() -> Result<()> {
         let _ = thread::Builder::new()
             .name("rustyphotos-early-deliver".to_owned())
             .spawn(move || {
-                if let Ok((path, result)) = handle.join() {
+                if let Ok((path, thumb, result)) = handle.join() {
+                    if let Some((tw, th, trgba)) = thumb {
+                        let w_thumb = weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = w_thumb.upgrade()
+                                && ui.get_loading()
+                            {
+                                ui.set_current_image(to_slint_img(tw, th, &trgba));
+                                ui.set_has_image(true);
+                            }
+                        });
+                    }
                     let _ = slint::invoke_from_event_loop(move || match result {
-                        Ok(decoded) => apply_decoded_image(&weak, &state_bg, &path, decoded),
+                        Ok((decoded, display)) => {
+                            apply_decoded_image(&weak, &state_bg, &path, decoded, display);
+                        }
                         Err(err) => {
                             if let Some(ui) = weak.upgrade() {
                                 ui.set_loading(false);

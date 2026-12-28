@@ -1,4 +1,4 @@
-//! Local offline persistence for favorites and theme preferences (`Auto` synced with Windows).
+//! Local offline persistence for full app Settings, theme/accent presets, and Favorites.
 
 use std::collections::HashSet;
 use std::fs;
@@ -34,6 +34,24 @@ impl ThemeMode {
             Self::Auto => "Auto",
             Self::Light => "Light",
             Self::Dark => "Dark",
+        }
+    }
+
+    /// Integer index for Settings UI (`0=Auto`, `1=Light`, `2=Dark`).
+    pub fn to_index(self) -> i32 {
+        match self {
+            Self::Auto => 0,
+            Self::Light => 1,
+            Self::Dark => 2,
+        }
+    }
+
+    /// Maps Settings UI index to [`ThemeMode`].
+    pub fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => Self::Light,
+            2 => Self::Dark,
+            _ => Self::Auto,
         }
     }
 
@@ -79,23 +97,60 @@ pub fn detect_windows_dark_mode() -> bool {
     }
 }
 
-/// Persisted user preferences and favorites (strictly local, zero network).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Complete user-configurable settings saved strictly offline in `%LOCALAPPDATA%\RustyPhotos\state.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LocalPrefs {
-    /// Theme mode (`Auto` by default).
-    #[serde(default)]
+    /// Theme mode (`Auto` synced with Windows by default).
     pub theme_mode: ThemeMode,
+    /// Accent preset index (`0=Rust Orange`, `1=Windows Blue`, `2=Emerald`, `3=Violet`, `4=Graphite`).
+    pub accent_preset: i32,
+    /// Gallery card size preset (`0=Compact`, `1=Medium`, `2=Large`).
+    pub gallery_card_size: i32,
+    /// Show thumbnail filmstrip at bottom of Viewer mode.
+    pub show_filmstrip: bool,
+    /// Mouse wheel action in Viewer (`0=Zoom`, `1=Next/Prev Photo`).
+    pub wheel_mode: i32,
+    /// Slideshow interval in seconds (`2`, `3`, `5`, `10`).
+    pub slideshow_secs: i32,
+    /// Loop folder when reaching first/last image.
+    pub loop_folder: bool,
+    /// Show confirmation bar before moving a file to Recycle Bin.
+    pub confirm_delete: bool,
+    /// Max in-memory thumbnails (`200`, `500`, `1000`).
+    pub cache_limit: i32,
     /// Favorited absolute file paths.
-    #[serde(default)]
     pub favorites: HashSet<String>,
 }
 
+impl Default for LocalPrefs {
+    fn default() -> Self {
+        Self {
+            theme_mode: ThemeMode::Auto,
+            accent_preset: 0, // Rust Orange matching the logo!
+            gallery_card_size: 1,
+            show_filmstrip: true,
+            wheel_mode: 0,
+            slideshow_secs: 3,
+            loop_folder: true,
+            confirm_delete: true,
+            cache_limit: 500,
+            favorites: HashSet::new(),
+        }
+    }
+}
+
+/// Returns the base local data directory (`%LOCALAPPDATA%\RustyPhotos`).
+pub fn app_data_dir() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("RustyPhotos"))
+}
+
 fn prefs_path() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("RustyPhotos").join("state.json"))
+    app_data_dir().map(|d| d.join("state.json"))
 }
 
 impl LocalPrefs {
-    /// Loads local preferences from disk, falling back to `Auto` theme defaults.
+    /// Loads local preferences from disk, falling back to modern defaults.
     pub fn load() -> Self {
         let Some(path) = prefs_path() else {
             return Self::default();
@@ -103,7 +158,8 @@ impl LocalPrefs {
         let Ok(raw) = fs::read_to_string(path) else {
             return Self::default();
         };
-        serde_json::from_str(&raw).unwrap_or_default()
+        let clean = raw.trim_start_matches('\u{feff}');
+        serde_json::from_str(clean).unwrap_or_default()
     }
 
     /// Saves local preferences cleanly to disk.
@@ -130,5 +186,6 @@ mod tests {
         assert_eq!(ThemeMode::Auto.next(), ThemeMode::Light);
         assert_eq!(ThemeMode::Light.next(), ThemeMode::Dark);
         assert_eq!(ThemeMode::Dark.next(), ThemeMode::Auto);
+        assert_eq!(LocalPrefs::default().accent_preset, 0);
     }
 }

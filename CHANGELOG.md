@@ -3,6 +3,25 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-29
+
+### Added
+- **Dedicated `Settings` modal:** Theme (`Auto (Windows)` / `Light` / `Dark`), 5 Accent presets (**Rust Orange** default, Windows Blue, Emerald, Violet, Graphite), Gallery Card Size (`Compact` / `Medium` / `Large`), Show Filmstrip toggle, Mouse Wheel mode (`Zoom` / `Next & Prev`), Slideshow interval (`2s` / `3s` / `5s` / `10s`), Loop Folder toggle, RAM Cache limit (`200` / `500` / `1000`), `Clear Thumbnail Cache` button, Confirm Delete toggle, `Open Data Folder`, and About / `Check Updates`.
+- **Explorer-grade Gallery mode:** Windows Explorer **Sort By** (`Name`, `Modified`, `Created`, `Size`, `Type`) + **Asc/Desc** toggle, **Group By** (`None`, `Date (Month)`, `File Type`, `Size Bucket`, `Favorites`) with crisp section headers, expandable **Advanced Filter bar** (format chips + size buckets + `Clear`), and **safe file Rename** (modal + `F2` shortcut + hover pencil button, validates Windows chars, preserves extension, moves `.rphoto.json` sidecar).
+- **Two-tier thumbnail cache:** RAM LRU + disk cache (`%LOCALAPPDATA%\RustyPhotos\thumbcache\*.rawt`, `sha2`-keyed) with embedded EXIF JPEG thumbnail fast-path and `180 ms` yield after active image load so the open photo gets 100% CPU & I/O.
+- **Forensic Inspector upgrades:** inline **Copy** buttons on `SHA-256` and `BLAKE3` cards, widened drawer (`432px`), `11px–11.5px` crisp `Consolas` monospace blocks, and clean right-edge spacing.
+
+### Changed
+- **Instant-launch renderer (~13× faster cold open):** defaulted Slint `BackendSelector` to `winit` + `software` (eliminating the ~1.4 s DX12/`wgpu` dual-GPU wake-up lag while respecting explicit `SLINT_BACKEND` overrides). Measured cold visible window: **83 ms** (Welcome), **97 ms** (12 MP JPEG), **102 ms** (24 MP JPEG).
+- **Parallel zero-clone display downscaler (`fast_downscale_rgba`):** caps initial display upload at `2560px` on the worker thread so the UI thread never clones 48–96 MB RGBA buffers; full-res loads lazily past `1.5×` zoom, clipboard copy, and `Save Copy`.
+- **Modern Windows 11 Fluent 2 polish:** consistent `8px` / `12px` / `16px` rounded corners, dynamic accent presets, quiet inline status bar notifications (removed the floating black toast overlay completely), and exact original `RustyPhotos` logo in the window titlebar icon, top bar, Welcome screen, loading pill, filmstrip/gallery placeholders, Settings, and Updates.
+
+### Fixed
+- Fixed maximized window shrinking to half-width (`1936×1048` → `976×1048`) when clicking `Gallery` (removed finite `max-width` propagation from Gallery search box and added explicit `max-width`/`max-height` bounds on `MainWindow`).
+- Fixed `Inspector` `General | Advanced` segmented tab squeeze/overlap with fixed `204px` width and equal-stretch tabs.
+- Fixed forensic monospace text clipping/tiny `9px` hex font.
+- Stripped leading UTF-8 BOM when reading `state.json` so hand-edited configs never fall back silently.
+
 ## [1.3.1] - 2026-12-29
 
 ### Fixed

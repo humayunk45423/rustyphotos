@@ -1,5 +1,6 @@
-// RustyPhotos — Modern Windows 11 Fluent 2 Photo Viewer, Gallery & Non-Destructive Editor.
-// Every icon is a crisp vector SVG Path (zero Unicode tofu). Originals are never modified.
+// RustyPhotos — Modern Windows 11 Fluent 2 Photo Viewer, Gallery, Editor & Forensic Inspector.
+// Exact original RustyPhotos logo everywhere, rounded 8px/12px surfaces, zero black toasts,
+// Explorer-grade Gallery sort/group/filter/rename, and dedicated Settings modal.
 
 import { ScrollView, Palette } from "std-widgets.slint";
 import { VectorIcon } from "icons.slint";
@@ -8,37 +9,65 @@ import { Theme, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn } from
 export struct ThumbItem {
     index: int,
     name: string,
+    meta: string,
     has-thumb: bool,
     thumb: image,
     is-current: bool,
     is-favorite: bool,
 }
 
+export struct GalleryGroup {
+    header: string,
+    count: int,
+    items: [ThumbItem],
+}
+
 export component MainWindow inherits Window {
     title: root.window-title;
+    icon: @image-url("../../../assets/logo-64.png");
     min-width: 960px;
     min-height: 620px;
     preferred-width: 1380px;
     preferred-height: 860px;
+    max-width: 16384px;
+    max-height: 16384px;
     background: Theme.canvas-bg;
 
-    // Theme & view state
+    // Theme & appearance
     in-out property <bool> dark-mode: true;
     in-out property <string> theme-label: "Auto";
-    in-out property <string> window-title: "RustyPhotos";
-    in-out property <int> app-mode: 0;       // 0 = Viewer, 1 = Gallery, 2 = Edit
-    in-out property <int> edit-tab: 0;       // 0 = Adjust, 1 = Filters, 2 = Crop & Transform
-    in-out property <int> info-tab: 0;       // 0 = General, 1 = Advanced (Forensic)
-    in-out property <bool> show-info: false;
+    in-out property <int> theme-mode-index: 0;      // 0=Auto, 1=Light, 2=Dark
+    in-out property <int> accent-preset: 0;         // 0=Rust, 1=Blue, 2=Emerald, 3=Violet, 4=Graphite
+    in-out property <int> gallery-card-size: 1;     // 0=Compact, 1=Medium, 2=Large
     in-out property <bool> show-filmstrip: true;
+    in-out property <int> wheel-mode: 0;            // 0=Zoom, 1=Next/Prev
+    in-out property <int> slideshow-secs: 3;        // 2, 3, 5, 10
+    in-out property <bool> loop-folder: true;
+    in-out property <bool> confirm-delete-enabled: true;
+    in-out property <int> cache-limit: 500;         // 200, 500, 1000
+
+    // Window & view state
+    in-out property <string> window-title: "RustyPhotos";
+    in-out property <int> app-mode: 0;              // 0=Viewer, 1=Gallery, 2=Edit
+    in-out property <int> edit-tab: 0;              // 0=Adjust, 1=Filters, 2=Crop
+    in-out property <int> info-tab: 0;              // 0=General, 1=Advanced
+    in-out property <bool> show-info: false;
+    in-out property <bool> show-settings: false;
+    in-out property <bool> show-rename: false;
+    in-out property <bool> show-gallery-filters: false;
     in-out property <bool> slideshow-active: false;
     in-out property <bool> fullscreen-mode: false;
     in-out property <bool> confirm-delete: false;
-    in-out property <string> toast-message: "";
+    in-out property <string> status-message: "";
+
+    // Rename modal state
+    in-out property <string> rename-draft: "";
+    in-out property <string> rename-error: "";
+    in-out property <int> rename-target-index: -1;
 
     // About & Manual GitHub Self-Updater state
     in-out property <bool> show-updates: false;
-    in-out property <string> app-version: "1.3.1";
+    in-out property <string> app-version: "1.4.0";
     in-out property <int> update-phase: 0; // 0=idle, 1=checking, 2=uptodate, 3=available, 4=downloading, 5=ready, 6=error
     in-out property <string> update-status: "Offline by default. Click below to check GitHub Releases.";
     in-out property <string> update-new-version: "";
@@ -99,10 +128,15 @@ export component MainWindow inherits Window {
 
     // Gallery & filmstrip
     in-out property <[ThumbItem]> filmstrip-items: [];
-    in-out property <[ThumbItem]> gallery-items: [];
+    in-out property <[GalleryGroup]> gallery-groups: [];
     in-out property <string> gallery-search: "";
     in-out property <bool> gallery-favorites-only: false;
-    in-out property <int> gallery-sort: 0; // 0 = Name, 1 = Size, 2 = Date
+    in-out property <int> gallery-sort: 0;          // 0=Name, 1=Modified, 2=Created, 3=Size, 4=Type
+    in-out property <bool> gallery-sort-desc: false;
+    in-out property <int> gallery-group-by: 0;      // 0=None, 1=Date, 2=Type, 3=Size, 4=Favorites
+    in-out property <int> gallery-format-filter: 0; // 0=All, 1=JPEG, 2=PNG, 3=WebP, 4=GIF, 5=BMP/TIFF
+    in-out property <int> gallery-size-filter: 0;   // 0=Any, 1=<1MB, 2=1-5MB, 3=>5MB
+    in-out property <int> gallery-total-shown: 0;
     in-out property <string> gallery-summary: "";
 
     // Non-destructive edit parameters
@@ -131,6 +165,7 @@ export component MainWindow inherits Window {
     callback zoom-set(float);
     callback zoom-fit;
     callback zoom-actual;
+    callback canvas-wheel(int); // +1 up, -1 down
     callback rotate-left;
     callback rotate-right;
     callback toggle-flip-h;
@@ -142,16 +177,24 @@ export component MainWindow inherits Window {
     callback toggle-fullscreen;
     callback copy-image;
     callback copy-path;
+    callback copy-sha256;
+    callback copy-blake3;
     callback reveal-in-explorer;
     callback request-delete;
     callback confirm-delete-yes;
-    callback gallery-filter-changed(string, bool, int);
+    callback request-rename(int); // -1 = active image
+    callback confirm-rename(string);
+    callback gallery-filter-changed;
+    callback gallery-clear-filters;
     callback edit-changed;
     callback edit-reset;
     callback edit-save-copy;
     callback edit-compare-changed(bool);
     callback filter-selected(int);
     callback crop-selected(int);
+    callback settings-changed;
+    callback clear-cache;
+    callback open-data-folder;
     callback update-check;
     callback update-download;
     callback update-cancel;
@@ -163,12 +206,17 @@ export component MainWindow inherits Window {
     callback copy-forensic-report;
 
     property <bool> effective-dark: root.dark-mode;
+    property <int> effective-accent: root.accent-preset;
     changed effective-dark => {
         Theme.dark = root.dark-mode;
         Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
     }
+    changed effective-accent => {
+        Theme.accent-preset = root.accent-preset;
+    }
     init => {
         Theme.dark = root.dark-mode;
+        Theme.accent-preset = root.accent-preset;
         Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
     }
 
@@ -176,6 +224,18 @@ export component MainWindow inherits Window {
 
     key-handler := FocusScope {
         key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.show-rename) { root.show-rename = false; return accept; }
+                if (root.show-settings) { root.show-settings = false; return accept; }
+                if (root.show-updates) { root.show-updates = false; return accept; }
+                if (root.confirm-delete) { root.confirm-delete = false; return accept; }
+                if (root.fullscreen-mode) { root.toggle-fullscreen(); return accept; }
+                if (root.app-mode == 2) { root.set-mode(0); return accept; }
+                return reject;
+            }
+            if (root.show-rename || root.show-settings || root.show-updates) {
+                return reject;
+            }
             if (event.modifiers.control && (event.text == "o" || event.text == "O")) {
                 root.open-file();
                 return accept;
@@ -188,18 +248,15 @@ export component MainWindow inherits Window {
                 if (root.has-image) { root.edit-save-copy(); }
                 return accept;
             }
-            if (event.text == Key.Escape) {
-                if (root.show-updates) { root.show-updates = false; return accept; }
-                if (root.confirm-delete) { root.confirm-delete = false; return accept; }
-                if (root.fullscreen-mode) { root.toggle-fullscreen(); return accept; }
-                if (root.app-mode == 2) { root.set-mode(0); return accept; }
-                return reject;
-            }
             if (event.text == Key.F11) {
                 root.toggle-fullscreen();
                 return accept;
             }
-            if (root.app-mode == 1) { return reject; } // Allow typing in gallery search
+            if (event.text == Key.F2 && root.has-image) {
+                root.request-rename(-1);
+                return accept;
+            }
+            if (root.app-mode == 1) { return reject; }
             if (event.text == Key.LeftArrow || event.text == Key.Back) {
                 root.prev-image();
                 return accept;
@@ -254,19 +311,18 @@ export component MainWindow inherits Window {
         VerticalLayout {
             // ─────────────────── Top Command Bar ───────────────────
             if !root.fullscreen-mode : Rectangle {
-                height: 54px;
+                height: 56px;
                 background: Theme.surface-bg;
 
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
                     spacing: 10px;
-                    alignment: space-between;
 
                     // Left cluster: Brand + Mode switcher + Open
                     HorizontalLayout {
                         spacing: 10px;
-                        alignment: start;
+                        horizontal-stretch: 0;
 
                         HorizontalLayout {
                             spacing: 8px;
@@ -288,10 +344,12 @@ export component MainWindow inherits Window {
 
                         // Segmented Mode Switcher
                         Rectangle {
+                            width: 244px;
                             height: 38px;
+                            horizontal-stretch: 0;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 7px;
-                            background: Theme.dark ? #161616 : #ededed;
+                            border-radius: 8px;
+                            background: Theme.dark ? #161619 : #ececf0;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
@@ -299,16 +357,19 @@ export component MainWindow inherits Window {
                                 padding: 3px;
                                 spacing: 2px;
                                 ModeTab {
+                                    horizontal-stretch: 1;
                                     icon: "image"; label: "Viewer";
                                     selected: root.app-mode == 0;
                                     clicked => { root.set-mode(0); }
                                 }
                                 ModeTab {
+                                    horizontal-stretch: 1;
                                     icon: "grid"; label: "Gallery";
                                     selected: root.app-mode == 1;
                                     clicked => { root.set-mode(1); }
                                 }
                                 ModeTab {
+                                    horizontal-stretch: 1;
                                     icon: "edit"; label: "Edit";
                                     selected: root.app-mode == 2;
                                     clicked => { root.set-mode(2); }
@@ -324,10 +385,12 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+
                     // Center cluster: Photo actions
                     if has-image && app-mode != 1 : HorizontalLayout {
-                        spacing: 4px;
-                        alignment: center;
+                        spacing: 3px;
+                        horizontal-stretch: 0;
 
                         IconBtn {
                             icon: "heart";
@@ -358,9 +421,13 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
                         IconBtn {
+                            icon: "rename";
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.request-rename(-1); }
+                        }
+                        IconBtn {
                             icon: root.slideshow-active ? "pause" : "play";
                             active: root.slideshow-active;
-                            filled-icon: false;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.toggle-slideshow(); }
                         }
@@ -382,10 +449,12 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Right cluster: Fullscreen, Info, Theme
+                    Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+
+                    // Right cluster: Fullscreen, Info, Settings, Theme
                     HorizontalLayout {
                         spacing: 6px;
-                        alignment: end;
+                        horizontal-stretch: 0;
 
                         if has-image : IconBtn {
                             icon: "fit";
@@ -400,15 +469,16 @@ export component MainWindow inherits Window {
                             clicked => { root.toggle-info(); }
                         }
                         IconBtn {
-                            icon: "download";
-                            active: root.show-updates || root.update-phase == 3 || root.update-phase == 5;
-                            show-border: !root.show-updates;
+                            icon: "settings";
+                            active: root.show-settings || root.update-phase == 3 || root.update-phase == 5;
+                            show-border: !root.show-settings;
                             y: (parent.height - self.height) / 2;
-                            clicked => { root.show-updates = !root.show-updates; }
+                            clicked => { root.show-settings = !root.show-settings; }
                         }
                         IconBtn {
                             icon: root.dark-mode ? "sun" : "moon";
                             label: root.theme-label;
+                            min-width: 78px;
                             show-border: true;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.toggle-theme(); }
@@ -425,14 +495,13 @@ export component MainWindow inherits Window {
 
             // ─────────────────── Delete Confirmation Bar ───────────────────
             if confirm-delete : Rectangle {
-                height: 46px;
+                height: 48px;
                 background: Theme.dark ? #3b1d1f : #fdecec;
 
                 HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
-                    alignment: space-between;
 
                     Text {
                         text: "Move \"" + root.file-name + "\" to Recycle Bin?";
@@ -441,51 +510,61 @@ export component MainWindow inherits Window {
                         font-weight: 500;
                         color: Theme.text-primary;
                         vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        IconBtn {
-                            label: "Cancel";
-                            show-border: true;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { root.confirm-delete = false; }
-                        }
-                        PrimaryBtn {
-                            icon: "trash";
-                            label: "Move to Recycle Bin";
-                            danger: true;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { root.confirm-delete-yes(); }
-                        }
+                    IconBtn {
+                        label: "Cancel";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.confirm-delete = false; }
+                    }
+                    PrimaryBtn {
+                        icon: "trash";
+                        label: "Move to Recycle Bin";
+                        danger: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.confirm-delete-yes(); }
                     }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.danger; }
             }
 
             // ─────────────────── Main Content Row ───────────────────
-            HorizontalLayout {
+            // Host Rectangle isolates mode-switch min/preferred sizes from MainWindow so
+            // switching to Gallery while maximized NEVER shrinks the window!
+            Rectangle {
                 vertical-stretch: 1;
+                horizontal-stretch: 1;
+                clip: true;
 
-                // ── Mode 1: Gallery Grid ──
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                min-width: 0px;
+
+                // ── Mode 1: Explorer-Grade Gallery Grid ──
                 if app-mode == 1 : VerticalLayout {
                     horizontal-stretch: 1;
+                    min-width: 0px;
 
-                    // Gallery filter toolbar (spacer-based, zero overlap at any width)
+                    // Gallery toolbar Row 1 (compact, never forces Window resize past 960px!)
                     Rectangle {
-                        height: 58px;
+                        height: 54px;
                         background: Theme.canvas-bg;
 
                         HorizontalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            spacing: 10px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 8px;
 
+                            // Search box
                             Rectangle {
-                                width: 250px;
-                                height: 36px;
+                                width: 220px;
                                 horizontal-stretch: 0;
+                                height: 36px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 6px;
+                                border-radius: 8px;
                                 background: Theme.card-bg;
                                 border-width: 1px;
                                 border-color: search-input.has-focus ? Theme.accent : Theme.border-strong;
@@ -501,9 +580,10 @@ export component MainWindow inherits Window {
                                     }
                                     Rectangle {
                                         horizontal-stretch: 1;
+                                        min-width: 0px;
                                         clip: true;
                                         if root.gallery-search == "" : Text {
-                                            text: "Filter by file name…";
+                                            text: "Search photos…";
                                             font-family: "Segoe UI Variable Text";
                                             font-size: 13px;
                                             color: Theme.text-muted;
@@ -519,167 +599,346 @@ export component MainWindow inherits Window {
                                             text: root.gallery-search;
                                             edited => {
                                                 root.gallery-search = self.text;
-                                                root.gallery-filter-changed(self.text, root.gallery-favorites-only, root.gallery-sort);
+                                                root.gallery-filter-changed();
                                             }
                                         }
                                     }
                                 }
                             }
 
+                            // Favorites toggle
                             IconBtn {
                                 icon: "heart";
-                                label: "Favorites";
-                                width: 112px;
+                                label: "Fav";
+                                width: 74px;
                                 filled-icon: root.gallery-favorites-only;
                                 active: root.gallery-favorites-only;
                                 show-border: !root.gallery-favorites-only;
                                 y: (parent.height - self.height) / 2;
                                 clicked => {
                                     root.gallery-favorites-only = !root.gallery-favorites-only;
-                                    root.gallery-filter-changed(root.gallery-search, root.gallery-favorites-only, root.gallery-sort);
+                                    root.gallery-filter-changed();
                                 }
                             }
+
+                            // Windows Explorer Sort By cycle button
                             IconBtn {
-                                label: root.gallery-sort == 0 ? "Sort: Name" : (root.gallery-sort == 1 ? "Sort: Size" : "Sort: Date");
+                                icon: "sort";
+                                label: root.gallery-sort == 0 ? "Name"
+                                    : (root.gallery-sort == 1 ? "Modified"
+                                    : (root.gallery-sort == 2 ? "Created"
+                                    : (root.gallery-sort == 3 ? "Size" : "Type")));
                                 width: 108px;
                                 show-border: true;
                                 y: (parent.height - self.height) / 2;
                                 clicked => {
-                                    root.gallery-sort = Math.mod(root.gallery-sort + 1, 3);
-                                    root.gallery-filter-changed(root.gallery-search, root.gallery-favorites-only, root.gallery-sort);
+                                    root.gallery-sort = Math.mod(root.gallery-sort + 1, 5);
+                                    root.gallery-filter-changed();
                                 }
                             }
 
-                            // Flexible spacer prevents overlap even when gallery-summary is empty
-                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                            // Sort direction Asc / Desc toggle
+                            IconBtn {
+                                icon: root.gallery-sort-desc ? "arrow-down" : "arrow-up";
+                                show-border: true;
+                                y: (parent.height - self.height) / 2;
+                                clicked => {
+                                    root.gallery-sort-desc = !root.gallery-sort-desc;
+                                    root.gallery-filter-changed();
+                                }
+                            }
+
+                            // Windows Explorer Group By cycle button
+                            IconBtn {
+                                icon: "group";
+                                label: root.gallery-group-by == 0 ? "No Group"
+                                    : (root.gallery-group-by == 1 ? "By Date"
+                                    : (root.gallery-group-by == 2 ? "By Type"
+                                    : (root.gallery-group-by == 3 ? "By Size" : "By Fav")));
+                                width: 112px;
+                                active: root.gallery-group-by != 0;
+                                show-border: root.gallery-group-by == 0;
+                                y: (parent.height - self.height) / 2;
+                                clicked => {
+                                    root.gallery-group-by = Math.mod(root.gallery-group-by + 1, 5);
+                                    root.gallery-filter-changed();
+                                }
+                            }
+
+                            // Advanced Filters toggle
+                            IconBtn {
+                                icon: "filter";
+                                label: "Filter";
+                                width: 84px;
+                                active: root.show-gallery-filters || root.gallery-format-filter != 0 || root.gallery-size-filter != 0;
+                                show-border: !(root.show-gallery-filters || root.gallery-format-filter != 0 || root.gallery-size-filter != 0);
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.show-gallery-filters = !root.show-gallery-filters; }
+                            }
+
+                            // Safe Rename active photo button
+                            if has-image : IconBtn {
+                                icon: "rename";
+                                show-border: true;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.request-rename(-1); }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
 
                             if root.gallery-summary != "" : Text {
                                 text: root.gallery-summary;
-                                font-size: 13px;
+                                font-size: 12px;
                                 color: Theme.text-muted;
                                 vertical-alignment: center;
                             }
                             PrimaryBtn {
-                                icon: "open"; label: "Open Folder";
-                                width: 134px;
+                                icon: "folder";
+                                label: "Open Folder";
+                                width: 128px;
                                 y: (parent.height - self.height) / 2;
                                 clicked => { root.open-folder(); }
                             }
                         }
                     }
 
-                    if gallery-items.length == 0 : VerticalLayout {
+                    // Expandable Advanced Filter Bar (Row 2)
+                    if root.show-gallery-filters : Rectangle {
+                        height: 48px;
+                        background: Theme.surface-bg;
+
+                        Rectangle { y: 0; height: 1px; background: Theme.border-subtle; }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-subtle; }
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 6px;
+
+                            Text {
+                                text: "Format"; font-size: 12px; font-weight: 600;
+                                color: Theme.text-muted; vertical-alignment: center;
+                            }
+                            ChipBtn { label: "All"; selected: root.gallery-format-filter == 0; y: (parent.height - self.height) / 2; clicked => { root.gallery-format-filter = 0; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "JPEG"; selected: root.gallery-format-filter == 1; y: (parent.height - self.height) / 2; clicked => { root.gallery-format-filter = 1; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "PNG"; selected: root.gallery-format-filter == 2; y: (parent.height - self.height) / 2; clicked => { root.gallery-format-filter = 2; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "WebP"; selected: root.gallery-format-filter == 3; y: (parent.height - self.height) / 2; clicked => { root.gallery-format-filter = 3; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "GIF"; selected: root.gallery-format-filter == 4; y: (parent.height - self.height) / 2; clicked => { root.gallery-format-filter = 4; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "BMP/TIFF"; selected: root.gallery-format-filter == 5; y: (parent.height - self.height) / 2; clicked => { root.gallery-format-filter = 5; root.gallery-filter-changed(); } }
+
+                            Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+
+                            Text {
+                                text: "Size"; font-size: 12px; font-weight: 600;
+                                color: Theme.text-muted; vertical-alignment: center;
+                            }
+                            ChipBtn { label: "Any"; selected: root.gallery-size-filter == 0; y: (parent.height - self.height) / 2; clicked => { root.gallery-size-filter = 0; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "<1 MB"; selected: root.gallery-size-filter == 1; y: (parent.height - self.height) / 2; clicked => { root.gallery-size-filter = 1; root.gallery-filter-changed(); } }
+                            ChipBtn { label: "1–5 MB"; selected: root.gallery-size-filter == 2; y: (parent.height - self.height) / 2; clicked => { root.gallery-size-filter = 2; root.gallery-filter-changed(); } }
+                            ChipBtn { label: ">5 MB"; selected: root.gallery-size-filter == 3; y: (parent.height - self.height) / 2; clicked => { root.gallery-size-filter = 3; root.gallery-filter-changed(); } }
+
+                            Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+
+                            IconBtn {
+                                icon: "reset";
+                                label: "Clear";
+                                show-border: true;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.gallery-clear-filters(); }
+                            }
+                        }
+                    }
+
+                    // Empty Gallery state
+                    if root.gallery-total-shown == 0 : VerticalLayout {
                         vertical-stretch: 1;
                         alignment: center;
                         spacing: 12px;
 
-                        VectorIcon { kind: "grid"; icon-size: 44px; icon-color: Theme.text-muted; x: (parent.width - self.width) / 2; }
+                        HorizontalLayout {
+                            alignment: center;
+                            Image {
+                                source: @image-url("../../../assets/logo-256.png");
+                                width: 68px;
+                                height: 68px;
+                                opacity: 0.9;
+                            }
+                        }
                         Text {
                             text: root.folder-name == "" ? "No folder loaded yet" : "No matching photos";
                             font-family: "Segoe UI Variable Display";
-                            font-size: 18px;
+                            font-size: 20px;
+                            font-weight: 600;
                             color: Theme.text-primary;
                             horizontal-alignment: center;
                         }
                         Text {
-                            text: "Open an image or folder to browse thumbnails here.";
+                            text: root.folder-name == ""
+                                ? "Open an image or folder to browse, sort, group, filter, and rename photos."
+                                : "Try clearing your search or advanced filters.";
                             font-size: 13px;
                             color: Theme.text-muted;
                             horizontal-alignment: center;
                         }
+                        if root.folder-name != "" : HorizontalLayout {
+                            alignment: center;
+                            IconBtn {
+                                icon: "reset"; label: "Clear Filters"; show-border: true;
+                                clicked => { root.gallery-clear-filters(); }
+                            }
+                        }
                     }
 
-                    if gallery-items.length > 0 : ScrollView {
+                    // Explorer-grade Grouped Gallery Grid
+                    if root.gallery-total-shown > 0 : ScrollView {
                         vertical-stretch: 1;
+                        min-width: 0px;
                         horizontal-scrollbar-policy: always-off;
 
                         VerticalLayout {
                             alignment: start;
-                            Rectangle {
-                                property <int> cols: Math.max(1, Math.floor((parent.width - 40px) / 236px));
-                                property <length> card-w: (parent.width - 40px - (cols - 1) * 14px) / cols;
-                                property <length> card-h: 196px;
-                                height: Math.ceil(gallery-items.length / cols) * (card-h + 14px) + 24px;
-                                background: transparent;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 8px;
+                            padding-bottom: 24px;
+                            spacing: 16px;
 
-                            for item[idx] in gallery-items : Rectangle {
-                                x: 20px + Math.mod(idx, parent.cols) * (parent.card-w + 14px);
-                                y: 12px + Math.floor(idx / parent.cols) * (parent.card-h + 14px);
-                                width: parent.card-w;
-                                height: parent.card-h;
-                                border-radius: 10px;
-                                clip: true;
-                                border-width: item.is-current ? 2px : 1px;
-                                border-color: item.is-current ? Theme.accent : Theme.border-subtle;
-                                background: gtouch.has-hover ? Theme.hover-bg : Theme.card-bg;
+                            for grp in root.gallery-groups : VerticalLayout {
+                                spacing: 10px;
 
-                                VerticalLayout {
-                                    Rectangle {
-                                        vertical-stretch: 1;
-                                        clip: true;
-                                        background: Theme.canvas-bg;
-
-                                        if item.has-thumb : Image {
-                                            width: parent.width;
-                                            height: parent.height;
-                                            source: item.thumb;
-                                            image-fit: cover;
+                                if grp.header != "" : VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: grp.header;
+                                            font-family: "Segoe UI Variable Display";
+                                            font-size: 15px;
+                                            font-weight: 600;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
                                         }
-                                        if !item.has-thumb : VectorIcon {
-                                            kind: "image"; icon-size: 28px;
-                                            icon-color: Theme.text-muted;
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
+                                        Text {
+                                            text: grp.count + " items";
+                                            font-size: 12px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
                                         }
-                                        if item.is-favorite : Rectangle {
-                                            x: parent.width - 28px; y: 8px;
-                                            width: 22px; height: 22px;
-                                            border-radius: 11px;
-                                            background: #00000088;
-                                            VectorIcon {
-                                                kind: "heart"; filled: true; icon-size: 13px;
-                                                icon-color: Theme.heart-active;
-                                                x: 4.5px; y: 4.5px;
-                                            }
-                                        }
+                                        Rectangle { horizontal-stretch: 1; background: transparent; }
                                     }
-                                    Rectangle {
-                                        height: 36px;
-                                        background: transparent;
-                                        HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 10px;
-                                            spacing: 8px;
-                                            alignment: space-between;
-                                            Text {
-                                                text: item.name;
-                                                font-family: "Segoe UI Variable Text";
-                                                font-size: 12px;
-                                                font-weight: item.is-current ? 600 : 400;
-                                                color: Theme.text-primary;
-                                                overflow: elide;
-                                                vertical-alignment: center;
-                                                horizontal-stretch: 1;
-                                            }
-                                            Text {
-                                                text: "#" + (item.index + 1);
-                                                font-size: 11px;
-                                                color: Theme.text-muted;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                    }
+                                    Rectangle { height: 1px; background: Theme.border-subtle; }
                                 }
 
-                                gtouch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.select-index(item.index);
-                                        root.set-mode(0);
+                                Rectangle {
+                                    property <length> target-w: root.gallery-card-size == 0 ? 176px : (root.gallery-card-size == 2 ? 280px : 224px);
+                                    property <length> card-h: root.gallery-card-size == 0 ? 168px : (root.gallery-card-size == 2 ? 248px : 204px);
+                                    property <int> cols: Math.max(1, Math.floor((parent.width) / (target-w + 12px)));
+                                    property <length> card-w: Math.max(120px, (parent.width - (cols - 1) * 12px) / cols);
+                                    height: Math.ceil(grp.items.length / cols) * (card-h + 12px);
+                                    background: transparent;
+
+                                    for item[idx] in grp.items : Rectangle {
+                                        x: Math.mod(idx, parent.cols) * (parent.card-w + 12px);
+                                        y: Math.floor(idx / parent.cols) * (parent.card-h + 12px);
+                                        width: parent.card-w;
+                                        height: parent.card-h;
+                                        border-radius: 12px;
+                                        clip: true;
+                                        border-width: item.is-current ? 2px : 1px;
+                                        border-color: item.is-current ? Theme.accent : Theme.border-subtle;
+                                        background: gtouch.has-hover ? Theme.hover-bg : Theme.card-bg;
+
+                                        animate background { duration: 83ms; easing: ease-out; }
+
+                                        VerticalLayout {
+                                            Rectangle {
+                                                vertical-stretch: 1;
+                                                clip: true;
+                                                background: Theme.canvas-bg;
+
+                                                if item.has-thumb : Image {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    source: item.thumb;
+                                                    image-fit: cover;
+                                                }
+                                                if !item.has-thumb : Image {
+                                                    source: @image-url("../../../assets/logo-64.png");
+                                                    width: 40px;
+                                                    height: 40px;
+                                                    opacity: 0.42;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if item.is-favorite : Rectangle {
+                                                    x: parent.width - 30px; y: 8px;
+                                                    width: 22px; height: 22px;
+                                                    border-radius: 11px;
+                                                    background: #00000088;
+                                                    VectorIcon {
+                                                        kind: "heart"; filled: true; icon-size: 13px;
+                                                        icon-color: Theme.heart-active;
+                                                        x: 4.5px; y: 4.5px;
+                                                    }
+                                                }
+                                            }
+                                            Rectangle {
+                                                height: 46px;
+                                                background: transparent;
+                                                VerticalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    padding-top: 5px;
+                                                    padding-bottom: 5px;
+                                                    spacing: 1px;
+                                                    Text {
+                                                        text: item.name;
+                                                        font-family: "Segoe UI Variable Text";
+                                                        font-size: 12px;
+                                                        font-weight: item.is-current ? 600 : 500;
+                                                        color: Theme.text-primary;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: item.meta;
+                                                        font-size: 11px;
+                                                        color: Theme.text-muted;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        gtouch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.select-index(item.index);
+                                                root.set-mode(0);
+                                            }
+                                        }
+                                        // Hover quick-rename button
+                                        if gtouch.has-hover || item.is-current : Rectangle {
+                                            x: 8px; y: 8px;
+                                            width: 26px; height: 26px;
+                                            border-radius: 8px;
+                                            background: rtouch.has-hover ? Theme.accent : (Theme.dark ? #1e1e21d8 : #ffffffd8);
+                                            border-width: 1px;
+                                            border-color: Theme.border-subtle;
+                                            VectorIcon {
+                                                kind: "rename"; icon-size: 13px;
+                                                icon-color: rtouch.has-hover ? Theme.accent-text : Theme.text-primary;
+                                                x: 6.5px; y: 6.5px;
+                                            }
+                                            rtouch := TouchArea {
+                                                accessible-role: button;
+                                                accessible-label: "Rename photo";
+                                                mouse-cursor: pointer;
+                                                clicked => { root.request-rename(item.index); }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
                         }
                     }
                 }
@@ -687,10 +946,11 @@ export component MainWindow inherits Window {
                 // ── Mode 0 & 2: Viewer / Live Editor Canvas ──
                 if app-mode != 1 : Rectangle {
                     horizontal-stretch: 1;
+                    min-width: 0px;
                     clip: true;
                     background: Theme.canvas-bg;
 
-                    // Pan & wheel-zoom surface
+                    // Pan & wheel-zoom/nav surface
                     if has-image : canvas-touch := TouchArea {
                         property <length> drag-start-x: 0px;
                         property <length> drag-start-y: 0px;
@@ -713,11 +973,11 @@ export component MainWindow inherits Window {
                         }
                         scroll-event(event) => {
                             if (event.delta-y > 0px) {
-                                root.zoom-in();
+                                root.canvas-wheel(1);
                                 return accept;
                             }
                             if (event.delta-y < 0px) {
-                                root.zoom-out();
+                                root.canvas-wheel(-1);
                                 return accept;
                             }
                             return reject;
@@ -748,8 +1008,8 @@ export component MainWindow inherits Window {
                         height: 44px;
                         border-radius: 22px;
                         border-width: 1px;
-                        border-color: Theme.dark ? #4a4a4a : #cccccc;
-                        background: pbtn.pressed ? Theme.pressed-bg : (pbtn.has-hover ? Theme.card-bg : (Theme.dark ? #222222cc : #ffffffcc));
+                        border-color: Theme.border-strong;
+                        background: pbtn.pressed ? Theme.pressed-bg : (pbtn.has-hover ? Theme.card-bg : (Theme.dark ? #222226d8 : #ffffffd8));
                         VectorIcon {
                             kind: "prev"; icon-size: 20px; icon-color: Theme.text-primary;
                             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
@@ -767,8 +1027,8 @@ export component MainWindow inherits Window {
                         height: 44px;
                         border-radius: 22px;
                         border-width: 1px;
-                        border-color: Theme.dark ? #4a4a4a : #cccccc;
-                        background: nbtn.pressed ? Theme.pressed-bg : (nbtn.has-hover ? Theme.card-bg : (Theme.dark ? #222222cc : #ffffffcc));
+                        border-color: Theme.border-strong;
+                        background: nbtn.pressed ? Theme.pressed-bg : (nbtn.has-hover ? Theme.card-bg : (Theme.dark ? #222226d8 : #ffffffd8));
                         VectorIcon {
                             kind: "next"; icon-size: 20px; icon-color: Theme.text-primary;
                             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
@@ -780,35 +1040,13 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Toast Pill Banner
-                    if toast-message != "" : Rectangle {
-                        y: 16px;
-                        x: (parent.width - self.width) / 2;
-                        height: 36px;
-                        border-radius: 18px;
-                        background: Theme.dark ? #2b2b2be6 : #1e1e1ee6;
-                        border-width: 1px;
-                        border-color: Theme.accent;
-
-                        HorizontalLayout {
-                            padding-left: 16px; padding-right: 16px;
-                            Text {
-                                text: root.toast-message;
-                                font-size: 13px;
-                                font-weight: 500;
-                                color: #f5f5f5;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
                     // Welcome Empty State
                     if !has-image && !loading && error-message == "" : Rectangle {
                         width: 560px;
-                        height: 368px;
+                        height: 372px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 14px;
+                        border-radius: 16px;
                         background: Theme.surface-bg;
                         border-width: 1px;
                         border-color: Theme.border-subtle;
@@ -820,8 +1058,8 @@ export component MainWindow inherits Window {
 
                             Image {
                                 source: @image-url("../../../assets/logo-256.png");
-                                width: 76px;
-                                height: 76px;
+                                width: 80px;
+                                height: 80px;
                                 x: (parent.width - self.width) / 2;
                             }
                             Text {
@@ -833,7 +1071,7 @@ export component MainWindow inherits Window {
                                 horizontal-alignment: center;
                             }
                             Text {
-                                text: "Fast, offline-first viewer, gallery, and non-destructive editor.\nYour original files are never modified.";
+                                text: "Ultra-fast, offline-first viewer, gallery, non-destructive editor,\nand forensic metadata inspector. Originals are never modified.";
                                 font-size: 13px;
                                 color: Theme.text-muted;
                                 horizontal-alignment: center;
@@ -846,14 +1084,14 @@ export component MainWindow inherits Window {
                                     clicked => { root.open-file(); }
                                 }
                                 IconBtn {
-                                    icon: "grid"; label: "Open Folder";
+                                    icon: "folder"; label: "Open Folder";
                                     show-border: true;
                                     clicked => { root.open-folder(); }
                                 }
                             }
                             Rectangle { height: 1px; background: Theme.border-subtle; }
                             Text {
-                                text: "←/→ Navigate   Wheel Zoom   E Edit   G Gallery   I Info   F Favorite   F11 Fullscreen";
+                                text: "←/→ Navigate   F2 Rename   E Edit   G Gallery   I Info   F Favorite   F11 Fullscreen";
                                 font-size: 12px;
                                 color: Theme.text-muted;
                                 horizontal-alignment: center;
@@ -862,25 +1100,36 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Loading state
-                    if loading : Rectangle {
-                        width: 140px; height: 42px;
+                    // Loading Pill with exact original logo (never blocks preview!)
+                    if loading && !has-image : Rectangle {
+                        width: 168px; height: 48px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 21px;
+                        border-radius: 24px;
                         background: Theme.surface-bg;
                         border-width: 1px;
                         border-color: Theme.border-subtle;
-                        Text {
-                            text: "Loading image…";
-                            font-size: 13px; color: Theme.text-primary;
-                            horizontal-alignment: center; vertical-alignment: center;
+
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 16px;
+                            spacing: 10px; alignment: center;
+                            Image {
+                                source: @image-url("../../../assets/logo-64.png");
+                                width: 22px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: "Opening…";
+                                font-size: 13px; font-weight: 500;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
                         }
                     }
 
                     // Error state
                     if !loading && error-message != "" : Rectangle {
-                        width: 440px; height: 170px;
+                        width: 440px; height: 176px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         border-radius: 12px;
@@ -917,13 +1166,13 @@ export component MainWindow inherits Window {
                         spacing: 12px;
 
                         HorizontalLayout {
-                            alignment: space-between;
                             Text {
                                 text: "Edit Photo";
                                 font-family: "Segoe UI Variable Display";
                                 font-size: 18px; font-weight: 600;
                                 color: Theme.text-primary;
                                 vertical-alignment: center;
+                                horizontal-stretch: 1;
                             }
                             IconBtn {
                                 icon: "reset"; label: "Reset";
@@ -935,27 +1184,27 @@ export component MainWindow inherits Window {
                         // Editor Sub-Tabs
                         Rectangle {
                             height: 36px;
-                            border-radius: 6px;
-                            background: Theme.dark ? #161616 : #ededed;
+                            border-radius: 8px;
+                            background: Theme.dark ? #161619 : #ececf0;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
                             HorizontalLayout {
                                 padding: 3px; spacing: 2px;
-                                ModeTab { icon: ""; label: "Adjust"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
-                                ModeTab { icon: ""; label: "Filters"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
-                                ModeTab { icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adjust"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Filters"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
                             }
                         }
 
                         ScrollView {
                             vertical-stretch: 1;
+                            horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
                                 spacing: 14px;
-                                padding-right: 6px;
+                                padding-right: 8px;
 
-                                // Adjust Sliders
                                 if edit-tab == 0 : VerticalLayout {
                                     spacing: 12px;
                                     AdjSlider {
@@ -1014,7 +1263,6 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                // Filter Presets
                                 if edit-tab == 1 : VerticalLayout {
                                     spacing: 10px;
                                     HorizontalLayout {
@@ -1050,7 +1298,6 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                // Crop & Transform
                                 if edit-tab == 2 : VerticalLayout {
                                     spacing: 12px;
                                     Text { text: "Aspect Ratio (Centered Crop)"; font-size: 13px; color: Theme.text-muted; }
@@ -1087,13 +1334,12 @@ export component MainWindow inherits Window {
 
                         Rectangle { height: 1px; background: Theme.border-subtle; }
 
-                        // Before / After hold compare + Save Copy
                         HorizontalLayout {
                             spacing: 8px;
                             cmp-btn := Rectangle {
                                 height: 36px;
                                 horizontal-stretch: 1;
-                                border-radius: 6px;
+                                border-radius: 8px;
                                 border-width: 1px;
                                 border-color: root.compare-original ? Theme.accent : Theme.border-subtle;
                                 background: cmp-touch.pressed ? Theme.pressed-bg : (cmp-touch.has-hover ? Theme.hover-bg : Theme.card-bg);
@@ -1120,42 +1366,54 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // ── Info & Forensic Metadata Drawer ──
+                // ── Wide, Crisp Inspector & Forensic Drawer (432px) ──
                 if show-info : Rectangle {
-                    width: 368px;
+                    width: 432px;
                     clip: true;
                     background: Theme.surface-bg;
 
                     Rectangle { x: 0; width: 1px; background: Theme.border-subtle; }
 
                     VerticalLayout {
-                        padding: 14px;
-                        spacing: 10px;
+                        padding: 16px;
+                        spacing: 12px;
 
+                        // Fixed-width segmented control prevents General/Advanced overlap forever
                         HorizontalLayout {
-                            alignment: space-between;
+                            spacing: 10px;
                             Text {
                                 text: "Inspector";
                                 font-family: "Segoe UI Variable Display";
-                                font-size: 18px; font-weight: 600;
+                                font-size: 18px;
+                                font-weight: 600;
                                 color: Theme.text-primary;
                                 vertical-alignment: center;
+                                horizontal-stretch: 0;
                             }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
                             Rectangle {
-                                height: 32px;
-                                border-radius: 6px;
-                                background: Theme.dark ? #161616 : #ededed;
+                                width: 204px;
+                                height: 36px;
+                                horizontal-stretch: 0;
+                                border-radius: 8px;
+                                background: Theme.dark ? #161619 : #ececf0;
                                 border-width: 1px;
                                 border-color: Theme.border-subtle;
+
                                 HorizontalLayout {
-                                    padding: 2px; spacing: 2px;
+                                    padding: 3px;
+                                    spacing: 3px;
                                     ModeTab {
-                                        icon: ""; label: "General";
+                                        horizontal-stretch: 1;
+                                        icon: "";
+                                        label: "General";
                                         selected: root.info-tab == 0;
                                         clicked => { root.info-tab = 0; root.info-tab-changed(0); }
                                     }
                                     ModeTab {
-                                        icon: ""; label: "Advanced";
+                                        horizontal-stretch: 1;
+                                        icon: "";
+                                        label: "Advanced";
                                         selected: root.info-tab == 1;
                                         clicked => { root.info-tab = 1; root.info-tab-changed(1); }
                                     }
@@ -1168,8 +1426,8 @@ export component MainWindow inherits Window {
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
-                                width: 326px;
-                                spacing: 11px;
+                                width: 372px;
+                                spacing: 12px;
                                 alignment: start;
 
                                 // ── General Tab ──
@@ -1183,10 +1441,10 @@ export component MainWindow inherits Window {
                                     }
 
                                     if has-histogram : Rectangle {
-                                        width: 308px; height: 96px;
-                                        border-radius: 8px; clip: true;
+                                        width: 372px; height: 96px;
+                                        border-radius: 10px; clip: true;
                                         border-width: 1px; border-color: Theme.border-subtle;
-                                        background: Theme.dark ? #1a1a1a : #eeeeee;
+                                        background: Theme.dark ? #1a1a1d : #eeeeee;
                                         Image {
                                             width: parent.width; height: parent.height;
                                             source: root.histogram-image; image-fit: fill;
@@ -1195,14 +1453,14 @@ export component MainWindow inherits Window {
 
                                     if has-image : VerticalLayout {
                                         spacing: 10px;
-                                        InfoRow { width: 308px; label: "File Name"; value: root.file-name; }
+                                        InfoRow { label: "File Name"; value: root.file-name; }
                                         HorizontalLayout {
-                                            spacing: 10px;
+                                            spacing: 12px;
                                             InfoRow { horizontal-stretch: 1; label: "Format"; value: root.file-format; }
                                             InfoRow { horizontal-stretch: 1; label: "Size"; value: root.file-size; }
                                         }
                                         HorizontalLayout {
-                                            spacing: 10px;
+                                            spacing: 12px;
                                             InfoRow { horizontal-stretch: 1; label: "Dimensions"; value: root.image-dimensions; }
                                             InfoRow { horizontal-stretch: 1; label: "Megapixels"; value: root.megapixels; }
                                         }
@@ -1213,11 +1471,10 @@ export component MainWindow inherits Window {
                                         InfoRow { label: "Date Taken"; value: root.date-taken; }
                                         InfoRow { label: "GPS Coordinates"; value: root.gps-info; }
                                         InfoRow { label: "EXIF Orientation"; value: root.orientation-info; }
-                                        InfoRow { width: 308px; label: "Location"; value: root.file-path; }
+                                        InfoRow { label: "Location"; value: root.file-path; }
 
                                         Rectangle { height: 1px; background: Theme.border-subtle; }
 
-                                        // Editable Non-Destructive Sidecar Metadata
                                         Text {
                                             text: "Edit Metadata (Sidecar — safe)";
                                             font-size: 13px; font-weight: 600; color: Theme.text-primary;
@@ -1226,10 +1483,10 @@ export component MainWindow inherits Window {
                                             spacing: 4px;
                                             Text { text: "Caption"; font-size: 12px; color: Theme.text-muted; }
                                             Rectangle {
-                                                height: 32px; border-radius: 5px; background: Theme.card-bg;
+                                                height: 34px; border-radius: 8px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 TextInput {
-                                                    x: 8px; width: parent.width - 16px; height: parent.height;
+                                                    x: 10px; width: parent.width - 20px; height: parent.height;
                                                     vertical-alignment: center; font-size: 12px; color: Theme.text-primary;
                                                     text <=> root.sidecar-caption;
                                                 }
@@ -1239,10 +1496,10 @@ export component MainWindow inherits Window {
                                             spacing: 4px;
                                             Text { text: "Tags (comma-separated)"; font-size: 12px; color: Theme.text-muted; }
                                             Rectangle {
-                                                height: 32px; border-radius: 5px; background: Theme.card-bg;
+                                                height: 34px; border-radius: 8px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 TextInput {
-                                                    x: 8px; width: parent.width - 16px; height: parent.height;
+                                                    x: 10px; width: parent.width - 20px; height: parent.height;
                                                     vertical-alignment: center; font-size: 12px; color: Theme.text-primary;
                                                     text <=> root.sidecar-tags;
                                                 }
@@ -1252,10 +1509,10 @@ export component MainWindow inherits Window {
                                             spacing: 4px;
                                             Text { text: "Notes"; font-size: 12px; color: Theme.text-muted; }
                                             Rectangle {
-                                                height: 54px; border-radius: 5px; background: Theme.card-bg;
+                                                height: 58px; border-radius: 8px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 TextInput {
-                                                    x: 8px; y: 6px; width: parent.width - 16px; height: parent.height - 12px;
+                                                    x: 10px; y: 6px; width: parent.width - 20px; height: parent.height - 12px;
                                                     font-size: 12px; color: Theme.text-primary; wrap: word-wrap;
                                                     text <=> root.sidecar-notes;
                                                 }
@@ -1282,11 +1539,15 @@ export component MainWindow inherits Window {
                                         HorizontalLayout {
                                             spacing: 8px;
                                             IconBtn {
+                                                horizontal-stretch: 1; icon: "rename"; label: "Rename"; show-border: true;
+                                                clicked => { root.request-rename(-1); }
+                                            }
+                                            IconBtn {
                                                 horizontal-stretch: 1; icon: "explorer"; label: "Reveal"; show-border: true;
                                                 clicked => { root.reveal-in-explorer(); }
                                             }
                                             IconBtn {
-                                                horizontal-stretch: 1; icon: "copy"; label: "Copy Path"; show-border: true;
+                                                horizontal-stretch: 1; icon: "copy"; label: "Path"; show-border: true;
                                                 clicked => { root.copy-path(); }
                                             }
                                         }
@@ -1297,9 +1558,9 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                // ── Advanced (Cyber Forensics / Deep Binary) Tab ──
+                                // ── Advanced (Cyber Forensics / Deep Binary — 11px+ crisp Consolas) ──
                                 if info-tab == 1 : VerticalLayout {
-                                    spacing: 10px;
+                                    spacing: 12px;
 
                                     if !has-image : Text {
                                         text: "Open an image to run binary forensics, hashes, entropy, stego trailer check, chunk map, and raw EXIF dump.";
@@ -1313,14 +1574,14 @@ export component MainWindow inherits Window {
                                     }
 
                                     if has-image && !forensic-loading : VerticalLayout {
-                                        spacing: 10px;
+                                        spacing: 11px;
 
                                         if forensic-warning != "" : Rectangle {
-                                            border-radius: 6px;
+                                            border-radius: 10px;
                                             background: Theme.dark ? #3b1d1f : #fdecec;
                                             border-width: 1px; border-color: Theme.danger;
                                             VerticalLayout {
-                                                padding: 8px;
+                                                padding: 10px;
                                                 Text {
                                                     text: root.forensic-warning;
                                                     font-size: 12px; font-weight: 600; color: Theme.danger;
@@ -1334,105 +1595,126 @@ export component MainWindow inherits Window {
                                             clicked => { root.copy-forensic-report(); }
                                         }
 
-                                        InfoRow { width: 308px; label: "Magic Signature & MIME"; value: root.forensic-magic; }
+                                        InfoRow { label: "Magic Signature & MIME"; value: root.forensic-magic; }
                                         HorizontalLayout {
-                                            spacing: 10px;
+                                            spacing: 12px;
                                             InfoRow { horizontal-stretch: 1; label: "Shannon Entropy"; value: root.forensic-entropy; }
                                             InfoRow { horizontal-stretch: 1; label: "Trailing Bytes"; value: root.forensic-trailing; }
                                         }
-                                        InfoRow { width: 308px; label: "Detected Markers"; value: root.forensic-markers; }
+                                        InfoRow { label: "Detected Markers"; value: root.forensic-markers; }
 
+                                        // SHA-256 with Copy button
                                         VerticalLayout {
-                                            spacing: 3px;
-                                            Text { text: "SHA-256"; font-size: 11px; color: Theme.text-muted; }
+                                            spacing: 5px;
+                                            HorizontalLayout {
+                                                Text { text: "SHA-256"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; horizontal-stretch: 1; }
+                                                IconBtn {
+                                                    icon: "copy"; label: "Copy";
+                                                    height: 28px; min-width: 68px; show-border: true;
+                                                    clicked => { root.copy-sha256(); }
+                                                }
+                                            }
                                             Rectangle {
-                                                border-radius: 5px; background: Theme.card-bg;
+                                                border-radius: 10px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
-                                                    padding: 7px;
+                                                    padding: 10px;
                                                     Text {
                                                         text: root.forensic-sha256;
-                                                        font-family: "Consolas"; font-size: 11px;
+                                                        font-family: "Consolas"; font-size: 11.5px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
                                             }
                                         }
+
+                                        // BLAKE3 with Copy button
                                         VerticalLayout {
-                                            spacing: 3px;
-                                            Text { text: "BLAKE3"; font-size: 11px; color: Theme.text-muted; }
+                                            spacing: 5px;
+                                            HorizontalLayout {
+                                                Text { text: "BLAKE3"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; horizontal-stretch: 1; }
+                                                IconBtn {
+                                                    icon: "copy"; label: "Copy";
+                                                    height: 28px; min-width: 68px; show-border: true;
+                                                    clicked => { root.copy-blake3(); }
+                                                }
+                                            }
                                             Rectangle {
-                                                border-radius: 5px; background: Theme.card-bg;
+                                                border-radius: 10px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
-                                                    padding: 7px;
+                                                    padding: 10px;
                                                     Text {
                                                         text: root.forensic-blake3;
-                                                        font-family: "Consolas"; font-size: 11px;
+                                                        font-family: "Consolas"; font-size: 11.5px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
                                             }
                                         }
+
                                         if forensic-hex != "" : VerticalLayout {
-                                            spacing: 3px;
-                                            Text { text: "Header Hex Dump (64 bytes)"; font-size: 11px; color: Theme.text-muted; }
+                                            spacing: 5px;
+                                            Text { text: "Header Hex Dump (64 bytes)"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 5px; background: Theme.card-bg;
+                                                border-radius: 10px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
-                                                    padding: 7px;
+                                                    padding: 10px;
                                                     Text {
                                                         text: root.forensic-hex;
-                                                        font-family: "Consolas"; font-size: 9px;
+                                                        font-family: "Consolas"; font-size: 11px;
                                                         color: Theme.accent; wrap: word-wrap;
                                                     }
                                                 }
                                             }
                                         }
+
                                         if forensic-structure != "" : VerticalLayout {
-                                            spacing: 3px;
-                                            Text { text: "Container Structure (Chunks / Segments)"; font-size: 11px; color: Theme.text-muted; }
+                                            spacing: 5px;
+                                            Text { text: "Container Structure (Chunks / Segments)"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 5px; background: Theme.card-bg;
+                                                border-radius: 10px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
-                                                    padding: 7px;
+                                                    padding: 10px;
                                                     Text {
                                                         text: root.forensic-structure;
-                                                        font-family: "Consolas"; font-size: 10.5px;
+                                                        font-family: "Consolas"; font-size: 11.5px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
                                             }
                                         }
+
                                         if forensic-text != "" : VerticalLayout {
-                                            spacing: 3px;
-                                            Text { text: "Embedded Text / Comments"; font-size: 11px; color: Theme.text-muted; }
+                                            spacing: 5px;
+                                            Text { text: "Embedded Text / Comments"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 5px; background: Theme.card-bg;
+                                                border-radius: 10px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
-                                                    padding: 7px;
+                                                    padding: 10px;
                                                     Text {
                                                         text: root.forensic-text;
-                                                        font-family: "Consolas"; font-size: 10.5px;
+                                                        font-family: "Consolas"; font-size: 11.5px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
                                             }
                                         }
+
                                         if forensic-raw-exif != "" : VerticalLayout {
-                                            spacing: 3px;
-                                            Text { text: "All Raw EXIF Tags"; font-size: 11px; color: Theme.text-muted; }
+                                            spacing: 5px;
+                                            Text { text: "All Raw EXIF Tags"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 5px; background: Theme.card-bg;
+                                                border-radius: 10px; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
-                                                    padding: 7px;
+                                                    padding: 10px;
                                                     Text {
                                                         text: root.forensic-raw-exif;
-                                                        font-family: "Consolas"; font-size: 10.5px;
+                                                        font-family: "Consolas"; font-size: 11.5px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
@@ -1445,10 +1727,11 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            }
 
             // ─────────────────── Filmstrip (Viewer Mode) ───────────────────
             if !fullscreen-mode && app-mode == 0 && show-filmstrip && filmstrip-items.length > 1 : Rectangle {
-                height: 76px;
+                height: 78px;
                 background: Theme.surface-bg;
 
                 Rectangle { y: 0; height: 1px; background: Theme.border-subtle; }
@@ -1460,10 +1743,10 @@ export component MainWindow inherits Window {
                     alignment: center;
 
                     for item in filmstrip-items : Rectangle {
-                        width: 78px;
-                        height: 54px;
+                        width: 82px;
+                        height: 56px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
+                        border-radius: 8px;
                         clip: true;
                         border-width: item.is-current ? 2px : 1px;
                         border-color: item.is-current ? Theme.accent : Theme.border-subtle;
@@ -1475,13 +1758,17 @@ export component MainWindow inherits Window {
                             source: item.thumb;
                             image-fit: cover;
                         }
-                        if !item.has-thumb : VectorIcon {
-                            kind: "image"; icon-size: 18px; icon-color: Theme.text-muted;
-                            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                        if !item.has-thumb : Image {
+                            source: @image-url("../../../assets/logo-64.png");
+                            width: 24px;
+                            height: 24px;
+                            opacity: 0.45;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
                         }
 
                         if item.is-favorite : Rectangle {
-                            x: parent.width - 16px; y: 3px;
+                            x: parent.width - 17px; y: 4px;
                             width: 13px; height: 13px;
                             VectorIcon { kind: "heart"; filled: true; icon-size: 12px; icon-color: Theme.heart-active; }
                         }
@@ -1494,7 +1781,7 @@ export component MainWindow inherits Window {
                 }
             }
 
-            // ─────────────────── Bottom Status & Zoom Bar ───────────────────
+            // ─────────────────── Quiet Bottom Status & Zoom Bar ───────────────────
             if !fullscreen-mode : Rectangle {
                 height: 40px;
                 background: Theme.surface-bg;
@@ -1504,25 +1791,32 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
-                    spacing: 14px;
-                    alignment: space-between;
+                    spacing: 12px;
 
                     HorizontalLayout {
-                        spacing: 14px;
+                        spacing: 12px;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+
                         Text {
-                            text: file-name == "" ? "Ready — offline mode" : file-name;
-                            font-size: 12px; font-weight: 500;
-                            color: Theme.text-primary; vertical-alignment: center;
+                            text: root.status-message != ""
+                                ? root.status-message
+                                : (file-name == "" ? "Ready — offline mode" : file-name);
+                            font-size: 12px;
+                            font-weight: root.status-message != "" ? 600 : 500;
+                            color: root.status-message != "" ? Theme.accent : Theme.text-primary;
+                            overflow: elide;
+                            vertical-alignment: center;
                         }
-                        if root.folder-position != "" : Text {
+                        if root.status-message == "" && root.folder-position != "" : Text {
                             text: root.folder-position;
                             font-size: 12px; color: Theme.text-muted; vertical-alignment: center;
                         }
-                        if root.image-dimensions != "" : Text {
+                        if root.status-message == "" && root.image-dimensions != "" : Text {
                             text: root.image-dimensions;
                             font-size: 12px; color: Theme.text-muted; vertical-alignment: center;
                         }
-                        if root.file-format != "" : Text {
+                        if root.status-message == "" && root.file-format != "" : Text {
                             text: root.file-format + "  •  " + root.file-size;
                             font-size: 12px; color: Theme.text-muted; vertical-alignment: center;
                         }
@@ -1530,26 +1824,30 @@ export component MainWindow inherits Window {
 
                     if has-image && app-mode != 1 : HorizontalLayout {
                         spacing: 6px;
-                        alignment: end;
+                        horizontal-stretch: 0;
 
                         IconBtn {
                             icon: "zoom-out";
+                            height: 30px; min-width: 30px;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.zoom-out(); }
                         }
                         IconBtn {
                             label: root.zoom-label;
+                            height: 30px; min-width: 54px;
                             show-border: true;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.zoom-fit(); }
                         }
                         IconBtn {
                             icon: "zoom-in";
+                            height: 30px; min-width: 30px;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.zoom-in(); }
                         }
                         IconBtn {
                             label: "100%";
+                            height: 30px; min-width: 56px;
                             show-border: true;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.zoom-actual(); }
@@ -1560,17 +1858,15 @@ export component MainWindow inherits Window {
         }
     }
 
-    // ─────────────────── About & Manual GitHub Updates Modal ───────────────────
-    if root.show-updates : Rectangle {
-        background: #00000088;
+    // ─────────────────── Dedicated Settings Modal ───────────────────
+    if root.show-settings : Rectangle {
+        background: #00000066;
 
-        TouchArea {
-            clicked => { root.show-updates = false; }
-        }
+        TouchArea { clicked => { root.show-settings = false; } }
 
         Rectangle {
-            width: 470px;
-            height: (root.update-phase == 3 || root.update-phase == 4 || root.update-phase == 5) ? 330px : 216px;
+            width: 590px;
+            height: 600px;
             border-radius: 12px;
             background: Theme.surface-bg;
             border-width: 1px;
@@ -1578,7 +1874,350 @@ export component MainWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
 
-            TouchArea {} // Swallow clicks inside modal card
+            TouchArea {} // Swallow clicks inside modal
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 14px;
+
+                // Header
+                HorizontalLayout {
+                    spacing: 10px;
+                    Image {
+                        source: @image-url("../../../assets/logo-64.png");
+                        width: 34px; height: 34px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: "Settings";
+                            font-family: "Segoe UI Variable Display";
+                            font-size: 20px; font-weight: 600;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            text: "Appearance, viewer behavior, performance & offline privacy";
+                            font-size: 12px; color: Theme.text-muted;
+                        }
+                    }
+                    IconBtn {
+                        icon: "close";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.show-settings = false; }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+
+                    VerticalLayout {
+                        width: 526px;
+                        spacing: 18px;
+                        alignment: start;
+
+                        // Appearance
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Appearance"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Theme"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                ChipBtn { horizontal-stretch: 1; label: "Auto (Windows)"; selected: root.theme-mode-index == 0; clicked => { root.theme-mode-index = 0; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Light"; selected: root.theme-mode-index == 1; clicked => { root.theme-mode-index = 1; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Dark"; selected: root.theme-mode-index == 2; clicked => { root.theme-mode-index = 2; root.settings-changed(); } }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Accent Preset"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                for preset[pi] in [
+                                    { label: "Rust", col: #e86f1c },
+                                    { label: "Blue", col: #0078d4 },
+                                    { label: "Emerald", col: #10a36b },
+                                    { label: "Violet", col: #7c3aed },
+                                    { label: "Graphite", col: #6b7280 },
+                                ] : Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 32px;
+                                    border-radius: 8px;
+                                    border-width: root.accent-preset == pi ? 2px : 1px;
+                                    border-color: root.accent-preset == pi ? Theme.accent : Theme.border-subtle;
+                                    background: root.accent-preset == pi ? Theme.accent-soft : Theme.card-bg;
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px; spacing: 5px; alignment: center;
+                                        Rectangle {
+                                            width: 12px; height: 12px; border-radius: 6px;
+                                            background: preset.col;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        Text {
+                                            text: preset.label;
+                                            font-size: 11.5px;
+                                            font-weight: root.accent-preset == pi ? 600 : 400;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.accent-preset = pi; root.settings-changed(); }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Gallery Cards"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                ChipBtn { horizontal-stretch: 1; label: "Compact"; selected: root.gallery-card-size == 0; clicked => { root.gallery-card-size = 0; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Medium"; selected: root.gallery-card-size == 1; clicked => { root.gallery-card-size = 1; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Large"; selected: root.gallery-card-size == 2; clicked => { root.gallery-card-size = 2; root.settings-changed(); } }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Filmstrip Bar"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                ChipBtn { horizontal-stretch: 1; label: "Shown"; selected: root.show-filmstrip; clicked => { root.show-filmstrip = true; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Hidden"; selected: !root.show-filmstrip; clicked => { root.show-filmstrip = false; root.settings-changed(); } }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                        // Viewer behavior
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Viewer"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Mouse Wheel"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                ChipBtn { horizontal-stretch: 1; label: "Zoom Image"; selected: root.wheel-mode == 0; clicked => { root.wheel-mode = 0; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Next / Previous"; selected: root.wheel-mode == 1; clicked => { root.wheel-mode = 1; root.settings-changed(); } }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Slideshow"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                for s in [2, 3, 5, 10] : ChipBtn {
+                                    horizontal-stretch: 1;
+                                    label: s + "s";
+                                    selected: root.slideshow-secs == s;
+                                    clicked => { root.slideshow-secs = s; root.settings-changed(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Loop Folder"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                ChipBtn { horizontal-stretch: 1; label: "On"; selected: root.loop-folder; clicked => { root.loop-folder = true; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Off"; selected: !root.loop-folder; clicked => { root.loop-folder = false; root.settings-changed(); } }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                        // Performance & Cache
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Performance & Cache"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "RAM Cache"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                for c in [200, 500, 1000] : ChipBtn {
+                                    horizontal-stretch: 1;
+                                    label: c + " thumbs";
+                                    selected: root.cache-limit == c;
+                                    clicked => { root.cache-limit = c; root.settings-changed(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Disk Cache"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                IconBtn {
+                                    icon: "trash"; label: "Clear Thumbnail Cache"; show-border: true;
+                                    clicked => { root.clear-cache(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; background: transparent; }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                        // Privacy & Safety
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Privacy & Safety"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Confirm Delete"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                ChipBtn { horizontal-stretch: 1; label: "Always Ask"; selected: root.confirm-delete-enabled; clicked => { root.confirm-delete-enabled = true; root.settings-changed(); } }
+                                ChipBtn { horizontal-stretch: 1; label: "Skip Prompt"; selected: !root.confirm-delete-enabled; clicked => { root.confirm-delete-enabled = false; root.settings-changed(); } }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Local Data"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                IconBtn {
+                                    icon: "folder"; label: "Open Data Folder"; show-border: true;
+                                    clicked => { root.open-data-folder(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; background: transparent; }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                        // About & Updates
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: "RustyPhotos  v" + root.app-version;
+                                    font-size: 14px; font-weight: 600; color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: "GPL-3.0-or-later  •  100% offline by default, zero telemetry";
+                                    font-size: 12px; color: Theme.text-muted;
+                                }
+                            }
+                            PrimaryBtn {
+                                icon: "download";
+                                label: "Check Updates";
+                                y: (parent.height - self.height) / 2;
+                                clicked => {
+                                    root.show-settings = false;
+                                    root.show-updates = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Safe Rename File Modal ───────────────────
+    if root.show-rename : Rectangle {
+        background: #00000066;
+
+        TouchArea { clicked => { root.show-rename = false; } }
+
+        Rectangle {
+            width: 440px;
+            height: 204px;
+            border-radius: 12px;
+            background: Theme.surface-bg;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    VectorIcon {
+                        kind: "rename"; icon-size: 18px; icon-color: Theme.accent;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: "Rename File";
+                        font-family: "Segoe UI Variable Display";
+                        font-size: 18px; font-weight: 600;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    IconBtn {
+                        icon: "close";
+                        height: 30px; min-width: 30px;
+                        clicked => { root.show-rename = false; }
+                    }
+                }
+
+                Rectangle {
+                    height: 38px;
+                    border-radius: 8px;
+                    background: Theme.card-bg;
+                    border-width: 1px;
+                    border-color: rename-input.has-focus ? Theme.accent : Theme.border-strong;
+
+                    rename-input := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        font-family: "Segoe UI Variable Text";
+                        font-size: 13px;
+                        color: Theme.text-primary;
+                        text <=> root.rename-draft;
+                        accepted => { root.confirm-rename(self.text); }
+                    }
+                }
+
+                if root.rename-error != "" : Text {
+                    text: root.rename-error;
+                    font-size: 12px;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                if root.rename-error == "" : Text {
+                    text: "Keeps extension automatically if omitted and updates sidecar metadata.";
+                    font-size: 11.5px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    IconBtn {
+                        label: "Cancel"; show-border: true;
+                        clicked => { root.show-rename = false; }
+                    }
+                    PrimaryBtn {
+                        icon: "check"; label: "Rename";
+                        clicked => { root.confirm-rename(root.rename-draft); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── About & Manual GitHub Updates Modal ───────────────────
+    if root.show-updates : Rectangle {
+        background: #00000066;
+
+        TouchArea { clicked => { root.show-updates = false; } }
+
+        Rectangle {
+            width: 470px;
+            height: (root.update-phase == 3 || root.update-phase == 4 || root.update-phase == 5) ? 336px : 220px;
+            border-radius: 12px;
+            background: Theme.surface-bg;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            TouchArea {}
 
             VerticalLayout {
                 padding: 24px;
@@ -1587,10 +2226,9 @@ export component MainWindow inherits Window {
 
                 HorizontalLayout {
                     spacing: 12px;
-                    alignment: space-between;
-
                     HorizontalLayout {
                         spacing: 10px;
+                        horizontal-stretch: 1;
                         Image {
                             source: @image-url("../../../assets/logo-64.png");
                             width: 44px;
@@ -1631,7 +2269,7 @@ export component MainWindow inherits Window {
                 }
 
                 if root.update-notes != "" && (root.update-phase == 3 || root.update-phase == 4 || root.update-phase == 5) : Rectangle {
-                    border-radius: 8px;
+                    border-radius: 10px;
                     background: Theme.card-bg;
                     border-width: 1px;
                     border-color: Theme.border-subtle;
@@ -1654,7 +2292,7 @@ export component MainWindow inherits Window {
                 if root.update-phase == 4 : Rectangle {
                     height: 8px;
                     border-radius: 4px;
-                    background: Theme.dark ? #353535 : #dcdcdc;
+                    background: Theme.dark ? #35353a : #dcdce2;
                     clip: true;
 
                     Rectangle {

@@ -1,14 +1,16 @@
-//! Desktop shell actions: folder listing, clipboard copy, Explorer reveal, and Recycle Bin delete.
+//! Desktop shell actions: Windows Explorer sort/group/filter, safe rename,
+//! clipboard copy, Explorer reveal, and Recycle Bin delete.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use rustyphotos_codec::is_decodable_now;
+use rustyphotos_codec::{SidecarMeta, is_decodable_now};
 
-/// Metadata cached per folder entry for fast gallery filtering and sorting.
+/// Metadata cached per folder entry for fast Explorer-grade gallery sort/group/filter.
 #[derive(Debug, Clone)]
 pub struct FolderEntry {
     /// Absolute path to the image file.
@@ -17,14 +19,37 @@ pub struct FolderEntry {
     pub name: String,
     /// Lowercased file name for fast search matching.
     pub name_lower: String,
+    /// Uppercased file extension (e.g., `"JPEG"`, `"PNG"`).
+    pub ext_label: String,
     /// File size in bytes.
     pub size_bytes: u64,
     /// File modification timestamp.
     pub modified: SystemTime,
+    /// File creation timestamp.
+    pub created: SystemTime,
 }
 
-/// Lists supported image files in `dir`, sorted by `sort_mode` (`0` Name, `1` Size, `2` Date).
-pub fn scan_folder(dir: &Path, sort_mode: i32) -> Vec<FolderEntry> {
+/// Advanced Gallery filter parameters.
+#[derive(Debug, Clone, Default)]
+pub struct GalleryFilter {
+    /// Substring filename match (case-insensitive).
+    pub query: String,
+    /// Only favorited files.
+    pub favorites_only: bool,
+    /// Format filter (`0=All`, `1=JPEG`, `2=PNG`, `3=WebP`, `4=GIF`, `5=BMP/TIFF`).
+    pub format_filter: i32,
+    /// Size bucket filter (`0=Any`, `1=<1MB`, `2=1–5MB`, `3=>5MB`).
+    pub size_filter: i32,
+    /// Explorer Sort By (`0=Name`, `1=Date Modified`, `2=Date Created`, `3=Size`, `4=Type`).
+    pub sort_by: i32,
+    /// Sort direction (`false=Ascending`, `true=Descending`).
+    pub sort_desc: bool,
+    /// Explorer Group By (`0=None`, `1=Date (Month)`, `2=File Type`, `3=Size Bucket`, `4=Favorites`).
+    pub group_by: i32,
+}
+
+/// Lists decodable image files in `dir`, sorted by `sort_by`/`sort_desc`.
+pub fn scan_folder(dir: &Path, sort_by: i32, sort_desc: bool) -> Vec<FolderEntry> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -38,34 +63,189 @@ pub fn scan_folder(dir: &Path, sort_mode: i32) -> Vec<FolderEntry> {
             let meta = e.metadata().ok()?;
             let name = path.file_name()?.to_string_lossy().into_owned();
             let name_lower = name.to_ascii_lowercase();
+            let ext_raw = path
+                .extension()
+                .and_then(|x| x.to_str())
+                .map(str::to_ascii_uppercase)
+                .unwrap_or_default();
+            let ext_label = match ext_raw.as_str() {
+                "JPG" | "JPEG" | "JPE" | "JFIF" => "JPEG".to_owned(),
+                "TIF" | "TIFF" => "TIFF".to_owned(),
+                other => other.to_owned(),
+            };
+            let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            let created = meta.created().unwrap_or(modified);
             Some(FolderEntry {
                 path,
                 name,
                 name_lower,
+                ext_label,
                 size_bytes: meta.len(),
-                modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                modified,
+                created,
             })
         })
         .collect();
-    sort_entries(&mut items, sort_mode);
+    sort_entries(&mut items, sort_by, sort_desc);
     items
 }
 
-/// Re-sorts folder entries in place (`0` Name, `1` Size desc, `2` Date desc).
-pub fn sort_entries(items: &mut [FolderEntry], sort_mode: i32) {
-    match sort_mode {
-        1 => items.sort_by(|a, b| {
-            b.size_bytes
-                .cmp(&a.size_bytes)
-                .then_with(|| a.name_lower.cmp(&b.name_lower))
-        }),
-        2 => items.sort_by(|a, b| {
-            b.modified
-                .cmp(&a.modified)
-                .then_with(|| a.name_lower.cmp(&b.name_lower))
-        }),
-        _ => items.sort_by(|a, b| a.name_lower.cmp(&b.name_lower)),
+/// Sorts folder entries using Windows Explorer sort options.
+pub fn sort_entries(items: &mut [FolderEntry], sort_by: i32, desc: bool) {
+    items.sort_by(|a, b| {
+        let ord = match sort_by {
+            1 => a
+                .modified
+                .cmp(&b.modified)
+                .then_with(|| a.name_lower.cmp(&b.name_lower)),
+            2 => a
+                .created
+                .cmp(&b.created)
+                .then_with(|| a.name_lower.cmp(&b.name_lower)),
+            3 => a
+                .size_bytes
+                .cmp(&b.size_bytes)
+                .then_with(|| a.name_lower.cmp(&b.name_lower)),
+            4 => a
+                .ext_label
+                .cmp(&b.ext_label)
+                .then_with(|| a.name_lower.cmp(&b.name_lower)),
+            _ => a.name_lower.cmp(&b.name_lower),
+        };
+        if desc { ord.reverse() } else { ord }
+    });
+}
+
+/// Returns `true` when `entry` passes the active [`GalleryFilter`].
+pub fn matches_filter(
+    entry: &FolderEntry,
+    filter: &GalleryFilter,
+    favorites: &HashSet<String>,
+) -> bool {
+    const MB: u64 = 1024 * 1024;
+    if filter.favorites_only && !favorites.contains(&entry.path.to_string_lossy().into_owned()) {
+        return false;
     }
+    if !filter.query.is_empty()
+        && !entry
+            .name_lower
+            .contains(&filter.query.to_ascii_lowercase())
+    {
+        return false;
+    }
+    match filter.format_filter {
+        1 if entry.ext_label != "JPEG" => return false,
+        2 if entry.ext_label != "PNG" => return false,
+        3 if entry.ext_label != "WEBP" => return false,
+        4 if entry.ext_label != "GIF" => return false,
+        5 if entry.ext_label != "BMP" && entry.ext_label != "TIFF" => return false,
+        _ => {}
+    }
+    match filter.size_filter {
+        1 if entry.size_bytes >= MB => return false,
+        2 if entry.size_bytes < MB || entry.size_bytes > 5 * MB => return false,
+        3 if entry.size_bytes <= 5 * MB => return false,
+        _ => {}
+    }
+    true
+}
+
+/// Computes the Explorer-style group header label for `entry`.
+pub fn group_label(entry: &FolderEntry, group_by: i32, is_fav: bool) -> String {
+    const MB: u64 = 1024 * 1024;
+    match group_by {
+        1 => format_year_month(entry.modified),
+        2 => entry.ext_label.clone(),
+        3 => {
+            if entry.size_bytes < MB {
+                "Small (< 1 MB)".to_owned()
+            } else if entry.size_bytes <= 5 * MB {
+                "Medium (1–5 MB)".to_owned()
+            } else {
+                "Large (> 5 MB)".to_owned()
+            }
+        }
+        4 => if is_fav { "Favorites" } else { "Other Photos" }.to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn format_year_month(t: SystemTime) -> String {
+    let secs = t
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+    let days = secs.div_euclid(86_400);
+    // Howard Hinnant civil-from-days algorithm (exact Gregorian year & month).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    let month_name = match m {
+        1 => "January",
+        2 => "February",
+        3 => "March",
+        4 => "April",
+        5 => "May",
+        6 => "June",
+        7 => "July",
+        8 => "August",
+        9 => "September",
+        10 => "October",
+        11 => "November",
+        _ => "December",
+    };
+    format!("{month_name} {year}")
+}
+
+/// Safely renames an image file (and its `.rphoto.json` sidecar if present).
+/// Rejects invalid Windows filename chars and prevents overwriting existing files.
+///
+/// # Errors
+/// Returns a user-facing error message if the name is invalid or renaming fails.
+pub fn rename_image_file(old_path: &Path, new_name_raw: &str) -> Result<PathBuf, String> {
+    let trimmed = new_name_raw.trim();
+    if trimmed.is_empty() {
+        return Err("File name cannot be empty.".to_owned());
+    }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    {
+        return Err("File name contains invalid Windows characters.".to_owned());
+    }
+    let parent = old_path
+        .parent()
+        .ok_or_else(|| "Cannot determine parent directory.".to_owned())?;
+
+    let mut final_name = trimmed.to_owned();
+    if Path::new(&final_name).extension().is_none()
+        && let Some(ext) = old_path.extension().and_then(|e| e.to_str())
+    {
+        final_name.push('.');
+        final_name.push_str(ext);
+    }
+
+    let new_path = parent.join(&final_name);
+    if new_path == old_path {
+        return Ok(new_path);
+    }
+    if new_path.exists() {
+        return Err(format!("A file named \"{final_name}\" already exists."));
+    }
+
+    fs::rename(old_path, &new_path).map_err(|e| format!("Rename failed: {e}"))?;
+
+    let old_sc = SidecarMeta::sidecar_path(old_path);
+    if old_sc.exists() {
+        let new_sc = SidecarMeta::sidecar_path(&new_path);
+        let _ = fs::rename(old_sc, new_sc);
+    }
+    Ok(new_path)
 }
 
 /// Copies an RGBA8 image bitmap to the Windows clipboard.
@@ -79,7 +259,7 @@ pub fn copy_rgba_to_clipboard(width: u32, height: u32, rgba: &[u8]) -> Result<()
     cb.set_image(img).map_err(|e| e.to_string())
 }
 
-/// Copies plain text (such as a file path) to the Windows clipboard.
+/// Copies plain text (such as a file path or hash) to the Windows clipboard.
 pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     cb.set_text(text.to_owned()).map_err(|e| e.to_string())
@@ -120,5 +300,73 @@ pub fn format_bytes(bytes: u64) -> String {
         format!("{:.1} KB", b / KIB)
     } else {
         format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn entry(name: &str, ext: &str, size: u64, secs: u64) -> FolderEntry {
+        FolderEntry {
+            path: PathBuf::from(format!(r"C:\test\{name}")),
+            name: name.to_owned(),
+            name_lower: name.to_ascii_lowercase(),
+            ext_label: ext.to_owned(),
+            size_bytes: size,
+            modified: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
+            created: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
+        }
+    }
+
+    #[test]
+    fn sort_and_group_cover_explorer_modes() {
+        let mut items = vec![
+            entry("zeta.png", "PNG", 6 * 1024 * 1024, 1_700_000_000),
+            entry("alpha.jpg", "JPEG", 500_000, 1_710_000_000),
+            entry("beta.webp", "WEBP", 2 * 1024 * 1024, 1_705_000_000),
+        ];
+        sort_entries(&mut items, 0, false);
+        assert_eq!(items[0].name, "alpha.jpg");
+        sort_entries(&mut items, 3, true);
+        assert_eq!(items[0].name, "zeta.png");
+        sort_entries(&mut items, 4, false);
+        assert_eq!(items[0].ext_label, "JPEG");
+
+        assert_eq!(group_label(&items[0], 2, false), "JPEG");
+        assert_eq!(group_label(&items[0], 3, false), "Small (< 1 MB)");
+        assert_eq!(group_label(&items[0], 4, true), "Favorites");
+        assert_eq!(group_label(&items[0], 1, false), "March 2024");
+    }
+
+    #[test]
+    fn filter_matches_format_size_and_favorites() {
+        let e = entry("shot.jpg", "JPEG", 2 * 1024 * 1024, 1_700_000_000);
+        let mut favs = HashSet::new();
+        favs.insert(e.path.to_string_lossy().into_owned());
+
+        let f = GalleryFilter {
+            query: "shot".to_owned(),
+            favorites_only: true,
+            format_filter: 1, // JPEG
+            size_filter: 2,   // 1-5MB
+            ..GalleryFilter::default()
+        };
+        assert!(matches_filter(&e, &f, &favs));
+
+        let wrong_fmt = GalleryFilter {
+            format_filter: 2, // PNG
+            ..f
+        };
+        assert!(!matches_filter(&e, &wrong_fmt, &favs));
+    }
+
+    #[test]
+    fn rename_rejects_invalid_windows_chars() {
+        let res = rename_image_file(Path::new(r"C:\test\a.jpg"), "bad:name.jpg");
+        assert!(res.is_err());
+        let empty = rename_image_file(Path::new(r"C:\test\a.jpg"), "   ");
+        assert!(empty.is_err());
     }
 }

@@ -25,8 +25,8 @@ use zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
 
 pub use editor::{
-    CropPreset, EditParams, FilterPreset, apply_edits, decode_thumbnail, make_preview,
-    render_histogram_rgba, save_rgba_copy,
+    CropPreset, EditParams, FilterPreset, apply_edits, decode_thumbnail, fast_downscale_rgba,
+    make_preview, render_histogram_rgba, save_rgba_copy,
 };
 pub use error::{CodecError, Result};
 pub use forensic::{ForensicReport, SidecarMeta, analyze_bytes, extract_exif_thumbnail_jpeg};
