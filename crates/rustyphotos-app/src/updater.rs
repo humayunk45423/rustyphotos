@@ -79,7 +79,7 @@ struct ReleaseAsset {
     size: u64,
 }
 
-/// Parses a `vX.Y.Z` or `X.Y.Z` SemVer triple strictly.
+/// Parses a `vX.Y.Z` or `X.Y.Z` `SemVer` triple strictly.
 pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     let trimmed = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
     let core = trimmed.split(['-', '+']).next()?;
@@ -141,7 +141,11 @@ fn build_agent(timeout_secs: u64) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .https_only(true)
         .timeout_global(Some(Duration::from_secs(timeout_secs)))
-        .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).build())
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .build(),
+        )
         .build();
     ureq::Agent::new_with_config(config)
 }
@@ -193,7 +197,9 @@ pub fn check_for_updates() -> Result<CheckOutcome, String> {
             let low = a.name.to_ascii_lowercase();
             low.starts_with("rustyphotos-setup-") && low.ends_with("-x64.exe")
         })
-        .ok_or_else(|| "New release found, but no Windows x64 installer asset is attached.".to_owned())?;
+        .ok_or_else(|| {
+            "New release found, but no Windows x64 installer asset is attached.".to_owned()
+        })?;
 
     let checksums = payload
         .assets
@@ -268,8 +274,8 @@ where
         .take(MAX_CHECKSUM_BYTES)
         .read_to_end(&mut sum_bytes)
         .map_err(|e| format!("Failed reading checksums: {e}"))?;
-    let sum_text =
-        String::from_utf8(sum_bytes).map_err(|_| "SHA256SUMS.txt is not valid UTF-8.".to_owned())?;
+    let sum_text = String::from_utf8(sum_bytes)
+        .map_err(|_| "SHA256SUMS.txt is not valid UTF-8.".to_owned())?;
     let expected_hash = parse_checksum_for_file(&sum_text, &info.installer_name)
         .ok_or_else(|| format!("No SHA-256 entry found for {}.", info.installer_name))?;
 
@@ -286,7 +292,7 @@ where
     let mut reader = inst_resp.body_mut().as_reader();
     let mut file = File::create(&dest_path).map_err(|e| format!("Cannot create file: {e}"))?;
     let mut hasher = Sha256::new();
-    let mut buf = [0_u8; 32 * 1024];
+    let mut buf = vec![0_u8; 32 * 1024];
     let mut downloaded: u64 = 0;
 
     loop {

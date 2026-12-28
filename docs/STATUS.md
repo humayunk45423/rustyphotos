@@ -1,19 +1,16 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Build:** `v1.1.0` (Fluent 2 UI overhaul — built & visually screenshot-verified locally)
+**Current Release:** `v1.2.0` (Published as Latest on GitHub Releases; `v1.0.0` and `v1.1.0` also archived on Releases)
 
-## Shipped in `v1.1.0`
-- [x] Crisp original **vector SVG `<Path>` icons** (`ui/icons.slint`, explicit `fill: transparent` — zero Unicode tofu boxes)
-- [x] Proper Windows 11 Fluent 2 scale (`13–15px` labels, `36px` rounded pills, borders, Dark/Light theme synced to Slint `Palette.color-scheme`)
-- [x] **Viewer mode:** mouse-wheel zoom, drag-to-pan, double-click Fit/100%, floating circular Prev/Next arrows, scrollable thumbnail filmstrip (lazy LRU cache for large 3,400+ photo folders), Slideshow (3s), Fullscreen (`F11`), toast banners
-- [x] **Gallery mode:** responsive visual thumbnail card grid with live search input, Favorites filter, Name/Size/Date sort, `Open Folder` picker
-- [x] **Live Non-Destructive Edit mode:** 9 parallel (`rayon`) sliders (Exposure, Brightness, Contrast, Highlights, Shadows, Saturation, Warmth, Sharpness, Vignette), 10 one-click filter presets + strength, 6 centered crop aspect ratios, Rotate L/R, Flip H/V, hold `Compare`, `Reset`, `Save Copy…` (originals never modified)
-- [x] **Info & Histogram drawer:** live RGB + Luminance histogram, file properties, megapixels, camera/lens/ISO/aperture/shutter/focal length/date EXIF, `Reveal in Explorer`, `Copy Path`, `Copy Image`, `Delete to Recycle Bin` (with confirmation bar)
-- [x] Persistent local Favorites & theme (`%LOCALAPPDATA%\RustyPhotos\state.json`, zero network)
-- [x] Unit tests: **11/11 passing** (`rustyphotos-contracts`: 7, `rustyphotos-codec`: 4)
+## Shipped in `v1.2.0`
+- [x] **Manual SHA-256-verified GitHub self-updater** (`src/updater.rs`, `ureq 3.6.1` native-tls + `sha2 0.11.3`, offline by default, HTTPS-only, strict host allowlist, progress bar, cancel, Install & Restart)
+- [x] Compact Fluent 2 **About & Updates** modal (screenshot-verified)
+- [x] Full Fluent 2 **Viewer** + **Gallery grid** + **Live Non-Destructive Edit dock** + **RGB Histogram Info drawer** + **Vector SVG icons**
+- [x] Unit tests: **14/14 passing** (`rustyphotos-contracts`: 7, `rustyphotos-codec`: 4, `rustyphotos-app`: 3)
 - [x] `clippy --workspace --all-targets -- -D warnings`: **0 warnings**
 - [x] `cargo deny check advisories bans licenses sources`: **all ok** (exit 0)
+- [x] Packaged locally with Inno Setup 6.7.3 (`RustyPhotos-Setup-1.2.0-x64.exe`, 8.84 MB + portable `rustyphotos.exe`, 21.96 MB + `SHA256SUMS.txt`)
 
 ## Next Toward Full v2.0 Production
 - [ ] Viewer RAM optimization (measured ~247 MB with preview + thumbs + Slint renderer; target `<= 120 MB` idle)

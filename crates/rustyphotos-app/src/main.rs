@@ -8,6 +8,7 @@
 mod actions;
 mod state;
 mod thumbs;
+mod updater;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -31,6 +32,7 @@ use slint::{
 };
 use state::LocalPrefs;
 use thumbs::ThumbCache;
+use updater::{CURRENT_VERSION, CheckOutcome, UpdateInfo};
 
 #[allow(
     unsafe_code,
@@ -68,6 +70,9 @@ struct AppState {
     gallery_query: String,
     gallery_fav_only: bool,
     gallery_sort: i32,
+    pending_update: Option<UpdateInfo>,
+    verified_installer: Option<PathBuf>,
+    update_cancel: Option<CancelToken>,
 }
 
 impl AppState {
@@ -89,6 +94,9 @@ impl AppState {
             gallery_query: String::new(),
             gallery_fav_only: false,
             gallery_sort: 0,
+            pending_update: None,
+            verified_installer: None,
+            update_cancel: None,
         }
     }
 
@@ -487,6 +495,159 @@ fn wire_all(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer: &Rc<
     wire_nav_and_modes(ui, state, slideshow_timer);
     wire_view_and_actions(ui, state);
     wire_editor(ui, state);
+    wire_updater(ui, state);
+}
+
+#[allow(clippy::too_many_lines)]
+fn wire_updater(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    ui.set_app_version(SharedString::from(CURRENT_VERSION));
+    let weak = ui.as_weak();
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_update_check(move || {
+            if let Some(ui) = w.upgrade() {
+                ui.set_update_phase(1);
+                ui.set_update_status(SharedString::from("Checking GitHub Releases…"));
+                ui.set_update_notes(SharedString::from(""));
+                ui.set_update_progress(0.0);
+            }
+            let (w_bg, s_bg) = (w.clone(), Arc::clone(&s));
+            let _ = thread::Builder::new()
+                .name("rustyphotos-update-check".to_owned())
+                .spawn(move || {
+                    let res = updater::check_for_updates();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = w_bg.upgrade() else { return };
+                        match res {
+                            Ok(CheckOutcome::UpToDate { latest_version }) => {
+                                if let Ok(mut st) = s_bg.lock() {
+                                    st.pending_update = None;
+                                    st.verified_installer = None;
+                                }
+                                ui.set_update_phase(2);
+                                ui.set_update_status(SharedString::from(format!(
+                                    "You are up to date (v{CURRENT_VERSION}, latest: v{latest_version})."
+                                )));
+                            }
+                            Ok(CheckOutcome::UpdateAvailable(info)) => {
+                                let size_mb = format_bytes(info.installer_size);
+                                ui.set_update_new_version(SharedString::from(&info.version));
+                                ui.set_update_notes(SharedString::from(&info.notes_summary));
+                                ui.set_update_phase(3);
+                                ui.set_update_status(SharedString::from(format!(
+                                    "Version v{} is available ({size_mb}). Verified via SHA-256.",
+                                    info.version
+                                )));
+                                if let Ok(mut st) = s_bg.lock() {
+                                    st.pending_update = Some(info);
+                                    st.verified_installer = None;
+                                }
+                            }
+                            Err(err) => {
+                                ui.set_update_phase(6);
+                                ui.set_update_status(SharedString::from(err));
+                            }
+                        }
+                    });
+                });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_update_download(move || {
+            let cancel = CancelToken::new();
+            let info = s.lock().ok().and_then(|mut st| {
+                st.update_cancel = Some(cancel.clone());
+                st.pending_update.clone()
+            });
+            let Some(info) = info else { return };
+            if let Some(ui) = w.upgrade() {
+                ui.set_update_phase(4);
+                ui.set_update_progress(0.0);
+                ui.set_update_status(SharedString::from(format!(
+                    "Downloading {} and verifying SHA-256…",
+                    info.installer_name
+                )));
+            }
+            let (w_bg, s_bg) = (w.clone(), Arc::clone(&s));
+            let _ = thread::Builder::new()
+                .name("rustyphotos-update-dl".to_owned())
+                .spawn(move || {
+                    let w_prog = w_bg.clone();
+                    let res = updater::download_and_verify(&info, &cancel, move |frac| {
+                        let w_tick = w_prog.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = w_tick.upgrade() {
+                                ui.set_update_progress(frac);
+                            }
+                        });
+                    });
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = w_bg.upgrade() else { return };
+                        match res {
+                            Ok(path) => {
+                                if let Ok(mut st) = s_bg.lock() {
+                                    st.verified_installer = Some(path);
+                                    st.update_cancel = None;
+                                }
+                                ui.set_update_phase(5);
+                                ui.set_update_progress(1.0);
+                                ui.set_update_status(SharedString::from(
+                                    "SHA-256 verified! Ready to install and restart.",
+                                ));
+                            }
+                            Err(err) => {
+                                if let Ok(mut st) = s_bg.lock() {
+                                    st.update_cancel = None;
+                                }
+                                ui.set_update_phase(6);
+                                ui.set_update_status(SharedString::from(err));
+                            }
+                        }
+                    });
+                });
+        });
+    }
+    {
+        let s = Arc::clone(state);
+        ui.on_update_cancel(move || {
+            if let Ok(mut st) = s.lock()
+                && let Some(c) = st.update_cancel.take()
+            {
+                c.cancel();
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_update_install(move || {
+            let path = s.lock().ok().and_then(|st| st.verified_installer.clone());
+            let Some(path) = path else { return };
+            match updater::launch_installer(&path) {
+                Ok(()) => {
+                    let _ = slint::quit_event_loop();
+                }
+                Err(err) => {
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_update_phase(6);
+                        ui.set_update_status(SharedString::from(err));
+                    }
+                }
+            }
+        });
+    }
+    let s = Arc::clone(state);
+    ui.on_update_open_notes(move || {
+        let url = s
+            .lock()
+            .ok()
+            .and_then(|st| st.pending_update.as_ref().map(|u| u.release_url.clone()));
+        if let Some(u) = url
+            && updater::is_allowed_github_url(&u)
+        {
+            let _ = open::that(u);
+        }
+    });
 }
 
 #[allow(clippy::too_many_lines)]

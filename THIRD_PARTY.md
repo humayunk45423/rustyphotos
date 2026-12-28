@@ -23,7 +23,7 @@ See `Cargo.toml` and `Cargo.lock` for exact versions. Key planned dependencies a
 - `rawler` (`0.8.0`) — LGPL-2.1 (pending exact `only` vs `or-later` verification before adoption)
 - `resvg` (`0.51.0`) — Apache-2.0 OR MIT
 - `ort` (`2.0.0-rc.15`) — MIT OR Apache-2.0
-- `thiserror` (`2.0.27`), `anyhow` (`1.0.105`), `serde` (`1.0.230`), `serde_json` (`1.0.157`), `rayon` (`1.12.0`), `blake3` (`1.8.9`), `tracing` (`0.1.45`) — MIT / Apache-2.0 / CC0-1.0
+- `thiserror` (`2.0.27`), `anyhow` (`1.0.105`), `serde` (`1.0.230`), `serde_json` (`1.0.157`), `rayon` (`1.12.0`), `blake3` (`1.8.9`), `tracing` (`0.1.45`), `arboard` (`3.7.0`), `dirs` (`7.0.0`), `open` (`5.4.5`), `trash` (`5.4.2`), `ureq` (`3.6.1`, native-tls), `sha2` (`0.11.3`) — MIT / Apache-2.0 / CC0-1.0
 
 ## AI Models
 Tracked in [models/registry.toml](models/registry.toml). No model weights are bundled in the base repository or installer.
