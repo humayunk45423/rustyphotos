@@ -3,6 +3,20 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-29
+
+### Added
+- **Decode-first instant launch:** spawns image decode *before* `MainWindow::new()`, moves folder scanning to an async background thread (no more 3,400-file NTFS stall), adds direct `zune-jpeg` SIMD JPEG decoding + instant embedded EXIF thumbnail first-frame display, and defers edit preview resizing until edits start. Cold HWND measured `62.7–110.7 ms`.
+- **Forensic Inspector (`Inspector → General | Advanced`):**
+  - **General:** live RGB histogram, file specs, EXIF, GPS, **editable non-destructive sidecar metadata** (`.rphoto.json`: caption, tags, rating `1–5`, notes), and **Save Metadata-Stripped Copy**.
+  - **Advanced (DFIR/CTF):** `SHA-256`, `BLAKE3`, magic-byte signature + extension-mismatch alert, Shannon entropy, trailing/stego appended bytes detector, `xxd`-style 64-byte header hex dump, PNG chunk / JPEG segment map, embedded text/comments/XMP/C2PA/ICC/ZIP markers, all raw EXIF tags, and **Copy Full Forensic Report**.
+- **Windows `Auto` theme** (default): reads `HKCU\...\Personalize\AppsUseLightTheme` and cycles `Auto → Light → Dark`.
+- **Pure-vector RustyPhotos logo & Windows `.ico`:** rebuilt the 605 KB traced SVG into a crisp 4.4 KB pure geometric vector (`assets/rustyphotos.svg`, notch-free circle sun, exact `k = 0.235` slant), generated multi-res `assets/rustyphotos.ico`, and embedded it into `rustyphotos.exe` (via `windres`), Inno Setup, and the in-app UI.
+
+### Fixed
+- Fixed empty Gallery toolbar overlap (`Favorites`, `Sort: Name`, `Open Folder`) with explicit widths and flexible spacer.
+- Fixed Welcome card shortcut line truncation and Forensic Inspector hex/hash card width.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

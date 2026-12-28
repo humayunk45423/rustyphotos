@@ -3,7 +3,7 @@
 ; Non-negotiable: Per-user install by default; never hijack file associations silently.
 
 #define AppName "RustyPhotos"
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
 #define AppPublisher "Humayoun Kobir"
 #define AppURL "https://github.com/humayunk45423/rustyphotos"
 #define AppExeName "rustyphotos.exe"
@@ -22,6 +22,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 LicenseFile=..\LICENSE
+SetupIconFile=..\assets\rustyphotos.ico
 OutputDir=..\dist
 OutputBaseFilename=RustyPhotos-Setup-{#AppVersion}-x64
 Compression=lzma2/ultra64

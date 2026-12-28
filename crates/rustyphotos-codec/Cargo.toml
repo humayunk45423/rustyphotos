@@ -10,11 +10,17 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+blake3.workspace = true
 image = { workspace = true, features = ["png", "gif", "bmp", "tiff", "webp", "ico", "jpeg", "dds"] }
 kamadak-exif.workspace = true
 rayon.workspace = true
 rustyphotos-contracts.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+zune-core.workspace = true
+zune-jpeg.workspace = true
 
 [lints]
 workspace = true

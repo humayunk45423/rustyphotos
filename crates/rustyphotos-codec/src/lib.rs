@@ -1,13 +1,14 @@
-//! Safe image probing, EXIF orientation, editing, histogram, and decoding for `RustyPhotos`.
+//! Safe image probing, fast decoding, EXIF orientation, editing, histogram, and forensic analysis.
 //!
 //! Enforces `AGENTS.md` and `codec-integration` invariants:
 //! - Probe dimensions before allocating pixel buffers.
 //! - Reject decompression bombs exceeding [`DEFAULT_MAX_DECODE_PIXELS`].
 //! - Apply EXIF orientation on display copy; never mutate original files.
-//! - Zero `unsafe` code.
+//! - Fast-path JPEG decoding via `zune-jpeg` + embedded EXIF thumbnail preview.
 
 pub mod editor;
 pub mod error;
+pub mod forensic;
 pub mod meta;
 
 use std::fs;
@@ -18,12 +19,17 @@ use image::{DynamicImage, ImageReader};
 use rustyphotos_contracts::{
     DEFAULT_MAX_DECODE_PIXELS, Dimensions, ImageFormat, MetadataSnapshot, Orientation,
 };
+use zune_core::bytestream::ZCursor;
+use zune_core::colorspace::ColorSpace as ZColorSpace;
+use zune_core::options::DecoderOptions;
+use zune_jpeg::JpegDecoder;
 
 pub use editor::{
     CropPreset, EditParams, FilterPreset, apply_edits, decode_thumbnail, make_preview,
     render_histogram_rgba, save_rgba_copy,
 };
 pub use error::{CodecError, Result};
+pub use forensic::{ForensicReport, SidecarMeta, analyze_bytes, extract_exif_thumbnail_jpeg};
 pub use meta::{ExifDetails, parse_exif_best_effort, parse_exif_full};
 
 /// Decoded RGBA8 image ready for GPU upload or preview display.
@@ -113,6 +119,48 @@ pub fn format_label(format: ImageFormat) -> &'static str {
     }
 }
 
+/// Computes a deep [`ForensicReport`] lazily from disk when the user opens Details / Advanced.
+///
+/// # Errors
+/// Returns [`CodecError::Io`] if the file cannot be read.
+pub fn analyze_file(path: &Path) -> Result<ForensicReport> {
+    let bytes = fs::read(path).map_err(|source| CodecError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(analyze_bytes(path, &bytes))
+}
+
+/// Fast JPEG embedded-EXIF thumbnail decode for instant first-frame presentation.
+/// Returns `None` if absent or non-JPEG.
+pub fn decode_fast_preview_from_bytes(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let thumb_jpg = extract_exif_thumbnail_jpeg(bytes)?;
+    let (w, h, rgba) = decode_jpeg_fast(&thumb_jpg).ok()?;
+    Some((w, h, rgba))
+}
+
+fn decode_jpeg_fast(bytes: &[u8]) -> core::result::Result<(u32, u32, Vec<u8>), String> {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ZColorSpace::RGBA);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder
+        .decode_headers()
+        .map_err(|e| format!("header error: {e:?}"))?;
+    let (w, h) = decoder
+        .dimensions()
+        .ok_or_else(|| "missing JPEG dimensions".to_owned())?;
+    let dims = Dimensions::try_new(
+        u32::try_from(w).unwrap_or(0),
+        u32::try_from(h).unwrap_or(0),
+        DEFAULT_MAX_DECODE_PIXELS,
+    )
+    .map_err(|e| e.to_string())?;
+    let _ = dims.checked_byte_len(4).map_err(|e| e.to_string())?;
+    let pixels = decoder
+        .decode()
+        .map_err(|e| format!("decode error: {e:?}"))?;
+    Ok((dims.width(), dims.height(), pixels))
+}
+
 /// Decodes an image file from disk with dimension safety caps and EXIF orientation.
 ///
 /// # Errors
@@ -168,7 +216,7 @@ pub fn decode_file(path: &Path) -> Result<DecodedImage> {
     decode_bytes(path, format, &bytes, file_size_bytes)
 }
 
-/// Decodes raw image bytes with pre-allocation dimension checks and EXIF orientation.
+/// Decodes raw image bytes with fast JPEG SIMD path, dimension caps, and EXIF orientation.
 ///
 /// # Errors
 /// Returns [`CodecError`] if the image is corrupt or exceeds [`DEFAULT_MAX_DECODE_PIXELS`].
@@ -178,6 +226,39 @@ pub fn decode_bytes(
     bytes: &[u8],
     file_size_bytes: u64,
 ) -> Result<DecodedImage> {
+    let (metadata, exif_details) = parse_exif_full(bytes);
+
+    // Fast pure-Rust SIMD path for JPEGs.
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        && let Ok((w, h, rgba)) = decode_jpeg_fast(bytes)
+    {
+        if metadata.orientation == Orientation::Normal {
+            return Ok(DecodedImage {
+                format: ImageFormat::Jpeg,
+                width: w,
+                height: h,
+                rgba,
+                file_size_bytes,
+                metadata,
+                exif_details,
+            });
+        }
+        if let Some(buf) = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, rgba) {
+            let oriented = apply_orientation(DynamicImage::ImageRgba8(buf), metadata.orientation);
+            let out = oriented.to_rgba8();
+            let (ow, oh) = out.dimensions();
+            return Ok(DecodedImage {
+                format: ImageFormat::Jpeg,
+                width: ow,
+                height: oh,
+                rgba: out.into_raw(),
+                file_size_bytes,
+                metadata,
+                exif_details,
+            });
+        }
+    }
+
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| CodecError::Decode {
@@ -193,7 +274,6 @@ pub fn decode_bytes(
     let dims = Dimensions::try_new(w, h, DEFAULT_MAX_DECODE_PIXELS)?;
     let _expected_bytes = dims.checked_byte_len(4)?;
 
-    let (metadata, exif_details) = parse_exif_full(bytes);
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| CodecError::Decode {

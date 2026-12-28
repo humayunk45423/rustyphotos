@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Primary frame & speed-bars gradient: deep rust (bottom-left) to warm amber-gold (top-right) -->
+    <linearGradient id="frameGrad" x1="12%" y1="88%" x2="88%" y2="12%">
+      <stop offset="0%" stop-color="#AF390D"/>
+      <stop offset="36%" stop-color="#DE5A18"/>
+      <stop offset="70%" stop-color="#F68425"/>
+      <stop offset="100%" stop-color="#FFBA4F"/>
+    </linearGradient>
+
+    <!-- Rear mountain peak -->
+    <linearGradient id="mtnBack" x1="18%" y1="100%" x2="82%" y2="0%">
+      <stop offset="0%" stop-color="#B53E0F"/>
+      <stop offset="55%" stop-color="#DE5C1A"/>
+      <stop offset="100%" stop-color="#F88F32"/>
+    </linearGradient>
+
+    <!-- Front mountain peak -->
+    <linearGradient id="mtnFront" x1="12%" y1="100%" x2="78%" y2="0%">
+      <stop offset="0%" stop-color="#9C310A"/>
+      <stop offset="52%" stop-color="#D65417"/>
+      <stop offset="100%" stop-color="#F48228"/>
+    </linearGradient>
+
+    <!-- Sun orb gradient (perfect geometric circle) -->
+    <linearGradient id="sunGrad" x1="24%" y1="86%" x2="78%" y2="14%">
+      <stop offset="0%" stop-color="#E45E19"/>
+      <stop offset="50%" stop-color="#FA8B2B"/>
+      <stop offset="100%" stop-color="#FFD16A"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow behind front mountain onto rear mountain -->
+    <filter id="mtnShadow" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="5" dy="2" stdDeviation="6" flood-color="#5E1904" flood-opacity="0.28"/>
+    </filter>
+
+    <!-- Rounded slanted inner window (exact constant slant k = 0.235) -->
+    <clipPath id="frameInner">
+      <path d="M 412 294
+               L 744 294
+               Q 792 294 781 341
+               L 702 677
+               Q 693 716 654 716
+               L 322 716
+               Q 274 716 285 669
+               L 364 333
+               Q 373 294 412 294 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Mountains & Sun clipped inside the slanted frame -->
+  <g clip-path="url(#frameInner)">
+    <!-- Pure circular sun -->
+    <circle cx="590" cy="416" r="64" fill="url(#sunGrad)"/>
+    <circle cx="590" cy="416" r="64" fill="none" stroke="#FFF0CF" stroke-opacity="0.30" stroke-width="2.5"/>
+
+    <!-- Back-right mountain -->
+    <path d="M 490 740
+             L 612 562
+             Q 632 532 652 562
+             L 772 740 Z"
+          fill="url(#mtnBack)"/>
+
+    <!-- Front-left mountain -->
+    <path d="M 224 740
+             L 416 502
+             Q 442 470 468 502
+             L 672 740 Z"
+          fill="url(#mtnFront)"
+          filter="url(#mtnShadow)"/>
+
+    <!-- Crisp subtle sunlit ridge highlights -->
+    <path d="M 416 502 Q 442 470 468 502 L 672 740"
+          fill="none" stroke="#FFC88A" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 612 562 Q 632 532 652 562 L 772 740"
+          fill="none" stroke="#FFD6A0" stroke-opacity="0.24" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Outer slanted frame + 3 welded speed bars (exact constant slant k = 0.235) -->
+  <path fill="url(#frameGrad)" fill-rule="evenodd" d="
+    M 122 392
+    L 304 392
+    L 322 316
+    Q 336 256 398 256
+    L 764 256
+    Q 844 256 825 335
+    L 744 680
+    Q 724 766 644 766
+    L 306 766
+    Q 226 766 245 680
+    L 259 620
+    L 234 620
+    Q 214 620 205 602
+    L 193 576
+    L 269 576
+    L 280 530
+    L 192 530
+    Q 172 530 163 512
+    L 151 486
+    L 291 486
+    L 302 440
+    L 150 440
+    Q 130 440 121 422
+    L 113 404
+    Q 108 392 122 392 Z
+
+    M 412 294
+    L 744 294
+    Q 792 294 781 341
+    L 702 677
+    Q 693 716 654 716
+    L 322 716
+    Q 274 716 285 669
+    L 364 333
+    Q 373 294 412 294 Z
+  "/>
+</svg>

@@ -32,7 +32,8 @@ export component IconBtn inherits Rectangle {
     callback clicked;
 
     height: 36px;
-    min-width: label == "" ? 36px : 0px;
+    horizontal-stretch: 0;
+    min-width: label == "" ? 36px : 68px;
     border-radius: 6px;
     border-width: (active || show-border) ? 1px : 0px;
     border-color: active ? Theme.accent : Theme.border-subtle;
