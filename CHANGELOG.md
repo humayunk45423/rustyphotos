@@ -3,6 +3,11 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-29
+
+### Fixed
+- Restored the **exact byte-for-byte original** `rustyphotos.svg` logo (SHA-256 `f2d375f1...`, zero geometry changes, full original bevels/gradients/sun notch preserved) and regenerated crisp transparent `assets/logo-256.png`, `assets/logo-64.png`, and multi-res `assets/rustyphotos.ico`.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

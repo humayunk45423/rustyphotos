@@ -1,7 +1,7 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Release:** `v1.3.0` (Desktop + GitHub Releases, `v1.0.0` / `v1.1.0` / `v1.2.0` archived)
+**Current Release:** `v1.3.1` (Exact original logo restored; `v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` archived on Releases)
 
 ## Shipped in `v1.3.0`
 - [x] Decode-first startup (`62.7–110.7 ms` cold HWND), async folder scan, `zune-jpeg` SIMD path, embedded EXIF thumbnail first-frame
