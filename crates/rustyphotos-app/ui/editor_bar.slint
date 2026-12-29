@@ -307,6 +307,7 @@ export component EditorToolBar inherits Rectangle {
 
     // ── UNCLIPPED Floating Tooltip Pill rendered OUTSIDE the Flickable to the RIGHT! ──
     if root.hover-tip != "" : Rectangle {
+        z: 50;
         x: parent.width + 8px;
         y: Math.max(8px, Math.min(parent.height - 34px, root.hover-abs-y - root.absolute-position.y));
         width: tip-lbl.preferred-width + 20px;
@@ -433,7 +434,7 @@ export component EditorOptionsBar inherits Rectangle {
         }
         if active-tool == 7 : HorizontalLayout {
             spacing: 4px;
-            ChipBtn { label: "Brush"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Soft"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
             ChipBtn { label: "Pencil"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
             ChipBtn { label: "Color Replace"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
             Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }

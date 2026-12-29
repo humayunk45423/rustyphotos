@@ -2117,10 +2117,11 @@ export component MainWindow inherits Window {
                 height: 62px;
                 background: Theme.chrome-bg;
 
-                // Left cluster: Open button at FAR LEFT, then logo icon + Viewer | Gallery | Edit (NO "RustyPhotos" text!)
+                // Left cluster: Open button at FAR LEFT, then Viewer | Gallery | Edit (explicit width!)
                 HorizontalLayout {
                     x: 12px;
                     y: 0px;
+                    width: self.preferred-width;
                     height: parent.height;
                     spacing: 8px;
 
@@ -2170,6 +2171,7 @@ export component MainWindow inherits Window {
                 if has-image && app-mode != 1 && parent.width >= 1080px : HorizontalLayout {
                     x: (parent.width - self.preferred-width) / 2;
                     y: 0px;
+                    width: self.preferred-width;
                     height: parent.height;
                     spacing: 8px;
 
@@ -2226,10 +2228,11 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Right cluster pinned cleanly to right edge
+                // Right cluster pinned cleanly to right edge (explicit width!)
                 HorizontalLayout {
                     x: parent.width - self.preferred-width - 12px;
                     y: 0px;
+                    width: self.preferred-width;
                     height: parent.height;
                     spacing: 6px;
 
