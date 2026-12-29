@@ -104,16 +104,8 @@ pub fn canvas_to_image_px(
 }
 
 fn ensure_layer_stack(st: &mut AppState) -> bool {
-    if let Some(stack) = &st.layer_stack {
-        // Keep stack in sync when user opens a new image!
-        let matches_active = st
-            .display_bitmap
-            .as_ref()
-            .is_some_and(|d| d.width == stack.width && d.height == stack.height)
-            || st.editor_rt.crop_frame.is_none();
-        if matches_active {
-            return true;
-        }
+    if st.layer_stack.is_some() {
+        return true;
     }
     if let Some(disp) = &st.display_bitmap {
         st.layer_stack = Some(LayerStack::from_background(
@@ -133,7 +125,11 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         quick_mask,
         drag_rect: st.editor_rt.drag_rect,
         drag_line: st.editor_rt.drag_line,
-        pen_points: &st.editor_rt.pen_pts,
+        pen_points: if !st.editor_rt.lasso_pts.is_empty() {
+            &st.editor_rt.lasso_pts
+        } else {
+            &st.editor_rt.pen_pts
+        },
         count_marks: &st.editor_rt.count_marks,
         crop_frame: st.editor_rt.crop_frame,
         clone_source: st.editor_rt.clone_source,
@@ -269,15 +265,22 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         });
     }
 
-    // ── Tool Switch ──
+    // ── Tool Switch (ALWAYS sync editor_tool index + label + reset sub_tool!) ──
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_select_tool(move |idx| {
             if let Some(ui) = w.upgrade() {
+                ui.set_editor_tool(idx);
                 ui.set_editor_tool_name(SharedString::from(editor_tool_label(idx)));
                 ui.set_editor_sub_tool(0);
             }
             if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+                st.editor_rt.dragging = false;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                if idx != 2 {
+                    st.editor_rt.lasso_pts.clear();
+                }
                 let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
                 push_layer_composite(&w, &st, qm);
             }

@@ -442,10 +442,13 @@ export component MainWindow inherits Window {
                 if (event.text == "l" || event.text == "L") { root.editor-tool = 2; root.editor-select-tool(2); return accept; }
                 if (event.text == "w" || event.text == "W") { root.editor-tool = 3; root.editor-select-tool(3); return accept; }
                 if (event.text == "c" || event.text == "C") { root.editor-tool = 4; root.editor-select-tool(4); return accept; }
+                if (event.text == "i" || event.text == "I") { root.editor-tool = 5; root.editor-select-tool(5); return accept; }
                 if (event.text == "j" || event.text == "J") { root.editor-tool = 6; root.editor-select-tool(6); return accept; }
                 if (event.text == "b" || event.text == "B") { root.editor-tool = 7; root.editor-select-tool(7); return accept; }
                 if (event.text == "s" || event.text == "S") { root.editor-tool = 8; root.editor-select-tool(8); return accept; }
                 if (event.text == "y" || event.text == "Y") { root.editor-tool = 9; root.editor-select-tool(9); return accept; }
+                if (event.text == "e" || event.text == "E") { root.editor-tool = 10; root.editor-select-tool(10); return accept; }
+                if (event.text == "g" || event.text == "G") { root.editor-tool = 11; root.editor-select-tool(11); return accept; }
                 if (event.text == "o" || event.text == "O") { root.editor-tool = 13; root.editor-select-tool(13); return accept; }
                 if (event.text == "p" || event.text == "P") { root.editor-tool = 14; root.editor-select-tool(14); return accept; }
                 if (event.text == "t" || event.text == "T") { root.editor-tool = 15; root.editor-select-tool(15); return accept; }
@@ -1006,7 +1009,7 @@ export component MainWindow inherits Window {
                     fg-color: root.editor-fg-color;
                     bg-color: root.editor-bg-color;
                     quick-mask <=> root.editor-quick-mask;
-                    select-tool(t) => { root.editor-select-tool(t); }
+                    select-tool(t) => { root.editor-tool = t; root.editor-select-tool(t); }
                     swap-colors => { root.editor-swap-colors(); }
                     reset-colors => { root.editor-reset-colors(); }
                     toggle-quick-mask => { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); }
@@ -1037,7 +1040,7 @@ export component MainWindow inherits Window {
                                     root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
                                 }
                             }
-                            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                            if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && event.button == PointerEventButton.left) {
                                 if (root.app-mode == 2 && root.editor-tool != 18) {
                                     root.editor-pointer(2, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
                                 }
