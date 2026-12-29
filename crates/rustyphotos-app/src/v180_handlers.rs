@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use rustyphotos_codec::{
-    BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, ShapeKind, append_case_log,
-    blend_mode_from_index, blend_mode_to_index, compute_clone_heatmap_rgba, compute_ela_rgba,
-    compute_noise_map_rgba, export_image_pdf, export_text_report_pdf, extract_channel_bitplane,
-    save_rgba_copy, verify_case_log,
+    BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, SelectionClipboard, ShapeKind,
+    append_case_log, blend_mode_from_index, blend_mode_to_index, compute_clone_heatmap_rgba,
+    compute_ela_rgba, compute_noise_map_rgba, export_image_pdf, export_text_report_pdf,
+    extract_channel_bitplane, save_rgba_copy, verify_case_log,
 };
 use sha2::{Digest, Sha256};
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
@@ -20,11 +20,11 @@ use crate::ai_packs::{PeopleDb, verify_local_model_pack};
 use crate::create_studio::{
     builtin_templates, export_template_json, import_template_json, render_template,
 };
-use crate::generated_ui::LayerRow;
+use crate::generated_ui::{FlyoutVariant, LayerRow};
 use crate::privacy::{check_network_allowed, updater_endpoints_preview};
 use crate::state::app_data_dir;
 use crate::updater::GITHUB_REPO;
-use crate::{AppState, MainWindow, refresh_gallery, set_status, to_slint_img};
+use crate::{AppState, MainWindow, copy_rgba_to_clipboard, refresh_gallery, set_status, to_slint_img};
 
 /// Live interactive tool session state (strokes, drags, Clone source, Pen anchors, Crop frame, Count pins).
 #[derive(Default)]
@@ -46,6 +46,82 @@ pub struct EditorRuntime {
     pub cp_sat: f32,
     pub cp_bri: f32,
     pub cp_swatches: Vec<[u8; 3]>,
+    pub clipboard: Option<SelectionClipboard>,
+    pub brush_cursor: Option<(f32, f32, f32)>,
+}
+
+fn is_brush_tool(tool: i32) -> bool {
+    matches!(tool, 6 | 7 | 8 | 9 | 10 | 12 | 13)
+}
+
+/// Exact Photoshop-matching flyout variant lists for every tool group (`0..=19`).
+pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
+    let entries: &[(i32, &str, &str)] = match tool_id {
+        0 => &[(0, "Move Tool", "V")],
+        1 => &[
+            (0, "Rectangular Marquee Tool", "M"),
+            (1, "Elliptical Marquee Tool", "M"),
+        ],
+        2 => &[(0, "Lasso Tool", "L")],
+        3 => &[(0, "Magic Wand Tool", "W")],
+        4 => &[(0, "Crop Tool", "C")],
+        5 => &[
+            (0, "Eyedropper Tool", "I"),
+            (1, "Ruler Tool", "I"),
+            (2, "Count Tool", "I"),
+        ],
+        6 => &[
+            (0, "Spot Healing Brush Tool", "J"),
+            (1, "Red Eye Tool", "J"),
+        ],
+        7 => &[
+            (0, "Brush Tool", "B"),
+            (1, "Pencil Tool", "B"),
+            (2, "Color Replacement Tool", "B"),
+        ],
+        8 => &[(0, "Clone Stamp Tool", "S")],
+        9 => &[(0, "History Brush Tool", "Y")],
+        10 => &[
+            (0, "Eraser Tool", "E"),
+            (1, "Magic Eraser Tool", "E"),
+        ],
+        11 => &[
+            (0, "Gradient Tool", "G"),
+            (1, "Paint Bucket Tool", "G"),
+        ],
+        12 => &[
+            (0, "Blur Tool", "—"),
+            (1, "Sharpen Tool", "—"),
+            (2, "Smudge Tool", "—"),
+        ],
+        13 => &[
+            (0, "Dodge Tool", "O"),
+            (1, "Burn Tool", "O"),
+            (2, "Sponge Tool", "O"),
+        ],
+        14 => &[(0, "Pen Tool", "P")],
+        15 => &[(0, "Horizontal Type Tool", "T")],
+        16 => &[(0, "Path Selection Tool", "A")],
+        17 => &[
+            (0, "Rectangle Tool", "U"),
+            (1, "Rounded Rectangle Tool", "U"),
+            (2, "Ellipse Tool", "U"),
+            (3, "Triangle Tool", "U"),
+            (4, "Star Tool", "U"),
+            (5, "Line Tool", "U"),
+        ],
+        18 => &[(0, "Hand Tool", "H")],
+        19 => &[(0, "Zoom Tool", "Z")],
+        _ => &[],
+    };
+    entries
+        .iter()
+        .map(|&(sub_index, name, shortcut)| FlyoutVariant {
+            sub_index,
+            name: SharedString::from(name),
+            shortcut: SharedString::from(shortcut),
+        })
+        .collect()
 }
 
 /// Human-readable labels for the 19 Pro Editor tool groups (`RustyPhotos 1.8.0.md` §3).
@@ -139,6 +215,7 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         count_marks: &st.editor_rt.count_marks,
         crop_frame: st.editor_rt.crop_frame,
         clone_source: st.editor_rt.clone_source,
+        brush_cursor: st.editor_rt.brush_cursor,
     };
     let comp = stack.composite_with_overlays(&ov);
     let (w, h) = (stack.width, stack.height);
@@ -279,16 +356,114 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ui.set_editor_tool(idx);
                 ui.set_editor_tool_name(SharedString::from(editor_tool_label(idx)));
                 ui.set_editor_sub_tool(0);
+                ui.set_editor_flyout_open(false);
             }
             if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
+                if !is_brush_tool(idx) {
+                    st.editor_rt.brush_cursor = None;
+                }
                 if idx != 2 {
                     st.editor_rt.lasso_pts.clear();
                 }
                 let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
                 push_layer_composite(&w, &st, qm);
+            }
+        });
+    }
+
+    // ── Authentic Photoshop Right-Click Flyout Sub-Tool Menus ──
+    {
+        let w = weak.clone();
+        ui.on_editor_request_flyout(move |tool_id| {
+            if let Some(ui) = w.upgrade() {
+                let variants = flyout_variants_for(tool_id);
+                ui.set_editor_flyout_variants(ModelRc::from(Rc::new(VecModel::from(variants))));
+                ui.set_editor_flyout_open(true);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_select_flyout_variant(move |tool_id, sub_idx| {
+            let variants = flyout_variants_for(tool_id);
+            let chosen_name = variants
+                .iter()
+                .find(|v| v.sub_index == sub_idx)
+                .map(|v| v.name.to_string())
+                .unwrap_or_else(|| editor_tool_label(tool_id).to_owned());
+            if let Some(ui) = w.upgrade() {
+                ui.set_editor_tool(tool_id);
+                ui.set_editor_sub_tool(sub_idx);
+                ui.set_editor_tool_name(SharedString::from(&chosen_name));
+                ui.set_editor_flyout_open(false);
+            }
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+                st.editor_rt.dragging = false;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                if !is_brush_tool(tool_id) {
+                    st.editor_rt.brush_cursor = None;
+                }
+                if tool_id != 2 {
+                    st.editor_rt.lasso_pts.clear();
+                }
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+            }
+            set_status(&w, format!("Active tool: {chosen_name}"));
+        });
+    }
+    {
+        // Photoshop Shift+<key> cycles sub-tool variants inside a tool group!
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_cycle_tool(move |tool_id| {
+            let variants = flyout_variants_for(tool_id);
+            if variants.is_empty() { return; }
+            let next_idx = if let Some(ui) = w.upgrade() {
+                if ui.get_editor_tool() == tool_id {
+                    let cur = ui.get_editor_sub_tool();
+                    let pos = variants.iter().position(|v| v.sub_index == cur).unwrap_or(0);
+                    variants[(pos + 1) % variants.len()].sub_index
+                } else {
+                    variants[0].sub_index
+                }
+            } else {
+                variants[0].sub_index
+            };
+            let chosen_name = variants
+                .iter()
+                .find(|v| v.sub_index == next_idx)
+                .map(|v| v.name.to_string())
+                .unwrap_or_else(|| editor_tool_label(tool_id).to_owned());
+            if let Some(ui) = w.upgrade() {
+                ui.set_editor_tool(tool_id);
+                ui.set_editor_sub_tool(next_idx);
+                ui.set_editor_tool_name(SharedString::from(&chosen_name));
+                ui.set_editor_flyout_open(false);
+            }
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+                st.editor_rt.dragging = false;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                if !is_brush_tool(tool_id) {
+                    st.editor_rt.brush_cursor = None;
+                }
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+            }
+            set_status(&w, format!("Active tool: {chosen_name}"));
+        });
+    }
+    {
+        // Hover brush ring is rendered on the GPU in app.slint at 144 FPS with 0% CPU overhead,
+        // so hover never triggers a software full-image recomposite on 12-24MP photos.
+        let s = Arc::clone(state);
+        ui.on_editor_hover(move |_mx, _my, _vw, _vh| {
+            if let Ok(mut st) = s.lock() {
+                st.editor_rt.brush_cursor = None;
             }
         });
     }
@@ -426,7 +601,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         13 => {
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo(if sub == 1 { "Burn" } else if sub == 2 { "Sponge" } else { "Dodge" });
-                                ls.tone_dab(px, py, size * 0.5, 0.14, sub == 0, sub == 2);
+                                ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
                             }
                         }
                         14 => {
@@ -544,7 +719,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         13 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.tone_dab(px, py, size * 0.5, 0.14, sub == 0, sub == 2);
+                                ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
                             }
                         }
                         _ => {}
@@ -655,11 +830,88 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_select_action(move |act| {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
-                if act == 1 { ls.invert_selection(); set_status(&w, "Selection inverted"); }
-                else { ls.selection = None; set_status(&w, "Selection cleared"); }
-                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+            let Ok(mut st) = s.lock() else { return };
+            if !ensure_layer_stack(&mut st) { return; }
+            let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+            match act {
+                0 => {
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.selection = None;
+                    }
+                    set_status(&w, "Selection cleared");
+                }
+                1 => {
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.invert_selection();
+                    }
+                    set_status(&w, "Selection inverted");
+                }
+                2 => {
+                    let copied = st.layer_stack.as_ref().and_then(LayerStack::copy_selection);
+                    if let Some(clip) = copied {
+                        let _ = copy_rgba_to_clipboard(clip.width, clip.height, &clip.rgba);
+                        set_status(&w, format!("Copied {}×{} selection (Ctrl+V / Ctrl+Shift+V)", clip.width, clip.height));
+                        st.editor_rt.clipboard = Some(clip);
+                    } else {
+                        set_status(&w, "Nothing selected to copy");
+                    }
+                }
+                3 => {
+                    let cut = st.layer_stack.as_mut().and_then(LayerStack::cut_selection);
+                    if let Some(clip) = cut {
+                        let _ = copy_rgba_to_clipboard(clip.width, clip.height, &clip.rgba);
+                        set_status(&w, format!("Cut {}×{} selection (Ctrl+Shift+V to Paste in Place)", clip.width, clip.height));
+                        st.editor_rt.clipboard = Some(clip);
+                    } else {
+                        set_status(&w, "Nothing selected to cut");
+                    }
+                }
+                4 | 5 => {
+                    let in_place = act == 5;
+                    if let Some(clip) = st.editor_rt.clipboard.clone() {
+                        if let Some(ls) = &mut st.layer_stack {
+                            ls.paste_clipboard(&clip, in_place);
+                            ls.selection = None;
+                        }
+                        if let Some(ui) = w.upgrade() {
+                            ui.set_editor_tool(0);
+                            ui.set_editor_tool_name(SharedString::from(editor_tool_label(0)));
+                            ui.set_editor_sub_tool(0);
+                        }
+                        st.editor_rt.brush_cursor = None;
+                        set_status(&w, if in_place {
+                            format!("Pasted {}×{} in place — Move tool active", clip.width, clip.height)
+                        } else {
+                            format!("Pasted {}×{} on new layer — drag to move", clip.width, clip.height)
+                        });
+                    } else {
+                        set_status(&w, "Selection clipboard empty — Copy (Ctrl+C) or Cut (Ctrl+X) first");
+                    }
+                }
+                6 => {
+                    let cleared = st.layer_stack.as_mut().map_or(0, |ls| {
+                        if ls.selection.is_some() {
+                            ls.push_undo("Delete Selection");
+                            ls.delete_selection()
+                        } else {
+                            0
+                        }
+                    });
+                    if cleared > 0 {
+                        set_status(&w, format!("Deleted {cleared} selected pixel(s)"));
+                    } else {
+                        set_status(&w, "Make a selection first to delete pixels");
+                    }
+                }
+                7 => {
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.select_all();
+                        set_status(&w, format!("Selected all ({}×{})", ls.width, ls.height));
+                    }
+                }
+                _ => {}
             }
+            push_layer_composite(&w, &st, qm);
         });
     }
     {

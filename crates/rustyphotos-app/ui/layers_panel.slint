@@ -28,20 +28,37 @@ export component LayersPanel inherits VerticalLayout {
 
     spacing: 10px;
 
-    HorizontalLayout {
-        spacing: 4px;
-        IconBtn { icon: "plus"; tooltip: "New Layer"; show-border: true; clicked => { root.add-layer(); } }
-        IconBtn { icon: "copy"; tooltip: "Duplicate Layer"; show-border: true; clicked => { root.dup-layer(); } }
-        IconBtn { icon: "arrow-up"; tooltip: "Move Layer Up"; show-border: true; clicked => { root.move-layer(1); } }
-        IconBtn { icon: "arrow-down"; tooltip: "Move Layer Down"; show-border: true; clicked => { root.move-layer(-1); } }
-        IconBtn { icon: "trash"; tooltip: "Delete Layer"; danger: true; show-border: true; clicked => { root.del-layer(); } }
-        ChipBtn { label: "Flat"; clicked => { root.flatten(); } }
+    // Explicit height + z-order keeps toolbar hover tooltips cleanly ABOVE Blend row (never underflows!)
+    Rectangle {
+        height: 34px;
+        z: 10;
+        background: transparent;
+        HorizontalLayout {
+            x: 0px; y: 0px;
+            width: parent.width;
+            height: 34px;
+            spacing: 4px;
+            IconBtn { icon: "plus"; tooltip: "New Layer"; show-border: true; clicked => { root.add-layer(); } }
+            IconBtn { icon: "copy"; tooltip: "Duplicate Layer"; show-border: true; clicked => { root.dup-layer(); } }
+            IconBtn { icon: "arrow-up"; tooltip: "Move Layer Up"; show-border: true; clicked => { root.move-layer(1); } }
+            IconBtn { icon: "arrow-down"; tooltip: "Move Layer Down"; show-border: true; clicked => { root.move-layer(-1); } }
+            IconBtn { icon: "trash"; tooltip: "Delete Layer"; danger: true; show-border: true; clicked => { root.del-layer(); } }
+            ChipBtn { label: "Flat"; horizontal-stretch: 1; clicked => { root.flatten(); } }
+        }
     }
 
-    HorizontalLayout {
-        spacing: 6px;
-        Text { text: "Blend:"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
-        ChipBtn { horizontal-stretch: 1; label: root.active-blend + " ↻"; clicked => { root.cycle-blend(); } }
+    Rectangle {
+        height: 32px;
+        z: 1;
+        background: transparent;
+        HorizontalLayout {
+            x: 0px; y: 0px;
+            width: parent.width;
+            height: 32px;
+            spacing: 8px;
+            Text { text: "Blend:"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            ChipBtn { horizontal-stretch: 1; label: root.active-blend + " ↻"; clicked => { root.cycle-blend(); } }
+        }
     }
 
     AdjSlider {

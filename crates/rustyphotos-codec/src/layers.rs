@@ -299,6 +299,24 @@ pub struct CanvasOverlay<'a> {
     pub crop_frame: Option<(u32, u32, u32, u32)>,
     /// Clone stamp source indicator `(sx, sy)`.
     pub clone_source: Option<(u32, u32)>,
+    /// Live Photoshop brush ring cursor `(cx, cy, radius_px)`.
+    pub brush_cursor: Option<(f32, f32, f32)>,
+}
+
+/// Masked pixel patch copied or cut from a Marquee / Lasso / Magic Wand selection
+/// (supports exact Photoshop `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, and `Ctrl+Shift+V` Paste in Place!).
+#[derive(Debug, Clone)]
+pub struct SelectionClipboard {
+    /// Patch width in pixels.
+    pub width: u32,
+    /// Patch height in pixels.
+    pub height: u32,
+    /// Original left pixel coordinate on source canvas (for Paste in Place).
+    pub origin_x: u32,
+    /// Original top pixel coordinate on source canvas (for Paste in Place).
+    pub origin_y: u32,
+    /// Tightly packed RGBA8 pixels (`width * height * 4`).
+    pub rgba: Vec<u8>,
 }
 
 /// A single non-destructive layer inside a [`LayerStack`].
@@ -744,6 +762,11 @@ impl LayerStack {
             draw_filled_circle(&mut out, self.width, self.height, mx as f32, my as f32, 7.0, [242, 107, 33, 255]);
             draw_filled_circle(&mut out, self.width, self.height, mx as f32, my as f32, 3.0, [255, 255, 255, 255]);
         }
+        // Live Photoshop dual-contrast Brush Size ring cursor
+        if let Some((bx, by, br)) = ov.brush_cursor {
+            draw_circle_outline(&mut out, self.width, self.height, bx, by, br.max(3.0), [255, 255, 255, 255]);
+            draw_circle_outline(&mut out, self.width, self.height, bx, by, (br + 1.2).max(4.2), [15, 15, 18, 255]);
+        }
         out
     }
 
@@ -1088,7 +1111,7 @@ impl LayerStack {
         }
     }
 
-    /// Applies Dodge (`lighten=true`), Burn (`lighten=false`), or Sponge (`desaturate=true`).
+    /// Applies Photoshop-grade Dodge (`lighten=true`), Burn (`lighten=false`), or Sponge (`desaturate=true`).
     pub fn tone_dab(&mut self, cx: f32, cy: f32, radius: f32, strength: f32, lighten: bool, desaturate: bool) {
         let Some(layer) = self.layers.get_mut(self.active_index) else { return };
         if layer.locked || radius < 1.0 { return; }
@@ -1098,22 +1121,145 @@ impl LayerStack {
             for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w - 1) {
                 let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
                 if dist > 1.0 { continue; }
-                let amt = (1.0 - dist) * strength.clamp(0.01, 0.5);
+                let soft = (1.0 - dist * dist).clamp(0.0, 1.0);
+                let amt = soft * strength.clamp(0.05, 0.85);
                 let off = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
-                let (rv, gv, bv) = (f32::from(layer.rgba[off]), f32::from(layer.rgba[off + 1]), f32::from(layer.rgba[off + 2]));
+                let (rv, gv, bv) = (
+                    f32::from(layer.rgba[off]) / 255.0,
+                    f32::from(layer.rgba[off + 1]) / 255.0,
+                    f32::from(layer.rgba[off + 2]) / 255.0,
+                );
                 if desaturate {
                     let gray = 0.299 * rv + 0.587 * gv + 0.114 * bv;
-                    layer.rgba[off] = clamp_u8(rv + (gray - rv) * amt);
-                    layer.rgba[off + 1] = clamp_u8(gv + (gray - gv) * amt);
-                    layer.rgba[off + 2] = clamp_u8(bv + (gray - bv) * amt);
+                    let a = (amt * 0.85).clamp(0.0, 1.0);
+                    layer.rgba[off] = clamp_u8((rv + (gray - rv) * a) * 255.0);
+                    layer.rgba[off + 1] = clamp_u8((gv + (gray - gv) * a) * 255.0);
+                    layer.rgba[off + 2] = clamp_u8((bv + (gray - bv) * a) * 255.0);
+                } else if lighten {
+                    // Dodge: screen-curve lift visibly brightens even deep shadows!
+                    let a = (amt * 0.45).clamp(0.0, 0.85);
+                    layer.rgba[off] = clamp_u8((rv + (1.0 - rv) * a) * 255.0);
+                    layer.rgba[off + 1] = clamp_u8((gv + (1.0 - gv) * a) * 255.0);
+                    layer.rgba[off + 2] = clamp_u8((bv + (1.0 - bv) * a) * 255.0);
                 } else {
-                    let mul = if lighten { 1.0 + amt } else { 1.0 - amt };
-                    layer.rgba[off] = clamp_u8(rv * mul);
-                    layer.rgba[off + 1] = clamp_u8(gv * mul);
-                    layer.rgba[off + 2] = clamp_u8(bv * mul);
+                    // Burn: multiplicative deepen visibly darkens even bright skies!
+                    let mul = (1.0 - amt * 0.55).clamp(0.15, 1.0);
+                    layer.rgba[off] = clamp_u8((rv * mul) * 255.0);
+                    layer.rgba[off + 1] = clamp_u8((gv * mul) * 255.0);
+                    layer.rgba[off + 2] = clamp_u8((bv * mul) * 255.0);
                 }
             }
         }
+    }
+
+    /// Selects the entire canvas (`Ctrl+A`).
+    pub fn select_all(&mut self) {
+        let len = (self.width as usize).saturating_mul(self.height as usize);
+        self.selection = Some(vec![255_u8; len]);
+    }
+
+    /// Copies masked pixels inside the active selection (or whole active layer if none) into a [`SelectionClipboard`].
+    pub fn copy_selection(&self) -> Option<SelectionClipboard> {
+        let layer = self.layers.get(self.active_index)?;
+        let (w, h) = (self.width as usize, self.height as usize);
+        if w == 0 || h == 0 { return None; }
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0_usize, 0_usize);
+        if let Some(sel) = &self.selection && sel.len() == w * h {
+            for y in 0..h {
+                for x in 0..w {
+                    if sel[y * w + x] >= 128 {
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x);
+                        max_y = max_y.max(y);
+                    }
+                }
+            }
+            if min_x > max_x || min_y > max_y { return None; }
+        } else {
+            min_x = 0; min_y = 0; max_x = w - 1; max_y = h - 1;
+        }
+        let pw = max_x - min_x + 1;
+        let ph = max_y - min_y + 1;
+        let mut patch = vec![0_u8; pw * ph * 4];
+        for y in 0..ph {
+            for x in 0..pw {
+                let sy = min_y + y;
+                let sx = min_x + x;
+                let s_idx = sy * w + sx;
+                let mask_v = self.selection.as_ref().and_then(|s| s.get(s_idx)).copied().unwrap_or(255);
+                let so = s_idx * 4;
+                let d_off = (y * pw + x) * 4;
+                if mask_v >= 128 && so + 3 < layer.rgba.len() {
+                    patch[d_off..d_off + 3].copy_from_slice(&layer.rgba[so..so + 3]);
+                    patch[d_off + 3] = ((u16::from(layer.rgba[so + 3]) * u16::from(mask_v)) / 255) as u8;
+                }
+            }
+        }
+        Some(SelectionClipboard {
+            width: pw as u32,
+            height: ph as u32,
+            origin_x: min_x as u32,
+            origin_y: min_y as u32,
+            rgba: patch,
+        })
+    }
+
+    /// Deletes pixels inside the active selection on the active layer (transparent).
+    pub fn delete_selection(&mut self) -> usize {
+        let Some(sel) = self.selection.as_ref() else { return 0 };
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return 0 };
+        if layer.locked { return 0; }
+        let mut cleared = 0_usize;
+        for (i, &m) in sel.iter().enumerate() {
+            if m >= 128 {
+                let o = i * 4;
+                if o + 3 < layer.rgba.len() {
+                    layer.rgba[o + 3] = 0;
+                    cleared += 1;
+                }
+            }
+        }
+        cleared
+    }
+
+    /// Cuts pixels inside the active selection (`Ctrl+X`): copies patch and clears source (undoable).
+    pub fn cut_selection(&mut self) -> Option<SelectionClipboard> {
+        let clip = self.copy_selection()?;
+        self.push_undo("Cut Selection");
+        self.delete_selection();
+        Some(clip)
+    }
+
+    /// Pastes a [`SelectionClipboard`] onto a brand-new layer — either centered (`Ctrl+V`)
+    /// or at its exact original `(origin_x, origin_y)` (`Ctrl+Shift+V` **Paste in Place**!).
+    pub fn paste_clipboard(&mut self, clip: &SelectionClipboard, in_place: bool) -> usize {
+        self.push_full_undo(if in_place { "Paste in Place" } else { "Paste" });
+        let idx = self.add_layer(if in_place { "Pasted in Place" } else { "Pasted Layer" });
+        let (dx, dy) = if in_place {
+            (clip.origin_x as i32, clip.origin_y as i32)
+        } else {
+            (
+                (self.width as i32 - clip.width as i32) / 2,
+                (self.height as i32 - clip.height as i32) / 2,
+            )
+        };
+        if let Some(layer) = self.layers.get_mut(idx) {
+            for y in 0..clip.height as i32 {
+                let ty = dy + y;
+                if ty < 0 || ty >= self.height as i32 { continue; }
+                for x in 0..clip.width as i32 {
+                    let tx = dx + x;
+                    if tx < 0 || tx >= self.width as i32 { continue; }
+                    let so = ((y as usize) * (clip.width as usize) + (x as usize)) * 4;
+                    let d_off = ((ty as usize) * (self.width as usize) + (tx as usize)) * 4;
+                    if so + 3 < clip.rgba.len() && d_off + 3 < layer.rgba.len() && clip.rgba[so + 3] > 0 {
+                        layer.rgba[d_off..d_off + 4].copy_from_slice(&clip.rgba[so..so + 4]);
+                    }
+                }
+            }
+        }
+        idx
     }
 
     /// Rectangular (`mode=0`), Elliptical (`mode=1`), Row (`mode=2`), or Column (`mode=3`) Marquee selection.
@@ -1602,6 +1748,19 @@ fn draw_filled_circle(buf: &mut [u8], w: u32, h: u32, cx: f32, cy: f32, radius: 
     }
 }
 
+fn draw_circle_outline(buf: &mut [u8], w: u32, h: u32, cx: f32, cy: f32, radius: f32, color: [u8; 4]) {
+    let steps = (radius * std::f32::consts::TAU).ceil().max(24.0) as usize;
+    for i in 0..steps {
+        let ang = (i as f32 / steps as f32) * std::f32::consts::TAU;
+        let px = (cx + radius * ang.cos()).round() as i32;
+        let py = (cy + radius * ang.sin()).round() as i32;
+        if px >= 0 && px < w as i32 && py >= 0 && py < h as i32 {
+            let o = ((py as usize) * (w as usize) + (px as usize)) * 4;
+            buf[o..o + 4].copy_from_slice(&color);
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct RpxManifest {
     format: String,
@@ -1818,6 +1977,29 @@ mod tests {
         // Flood fill / Magic erase
         let n = stack.flood_fill_or_erase(0, 0, 5, [0, 0, 0, 0], true);
         assert!(n > 0);
+    }
+
+    #[test]
+    fn selection_copy_cut_paste_in_place_and_dodge_burn() {
+        let mut stack = LayerStack::from_background(20, 20, vec![100, 100, 100, 255].repeat(400));
+        // Dodge visibly lifts even pure black pixels!
+        stack.layers[0].rgba[0] = 0; stack.layers[0].rgba[1] = 0; stack.layers[0].rgba[2] = 0;
+        stack.tone_dab(0.0, 0.0, 3.0, 0.5, true, false);
+        assert!(stack.layers[0].rgba[0] > 20, "Dodge must lift pure black!");
+        // Burn visibly darkens white pixels!
+        stack.layers[0].rgba[10 * 4] = 255;
+        stack.tone_dab(10.0, 0.0, 3.0, 0.5, false, false);
+        assert!(stack.layers[0].rgba[10 * 4] < 220, "Burn must darken white!");
+        // Select -> Cut -> Paste in Place restores exact origin coordinate!
+        stack.select_marquee(4, 4, 8, 8, 0);
+        let clip = stack.cut_selection().expect("cut");
+        assert_eq!((clip.origin_x, clip.origin_y), (4, 4));
+        assert_eq!(stack.layers[0].rgba[(5 * 20 + 5) * 4 + 3], 0);
+        let pasted_idx = stack.paste_clipboard(&clip, true);
+        assert_eq!(stack.layers[pasted_idx].rgba[(5 * 20 + 5) * 4 + 3], 255);
+        assert!(stack.undo().is_some());
+        stack.select_all();
+        assert!(stack.selection.as_ref().is_some_and(|s| s.len() == 400 && s.iter().all(|&v| v == 255)));
     }
 
     #[test]

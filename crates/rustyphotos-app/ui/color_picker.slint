@@ -82,7 +82,7 @@ export component ColorPickerDialog inherits Rectangle {
     TouchArea { clicked => { root.cancel(); } }
 
     Rectangle {
-        width: 620px;
+        width: 656px;
         height: 432px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -284,16 +284,16 @@ export component ColorPickerDialog inherits Rectangle {
                     }
                 }
 
-                // Right column: OK / Cancel / Add to Swatches
+                // Right column: uniform Photoshop OK / Cancel / Add Swatch buttons
                 VerticalLayout {
-                    width: 100px;
+                    width: 118px;
                     spacing: 8px;
                     alignment: start;
 
-                    PrimaryBtn { label: "OK"; clicked => { root.confirm(); } }
-                    ChipBtn { label: "Cancel"; clicked => { root.cancel(); } }
-                    Rectangle { height: 6px; }
-                    ChipBtn { label: "Add Swatch"; clicked => { root.add-swatch(); } }
+                    PrimaryBtn { label: "OK"; height: 34px; width: 118px; clicked => { root.confirm(); } }
+                    ChipBtn { label: "Cancel"; height: 34px; width: 118px; clicked => { root.cancel(); } }
+                    Rectangle { height: 6px; background: transparent; }
+                    ChipBtn { label: "Add Swatch"; height: 34px; width: 118px; clicked => { root.add-swatch(); } }
                 }
             }
 
