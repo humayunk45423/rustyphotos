@@ -1,0 +1,201 @@
+// SINGLE source of truth for RustyPhotos 1.8.0 design tokens (RustyPhotos 1.8.0.md §2 & §9).
+// - 4 px spacing grid: sp-1 (4), sp-2 (8), sp-3 (12), sp-4 (16), sp-6 (24)
+// - One button height family: 32 px (icon buttons 32x32, 20 px Fluent icons)
+// - Default corners: 4 px controls / 8 px cards (still customizable via Theme presets)
+// - Supports System Auto, 12 curated presets, High Contrast, and custom theme.toml overrides
+
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <bool> high-contrast: false;
+    in-out property <int> theme-preset: -1;         // -1=Auto, 0..11 curated templates, 12=Custom theme.toml
+    in-out property <int> accent-preset: 0;         // 0=Rust (#F26B21/#B7410E), 1..7 presets
+    in-out property <bool> use-custom-accent: false;
+    in-out property <color> custom-accent: #f26b21;
+    in-out property <bool> has-toml-override: false;
+    in-out property <color> toml-canvas: #121214;
+    in-out property <color> toml-surface: #18181b;
+    in-out property <color> toml-card: #222226;
+    in-out property <color> toml-text: #f4f4f5;
+    in-out property <bool> accent-on-tabs: true;
+    in-out property <bool> accent-on-toolbar: false;
+    in-out property <bool> accent-on-chrome: false;
+    in-out property <int> glass-mode: 1;            // 0=Solid, 1=Mica, 2=Acrylic, 3=Glass
+    in-out property <float> glass-opacity: 0.94;
+    in-out property <float> glass-tint: 0.06;
+    in-out property <float> border-strength: 1.0;
+    in-out property <length> corner-r: 4px;         // §2 default: 4 px controls / 8 px cards
+    in-out property <int> toolbar-density: 0;       // 0=Standard 32px (§9), 1=Comfort 36px, 2=Large 40px
+    in-out property <float> font-scale: 1.0;        // 0.85..1.20
+    in-out property <bool> animations-enabled: true;
+
+    // ── 4 px Spacing Grid (§2 / §9) ──
+    out property <length> sp-1: 4px;
+    out property <length> sp-2: 8px;
+    out property <length> sp-3: 12px;
+    out property <length> sp-4: 16px;
+    out property <length> sp-6: 24px;
+
+    // ── Corner Radii: 4 px controls / 8 px cards default ──
+    out property <length> r-xs: Math.max(0px, corner-r - 2px);
+    out property <length> r-sm: corner-r;
+    out property <length> r-md: corner-r;                        // Buttons, inputs, tabs (default 4px)
+    out property <length> r-lg: corner-r + 4px;                  // Cards, menus, docks (default 8px)
+    out property <length> r-xl: corner-r + 8px;                  // Dialogs, modals (default 12px)
+    out property <length> card-r: r-lg;
+
+    // ── Unified Control Sizing (§9: 32 px buttons, 32x32 icon buttons, 20 px icons) ──
+    out property <length> btn-h: toolbar-density == 0 ? 32px : (toolbar-density == 2 ? 40px : 36px);
+    out property <length> tab-h: toolbar-density == 0 ? 28px : (toolbar-density == 2 ? 34px : 30px);
+    out property <length> track-h: tab-h + 8px;
+    out property <length> chip-h: 32px;
+    out property <length> icon-px: toolbar-density == 0 ? 20px : (toolbar-density == 2 ? 22px : 20px);
+
+    // ── Typography Scale ──
+    out property <string> font-display: "Segoe UI Variable Display";
+    out property <string> font-text: "Segoe UI Variable Text";
+    out property <string> font-mono: "Consolas";
+    out property <length> fs-caption: 11px * font-scale;
+    out property <length> fs-meta: 12px * font-scale;
+    out property <length> fs-body: 13px * font-scale;
+    out property <length> fs-section: 14px * font-scale;
+    out property <length> fs-title: 20px * font-scale;
+
+    out property <bool> effective-dark: high-contrast ? true
+        : (theme-preset == 1 || theme-preset == 6 ? false
+        : (theme-preset >= 0 ? true : dark));
+
+    // ── Base Palette (Auto, 12 Presets, High Contrast, theme.toml override) ──
+    out property <color> base-canvas:
+        high-contrast ? #000000
+        : (has-toml-override ? toml-canvas
+        : (theme-preset == 2 ? #000000
+        : (theme-preset == 3 ? #181825
+        : (theme-preset == 4 ? #1f242d
+        : (theme-preset == 5 ? #0d1512
+        : (theme-preset == 6 ? #f0e8da
+        : (theme-preset == 7 ? #14100f
+        : (theme-preset == 8 ? #1e1f29
+        : (theme-preset == 9 ? #16161e
+        : (theme-preset == 10 ? #191724
+        : (theme-preset == 11 ? #1d2021
+        : (effective-dark ? #121214 : #f3f3f3))))))))))));
+
+    out property <color> base-surface:
+        high-contrast ? #000000
+        : (has-toml-override ? toml-surface
+        : (theme-preset == 2 ? #08080a
+        : (theme-preset == 3 ? #1e1e2e
+        : (theme-preset == 4 ? #242933
+        : (theme-preset == 5 ? #121c18
+        : (theme-preset == 6 ? #f7f1e7
+        : (theme-preset == 7 ? #1c1614
+        : (theme-preset == 8 ? #282a36
+        : (theme-preset == 9 ? #1a1b26
+        : (theme-preset == 10 ? #1f1d2e
+        : (theme-preset == 11 ? #282828
+        : (effective-dark ? #1b1b1f : #fbfbfb))))))))))));
+
+    out property <color> base-card:
+        high-contrast ? #000000
+        : (has-toml-override ? toml-card
+        : (theme-preset == 2 ? #101014
+        : (theme-preset == 3 ? #27273a
+        : (theme-preset == 4 ? #2e3440
+        : (theme-preset == 5 ? #192620
+        : (theme-preset == 6 ? #fdfaf4
+        : (theme-preset == 7 ? #261e1b
+        : (theme-preset == 8 ? #343746
+        : (theme-preset == 9 ? #24283b
+        : (theme-preset == 10 ? #26233a
+        : (theme-preset == 11 ? #32302f
+        : (effective-dark ? #242429 : #ffffff))))))))))));
+
+    out property <color> base-hover:
+        high-contrast ? #1a1a1a
+        : (theme-preset == 2 ? #1a1a20
+        : (theme-preset == 3 ? #313244
+        : (theme-preset == 4 ? #3b4252
+        : (theme-preset == 5 ? #21332b
+        : (theme-preset == 6 ? #ebe2d3
+        : (theme-preset == 7 ? #332824
+        : (theme-preset == 8 ? #44475a
+        : (theme-preset == 9 ? #2f3549
+        : (theme-preset == 10 ? #312e47
+        : (theme-preset == 11 ? #3c3836
+        : (effective-dark ? #2d2d34 : #eaeaea)))))))))));
+
+    out property <float> surf-alpha: (high-contrast || glass-mode == 0) ? 1.0
+        : (glass-mode == 3 ? Math.clamp(glass-opacity * 0.80, 0.52, 0.90)
+        : (glass-mode == 2 ? Math.clamp(glass-opacity * 0.90, 0.64, 0.95)
+        : Math.clamp(glass-opacity, 0.78, 0.98)));
+
+    out property <color> canvas-bg: base-canvas;
+    out property <color> surface-bg: base-surface.with-alpha(surf-alpha);
+    out property <color> chrome-bg: accent-on-chrome
+        ? base-surface.mix(accent, Math.clamp(glass-tint * 0.35 + 0.06, 0.05, 0.22)).with-alpha(surf-alpha)
+        : surface-bg;
+    out property <color> card-bg: base-card;
+    out property <color> hover-bg: base-hover;
+    out property <color> pressed-bg: effective-dark ? base-hover.brighter(0.18) : base-hover.darker(0.08);
+    out property <color> well-bg: high-contrast ? #000000 : (effective-dark ? base-canvas.darker(0.12) : #ededed);
+
+    out property <float> b-alpha-soft: Math.clamp((effective-dark ? 0.10 : 0.085) * border-strength, 0.04, 0.22);
+    out property <float> b-alpha-strong: Math.clamp((effective-dark ? 0.18 : 0.16) * border-strength, 0.08, 0.32);
+    out property <color> border-subtle: high-contrast ? #ffff00
+        : (effective-dark ? #ffffff.with-alpha(b-alpha-soft) : #000000.with-alpha(b-alpha-soft));
+    out property <color> border-strong: high-contrast ? #00ffff
+        : (effective-dark ? #ffffff.with-alpha(b-alpha-strong) : #000000.with-alpha(b-alpha-strong));
+
+    out property <color> text-primary:
+        high-contrast ? #ffffff
+        : (has-toml-override ? toml-text
+        : (theme-preset == 2 ? #ffffff
+        : (theme-preset == 3 ? #cdd6f4
+        : (theme-preset == 4 ? #eceff4
+        : (theme-preset == 5 ? #e6f4ed
+        : (theme-preset == 6 ? #2b2118
+        : (theme-preset == 7 ? #faece6
+        : (theme-preset == 8 ? #f8f8f2
+        : (theme-preset == 9 ? #c0caf5
+        : (theme-preset == 10 ? #e0def4
+        : (theme-preset == 11 ? #ebdbb2
+        : (effective-dark ? #f4f4f5 : #18181b))))))))))));
+
+    out property <color> text-muted:
+        high-contrast ? #ffff00
+        : (theme-preset == 2 ? #b0b0ba
+        : (theme-preset == 3 ? #a6adc8
+        : (theme-preset == 4 ? #a8b4c8
+        : (theme-preset == 5 ? #93b5a6
+        : (theme-preset == 6 ? #6d5c4c
+        : (theme-preset == 7 ? #b89f96
+        : (theme-preset == 8 ? #a9b0c8
+        : (theme-preset == 9 ? #7aa2f7
+        : (theme-preset == 10 ? #908caa
+        : (theme-preset == 11 ? #bdae93
+        : (effective-dark ? #a1a1aa : #52525b)))))))))));
+
+    out property <color> success: effective-dark ? #22c55e : #15803d;
+    out property <color> success-soft: effective-dark ? #143622 : #dcfce7;
+    out property <color> warning: effective-dark ? #f59e0b : #b45309;
+    out property <color> danger: effective-dark ? #f87171 : #dc2626;
+    out property <color> danger-soft: effective-dark ? #3b1d1f : #fdecec;
+    out property <color> heart-active: #ff5c8a;
+
+    // §2 Rust accent: #F26B21 (dark) / #B7410E (light)
+    out property <color> preset-accent:
+        high-contrast ? #1aebff
+        : (accent-preset == 0 ? (effective-dark ? #f26b21 : #b7410e)
+        : (accent-preset == 1 ? (effective-dark ? #4cc2ff : #0067c0)
+        : (accent-preset == 2 ? (effective-dark ? #34d399 : #0f766e)
+        : (accent-preset == 3 ? (effective-dark ? #cba6f7 : #6d28d9)
+        : (accent-preset == 4 ? (effective-dark ? #fb7185 : #be123c)
+        : (accent-preset == 5 ? (effective-dark ? #fbbf24 : #b45309)
+        : (accent-preset == 6 ? (effective-dark ? #2dd4bf : #0e7490)
+        : (effective-dark ? #d4d4d8 : #3f3f46))))))));
+
+    out property <color> accent: use-custom-accent ? custom-accent : preset-accent;
+    out property <color> accent-soft: accent.with-alpha(effective-dark ? 0.16 : 0.10);
+    out property <color> accent-soft-border: accent.with-alpha(effective-dark ? 0.40 : 0.28);
+    out property <color> accent-text: effective-dark ? #0b0b0e : #ffffff;
+}

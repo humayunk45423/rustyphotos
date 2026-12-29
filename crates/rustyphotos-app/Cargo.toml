@@ -1,6 +1,6 @@
 [package]
 name = "rustyphotos-app"
-description = "RustyPhotos — fast, offline-first Windows photo viewer, gallery, and non-destructive editor."
+description = "RustyPhotos — fast, offline-first Windows photo viewer, gallery, non-destructive editor, Create studio, and forensic inspector."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

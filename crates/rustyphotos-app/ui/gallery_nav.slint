@@ -1,0 +1,79 @@
+// Gallery Left Navigation Rail (RustyPhotos 1.8.0.md §2)
+// Items: Gallery, Favourites, People, Albums, Memories, Create, Folders
+
+import { Theme } from "tokens.slint";
+import { VectorIcon } from "icons.slint";
+
+component NavRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+
+    height: 36px;
+    border-radius: Theme.r-md;
+    background: selected ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : transparent);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        alignment: start;
+
+        VectorIcon {
+            kind: root.icon;
+            icon-size: 20px;
+            icon-color: root.selected ? Theme.accent : Theme.text-primary;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.label;
+            font-family: Theme.font-text;
+            font-size: Theme.fs-body;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? Theme.accent : Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.selected : Rectangle {
+        x: 0px;
+        y: 8px;
+        width: 3px;
+        height: 20px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    ta := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component GalleryNavRail inherits Rectangle {
+    in-out property <int> active-nav: 0; // 0=Gallery,1=Favourites,2=People,3=Albums,4=Memories,5=Create,6=Folders
+    callback select-nav(int);
+
+    width: 176px;
+    background: Theme.surface-bg;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+        alignment: start;
+
+        NavRow { icon: "grid"; label: "Gallery"; selected: root.active-nav == 0; clicked => { root.select-nav(0); } }
+        NavRow { icon: "heart"; label: "Favourites"; selected: root.active-nav == 1; clicked => { root.select-nav(1); } }
+        NavRow { icon: "people"; label: "People"; selected: root.active-nav == 2; clicked => { root.select-nav(2); } }
+        NavRow { icon: "album"; label: "Albums"; selected: root.active-nav == 3; clicked => { root.select-nav(3); } }
+        NavRow { icon: "memories"; label: "Memories"; selected: root.active-nav == 4; clicked => { root.select-nav(4); } }
+        Rectangle { height: 1px; background: Theme.border-subtle; }
+        NavRow { icon: "create"; label: "Create"; selected: root.active-nav == 5; clicked => { root.select-nav(5); } }
+        NavRow { icon: "folder"; label: "Folders"; selected: root.active-nav == 6; clicked => { root.select-nav(6); } }
+    }
+}

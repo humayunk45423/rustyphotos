@@ -53,7 +53,7 @@ fn thumb_cache_key(path: &Path) -> Option<PathBuf> {
     for b in digest.iter().take(12) {
         let _ = write!(hex, "{b:02x}");
     }
-    Some(dir.join(format!("{hex}.rawt")))
+    Some(dir.join(format!("{hex}.rawt2")))
 }
 
 fn read_disk_thumb(path: &Path) -> Option<CachedThumb> {
@@ -65,7 +65,7 @@ fn read_disk_thumb(path: &Path) -> Option<CachedThumb> {
     let w = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     let h = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
-    if bytes.len() != 8 + expected || w == 0 || h == 0 || w > 512 || h > 512 {
+    if bytes.len() != 8 + expected || w == 0 || h == 0 || w > 640 || h > 640 {
         return None;
     }
     Some(CachedThumb {
@@ -211,11 +211,13 @@ impl ThumbCache {
                         on_ready(path, Some(hit));
                         continue;
                     }
-                    // 2. Try fast embedded EXIF JPEG thumbnail (no full 24MP decode!).
+                    // 2. Accept embedded EXIF thumbnail ONLY when crisp (>=320x240); never stretch 160x120 blur!
+                    //    Otherwise decode full image & box-area downscale to razor-sharp 480px.
                     let fast = fs::read(&path)
                         .ok()
-                        .and_then(|bytes| decode_fast_preview_from_bytes(&bytes));
-                    let decoded = fast.or_else(|| decode_thumbnail(&path, 220).ok());
+                        .and_then(|bytes| decode_fast_preview_from_bytes(&bytes))
+                        .filter(|(w, h, _)| (*w).max(*h) >= 360);
+                    let decoded = fast.or_else(|| decode_thumbnail(&path, 480).ok());
                     let result = decoded.map(|(w, h, rgba)| {
                         let t = CachedThumb {
                             width: w,

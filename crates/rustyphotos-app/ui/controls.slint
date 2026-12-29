@@ -1,175 +1,9 @@
-// Modern Windows 11 Fluent 2 design system for RustyPhotos v1.7.1.
-// Rebuilt 1:1 from Google Stitch export (docs/design/ControlSystemSpec.html):
-// - Subtle translucent Fluent 2 borders (rgba(0,0,0,0.08) light / rgba(255,255,255,0.10) dark)
-// - Concentric corner radii: inner = max(0, outer - 4px pad)
-// - Mathematically overflow-proof SegmentedTrack & ModeTab at ALL densities (36/40/44px)
-//   and ALL text scales (85%..120%)
-// - Uniform button heights in rows & Live Preview
+// Shared Fluent 2 components for RustyPhotos 1.8.0.
+// All design tokens live in tokens.slint (single source of truth).
 
 import { VectorIcon } from "icons.slint";
-
-export global Theme {
-    in-out property <bool> dark: true;
-    in-out property <int> theme-preset: -1;         // -1=Auto, 0..11 curated templates
-    in-out property <int> accent-preset: 0;         // 0..7 preset swatches
-    in-out property <bool> use-custom-accent: false;
-    in-out property <color> custom-accent: #f66018;
-    in-out property <bool> accent-on-tabs: true;
-    in-out property <bool> accent-on-toolbar: false;
-    in-out property <bool> accent-on-chrome: false;
-    in-out property <int> glass-mode: 1;            // 0=Solid, 1=Mica, 2=Acrylic, 3=Glass
-    in-out property <float> glass-opacity: 0.94;    // 0.55..1.0
-    in-out property <float> glass-tint: 0.08;       // 0.0..1.0
-    in-out property <float> border-strength: 1.0;   // 0.5..1.6
-    in-out property <length> corner-r: 8px;         // 0, 4, 8, 12, 16
-    in-out property <int> toolbar-density: 1;       // 0=Compact, 1=Standard, 2=Large
-    in-out property <float> font-scale: 1.0;        // 0.85..1.20
-    in-out property <bool> animations-enabled: true;
-
-    // ── Stitch Concentric Corner-Radius Scale: inner = max(0, outer - 4px pad) ──
-    out property <length> r-xs: Math.max(0px, corner-r - 4px);
-    out property <length> r-sm: Math.max(0px, corner-r - 2px);
-    out property <length> r-md: corner-r;                        // buttons, inputs, inner tabs
-    out property <length> r-lg: corner-r + 2px;                  // tracks, docks, cards, menus
-    out property <length> r-xl: corner-r + 4px;                  // modals, gallery cards
-    out property <length> card-r: r-xl;
-
-    // ── Stitch Control Heights (guaranteed outer track = tab-h + 8px pad!) ──
-    out property <length> btn-h: toolbar-density == 0 ? 34px : (toolbar-density == 2 ? 42px : 38px);
-    out property <length> tab-h: toolbar-density == 0 ? 28px : (toolbar-density == 2 ? 34px : 30px);
-    out property <length> track-h: tab-h + 8px;                  // 4px top + 4px bottom, NEVER overflows!
-    out property <length> chip-h: toolbar-density == 0 ? 30px : (toolbar-density == 2 ? 36px : 32px);
-    out property <length> icon-px: toolbar-density == 0 ? 18px : (toolbar-density == 2 ? 21px : 19px);
-    out property <bool> effective-dark: theme-preset == 1 || theme-preset == 6 ? false
-        : (theme-preset >= 0 ? true : dark);
-
-    // ── 12 Curated Base Palettes (0..11 + Auto) ──
-    out property <color> base-canvas:
-        theme-preset == 2 ? #000000
-        : (theme-preset == 3 ? #181825
-        : (theme-preset == 4 ? #1f242d
-        : (theme-preset == 5 ? #0d1512
-        : (theme-preset == 6 ? #f0e8da
-        : (theme-preset == 7 ? #14100f
-        : (theme-preset == 8 ? #1e1f29
-        : (theme-preset == 9 ? #16161e
-        : (theme-preset == 10 ? #191724
-        : (theme-preset == 11 ? #1d2021
-        : (effective-dark ? #121214 : #f4f4f5))))))))));
-
-    out property <color> base-surface:
-        theme-preset == 2 ? #08080a
-        : (theme-preset == 3 ? #1e1e2e
-        : (theme-preset == 4 ? #242933
-        : (theme-preset == 5 ? #121c18
-        : (theme-preset == 6 ? #f7f1e7
-        : (theme-preset == 7 ? #1c1614
-        : (theme-preset == 8 ? #282a36
-        : (theme-preset == 9 ? #1a1b26
-        : (theme-preset == 10 ? #1f1d2e
-        : (theme-preset == 11 ? #282828
-        : (effective-dark ? #18181b : #fafafa))))))))));
-
-    out property <color> base-card:
-        theme-preset == 2 ? #101014
-        : (theme-preset == 3 ? #27273a
-        : (theme-preset == 4 ? #2e3440
-        : (theme-preset == 5 ? #192620
-        : (theme-preset == 6 ? #fdfaf4
-        : (theme-preset == 7 ? #261e1b
-        : (theme-preset == 8 ? #343746
-        : (theme-preset == 9 ? #24283b
-        : (theme-preset == 10 ? #26233a
-        : (theme-preset == 11 ? #32302f
-        : (effective-dark ? #222226 : #ffffff))))))))));
-
-    out property <color> base-hover:
-        theme-preset == 2 ? #1a1a20
-        : (theme-preset == 3 ? #313244
-        : (theme-preset == 4 ? #3b4252
-        : (theme-preset == 5 ? #21332b
-        : (theme-preset == 6 ? #ebe2d3
-        : (theme-preset == 7 ? #332824
-        : (theme-preset == 8 ? #44475a
-        : (theme-preset == 9 ? #2f3549
-        : (theme-preset == 10 ? #312e47
-        : (theme-preset == 11 ? #3c3836
-        : (effective-dark ? #2b2b31 : #eaecef))))))))));
-
-    out property <float> surf-alpha: glass-mode == 0 ? 1.0
-        : (glass-mode == 3 ? Math.clamp(glass-opacity * 0.80, 0.52, 0.90)
-        : (glass-mode == 2 ? Math.clamp(glass-opacity * 0.90, 0.64, 0.95)
-        : Math.clamp(glass-opacity, 0.74, 0.98)));
-
-    out property <color> canvas-bg: base-canvas;
-    out property <color> surface-bg: base-surface.with-alpha(surf-alpha);
-    out property <color> chrome-bg: accent-on-chrome
-        ? base-surface.mix(accent, Math.clamp(glass-tint * 0.35 + 0.06, 0.05, 0.22)).with-alpha(surf-alpha)
-        : surface-bg;
-    out property <color> card-bg: base-card.with-alpha(glass-mode == 3 ? Math.min(0.92, surf-alpha + 0.08) : 1.0);
-    out property <color> hover-bg: base-hover;
-    out property <color> pressed-bg: effective-dark ? base-hover.brighter(0.18) : base-hover.darker(0.08);
-    out property <color> well-bg: effective-dark ? base-canvas.darker(0.12) : #ededf0;
-
-    // ── Stitch Subtle Translucent Hairline Borders (NEVER harsh black outlines!) ──
-    out property <float> b-alpha-soft: Math.clamp((effective-dark ? 0.10 : 0.085) * border-strength, 0.04, 0.20);
-    out property <float> b-alpha-strong: Math.clamp((effective-dark ? 0.16 : 0.145) * border-strength, 0.08, 0.28);
-    out property <color> border-subtle: effective-dark
-        ? #ffffff.with-alpha(b-alpha-soft)
-        : #000000.with-alpha(b-alpha-soft);
-    out property <color> border-strong: effective-dark
-        ? #ffffff.with-alpha(b-alpha-strong)
-        : #000000.with-alpha(b-alpha-strong);
-
-    out property <color> text-primary:
-        theme-preset == 2 ? #ffffff
-        : (theme-preset == 3 ? #cdd6f4
-        : (theme-preset == 4 ? #eceff4
-        : (theme-preset == 5 ? #e6f4ed
-        : (theme-preset == 6 ? #2b2118
-        : (theme-preset == 7 ? #faece6
-        : (theme-preset == 8 ? #f8f8f2
-        : (theme-preset == 9 ? #c0caf5
-        : (theme-preset == 10 ? #e0def4
-        : (theme-preset == 11 ? #ebdbb2
-        : (effective-dark ? #f4f4f5 : #18181b))))))))));
-
-    out property <color> text-muted:
-        theme-preset == 2 ? #b0b0ba
-        : (theme-preset == 3 ? #a6adc8
-        : (theme-preset == 4 ? #a8b4c8
-        : (theme-preset == 5 ? #93b5a6
-        : (theme-preset == 6 ? #6d5c4c
-        : (theme-preset == 7 ? #b89f96
-        : (theme-preset == 8 ? #a9b0c8
-        : (theme-preset == 9 ? #7aa2f7
-        : (theme-preset == 10 ? #908caa
-        : (theme-preset == 11 ? #bdae93
-        : (effective-dark ? #a1a1aa : #52525b))))))))));
-
-    out property <color> success: effective-dark ? #22c55e : #15803d;
-    out property <color> success-soft: effective-dark ? #143622 : #dcfce7;
-    out property <color> warning: effective-dark ? #f59e0b : #b45309;
-    out property <color> danger: effective-dark ? #f87171 : #dc2626;
-    out property <color> danger-soft: effective-dark ? #3b1d1f : #fdecec;
-    out property <color> heart-active: #ff5c8a;
-
-    // 8 Preset Accents (WCAG-readable) or live Windows / Custom Hex override
-    out property <color> preset-accent:
-        accent-preset == 0 ? (effective-dark ? #f66018 : #c2410c)
-        : (accent-preset == 1 ? (effective-dark ? #4cc2ff : #0067c0)
-        : (accent-preset == 2 ? (effective-dark ? #34d399 : #0f766e)
-        : (accent-preset == 3 ? (effective-dark ? #cba6f7 : #6d28d9)
-        : (accent-preset == 4 ? (effective-dark ? #fb7185 : #be123c)
-        : (accent-preset == 5 ? (effective-dark ? #fbbf24 : #b45309)
-        : (accent-preset == 6 ? (effective-dark ? #2dd4bf : #0e7490)
-        : (effective-dark ? #d4d4d8 : #3f3f46)))))));
-
-    out property <color> accent: use-custom-accent ? custom-accent : preset-accent;
-    out property <color> accent-soft: accent.with-alpha(effective-dark ? 0.16 : 0.10);
-    out property <color> accent-soft-border: accent.with-alpha(effective-dark ? 0.34 : 0.24);
-    out property <color> accent-text: effective-dark ? #0b0b0e : #ffffff;
-}
+import { Theme } from "tokens.slint";
+export { Theme }
 
 export component IconBtn inherits Rectangle {
     in property <string> icon: "";
@@ -469,26 +303,51 @@ export component AdjSlider inherits VerticalLayout {
         }
     }
 
-    Rectangle {
+    track-box := Rectangle {
         height: 22px;
         background: transparent;
 
         property <float> ratio: Math.clamp((root.value - root.min-val) / Math.max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
         property <float> zero-ratio: Math.clamp((0.0 - root.min-val) / Math.max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
+        property <bool> is-bipolar: root.min-val < -0.001;
 
+        // Full background track (edge-to-edge, ZERO left/right stub offset!)
         Rectangle {
-            y: 9px; height: 4px; border-radius: 2px;
+            x: 0px;
+            width: parent.width;
+            y: 9px;
+            height: 4px;
+            border-radius: 2px;
             background: Theme.effective-dark ? #3d3d45 : #d2d2da;
         }
-        Rectangle {
-            y: 9px; height: 4px; border-radius: 2px;
-            background: Theme.accent;
-            x: (parent.width - 14px) * Math.min(parent.ratio, parent.zero-ratio) + 7px;
-            width: Math.max(0px, (parent.width - 14px) * Math.abs(parent.ratio - parent.zero-ratio));
+        // Optional center tick for bipolar sliders (Exposure, Contrast, Brightness, etc.)
+        if track-box.is-bipolar : Rectangle {
+            x: (parent.width - 14px) * track-box.zero-ratio + 6px;
+            y: 6px;
+            width: 2px;
+            height: 10px;
+            border-radius: 1px;
+            background: Theme.border-strong;
         }
+        // Active fill bar (flush to x:0px for 0..max sliders; exact center-to-thumb for bipolar!)
+        Rectangle {
+            y: 9px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.accent;
+            x: track-box.is-bipolar
+                ? (parent.width - 14px) * Math.min(track-box.ratio, track-box.zero-ratio) + 7px
+                : 0px;
+            width: track-box.is-bipolar
+                ? Math.max(0px, (parent.width - 14px) * Math.abs(track-box.ratio - track-box.zero-ratio))
+                : Math.max(0px, (parent.width - 14px) * track-box.ratio + 7px);
+        }
+        // Crisp thumb centered mathematically on the ratio
         Rectangle {
             x: (parent.width - 14px) * parent.ratio;
-            y: 4px; width: 14px; height: 14px;
+            y: 4px;
+            width: 14px;
+            height: 14px;
             border-radius: 7px;
             background: Theme.effective-dark ? #f4f4f5 : #ffffff;
             border-width: 2px;

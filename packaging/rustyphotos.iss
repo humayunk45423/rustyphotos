@@ -3,7 +3,7 @@
 ; Non-negotiable: Per-user install by default; never hijack file associations silently.
 
 #define AppName "RustyPhotos"
-#define AppVersion "1.7.1"
+#define AppVersion "1.8.0"
 #define AppPublisher "Humayoun Kobir"
 #define AppURL "https://github.com/humayunk45423/rustyphotos"
 #define AppExeName "rustyphotos.exe"
@@ -39,8 +39,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "D:\rustyphotos-target\release\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\rustyphotos-1.8-target\release\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\DECISIONS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 

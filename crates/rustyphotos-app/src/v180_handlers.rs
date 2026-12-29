@@ -1,0 +1,1974 @@
+//! `RustyPhotos 1.8.0` real interactive Photoshop/Illustrator & v1.8.0 UI wiring.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rustyphotos_codec::{
+    BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, SelectionClipboard, ShapeKind,
+    append_case_log, blend_mode_from_index, blend_mode_to_index, compute_clone_heatmap_rgba,
+    compute_ela_rgba, compute_noise_map_rgba, decode_thumbnail, export_image_pdf,
+    export_text_report_pdf, extract_channel_bitplane, save_rgba_copy, verify_case_log,
+};
+use rustyphotos_contracts::CancelToken;
+use sha2::{Digest, Sha256};
+use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+
+use crate::ai_packs::PeopleDb;
+use crate::ai_runtime::{inspect_runtime_status, install_verified_pack, remove_all_packs};
+use crate::create_studio::{
+    builtin_templates, export_template_json, import_template_json, render_template,
+};
+use crate::generated_ui::{FlyoutVariant, LayerRow, MemoryCardItem};
+use crate::memories::{build_memory_cards, score_folder_entries};
+use crate::privacy::{check_network_allowed, updater_endpoints_preview};
+use crate::recap::{blend_frames, detect_beats_wav, export_recap, render_ken_burns_frame};
+use crate::state::app_data_dir;
+use crate::updater::GITHUB_REPO;
+use crate::{AppState, MainWindow, copy_rgba_to_clipboard, refresh_gallery, set_status, to_slint_img};
+
+/// Runtime state for the fullscreen Ken Burns Recap Player (`Part B`).
+#[derive(Default)]
+pub struct RecapRuntime {
+    pub title: String,
+    pub photo_paths: Vec<PathBuf>,
+    pub slides: Vec<(u32, u32, Vec<u8>)>,
+    pub slide_idx: usize,
+    pub slide_progress: f32,
+    pub playing: bool,
+    pub audio_path: Option<PathBuf>,
+    pub beat_cuts: Vec<f32>,
+    pub slide_duration_sec: f32,
+    pub export_cancel: Option<CancelToken>,
+}
+
+/// Live interactive tool session state (strokes, drags, Clone source, Pen anchors, Crop frame, Count pins).
+#[derive(Default)]
+pub struct EditorRuntime {
+    pub dragging: bool,
+    pub start_px: (f32, f32),
+    pub last_px: (f32, f32),
+    pub last_stroke_px: Option<(f32, f32)>,
+    pub clone_source: Option<(u32, u32)>,
+    pub clone_pick_next: bool,
+    pub clone_offset: Option<(i32, i32)>,
+    pub lasso_pts: Vec<(f32, f32)>,
+    pub pen_pts: Vec<(f32, f32)>,
+    pub crop_frame: Option<(u32, u32, u32, u32)>,
+    pub drag_rect: Option<(u32, u32, u32, u32)>,
+    pub drag_line: Option<(u32, u32, u32, u32)>,
+    pub count_marks: Vec<(u32, u32)>,
+    pub cp_editing_bg: bool,
+    pub cp_hue: f32,
+    pub cp_sat: f32,
+    pub cp_bri: f32,
+    pub cp_swatches: Vec<[u8; 3]>,
+    pub clipboard: Option<SelectionClipboard>,
+    pub brush_cursor: Option<(f32, f32, f32)>,
+}
+
+fn is_brush_tool(tool: i32) -> bool {
+    matches!(tool, 6 | 7 | 8 | 9 | 10 | 12 | 13)
+}
+
+/// Exact Photoshop-matching flyout variant lists for every tool group (`0..=19`).
+pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
+    let entries: &[(i32, &str, &str)] = match tool_id {
+        0 => &[(0, "Move Tool", "V")],
+        1 => &[
+            (0, "Rectangular Marquee Tool", "M"),
+            (1, "Elliptical Marquee Tool", "M"),
+        ],
+        2 => &[(0, "Lasso Tool", "L")],
+        3 => &[(0, "Magic Wand Tool", "W")],
+        4 => &[(0, "Crop Tool", "C")],
+        5 => &[
+            (0, "Eyedropper Tool", "I"),
+            (1, "Ruler Tool", "I"),
+            (2, "Count Tool", "I"),
+        ],
+        6 => &[
+            (0, "Spot Healing Brush Tool", "J"),
+            (1, "Red Eye Tool", "J"),
+        ],
+        7 => &[
+            (0, "Brush Tool", "B"),
+            (1, "Pencil Tool", "B"),
+            (2, "Color Replacement Tool", "B"),
+        ],
+        8 => &[(0, "Clone Stamp Tool", "S")],
+        9 => &[(0, "History Brush Tool", "Y")],
+        10 => &[
+            (0, "Eraser Tool", "E"),
+            (1, "Magic Eraser Tool", "E"),
+        ],
+        11 => &[
+            (0, "Gradient Tool", "G"),
+            (1, "Paint Bucket Tool", "G"),
+        ],
+        12 => &[
+            (0, "Blur Tool", "—"),
+            (1, "Sharpen Tool", "—"),
+            (2, "Smudge Tool", "—"),
+        ],
+        13 => &[
+            (0, "Dodge Tool", "O"),
+            (1, "Burn Tool", "O"),
+            (2, "Sponge Tool", "O"),
+        ],
+        14 => &[(0, "Pen Tool", "P")],
+        15 => &[(0, "Horizontal Type Tool", "T")],
+        16 => &[(0, "Path Selection Tool", "A")],
+        17 => &[
+            (0, "Rectangle Tool", "U"),
+            (1, "Rounded Rectangle Tool", "U"),
+            (2, "Ellipse Tool", "U"),
+            (3, "Triangle Tool", "U"),
+            (4, "Star Tool", "U"),
+            (5, "Line Tool", "U"),
+        ],
+        18 => &[(0, "Hand Tool", "H")],
+        19 => &[(0, "Zoom Tool", "Z")],
+        20 => &[(0, "Frame Tool", "K")],
+        21 => &[(0, "Rotate View Tool", "R")],
+        _ => &[],
+    };
+    entries
+        .iter()
+        .map(|&(sub_index, name, shortcut)| FlyoutVariant {
+            sub_index,
+            name: SharedString::from(name),
+            shortcut: SharedString::from(shortcut),
+        })
+        .collect()
+}
+
+/// Human-readable labels for the 19 Pro Editor tool groups (`RustyPhotos 1.8.0.md` §3).
+pub fn editor_tool_label(idx: i32) -> &'static str {
+    match idx {
+        0 => "Move / Artboard",
+        1 => "Marquee Select",
+        2 => "Lasso Select",
+        3 => "Magic Wand",
+        4 => "Crop Frame",
+        5 => "Eyedropper / Ruler",
+        6 => "Spot Heal / Red Eye",
+        7 => "Brush / Pencil",
+        8 => "Clone Stamp",
+        9 => "History Brush",
+        10 => "Eraser",
+        11 => "Gradient / Bucket",
+        12 => "Blur / Sharpen",
+        13 => "Dodge / Burn",
+        14 => "Pen Vector",
+        15 => "Type Tool",
+        16 => "Layer Select",
+        17 => "Shapes & Pathfinder",
+        18 => "Hand Pan",
+        19 => "Zoom",
+        20 => "Frame",
+        21 => "Rotate View",
+        _ => "Brush",
+    }
+}
+
+/// Exact coordinate mapping from Slint `TouchArea` widget coords to decoded image pixel coords
+/// (accounts for `image-fit: contain`, letterboxing, `zoom-factor`, and `pan-x / pan-y`).
+pub fn canvas_to_image_px(
+    mx: f32,
+    my: f32,
+    vw: f32,
+    vh: f32,
+    img_w: u32,
+    img_h: u32,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
+) -> Option<(f32, f32)> {
+    if vw < 2.0 || vh < 2.0 || img_w == 0 || img_h == 0 {
+        return None;
+    }
+    let box_w = vw * zoom.max(0.1);
+    let box_h = vh * zoom.max(0.1);
+    let box_x = (vw - box_w) * 0.5 + pan_x;
+    let box_y = (vh - box_h) * 0.5 + pan_y;
+    let img_aspect = img_w as f32 / img_h as f32;
+    let box_aspect = box_w / box_h;
+    let (draw_w, draw_h) = if img_aspect > box_aspect {
+        (box_w, box_w / img_aspect)
+    } else {
+        (box_h * img_aspect, box_h)
+    };
+    let draw_x = box_x + (box_w - draw_w) * 0.5;
+    let draw_y = box_y + (box_h - draw_h) * 0.5;
+    let nx = ((mx - draw_x) / draw_w).clamp(0.0, 1.0);
+    let ny = ((my - draw_y) / draw_h).clamp(0.0, 1.0);
+    Some((nx * (img_w.saturating_sub(1) as f32), ny * (img_h.saturating_sub(1) as f32)))
+}
+
+fn ensure_layer_stack(st: &mut AppState) -> bool {
+    if st.layer_stack.is_some() {
+        return true;
+    }
+    if let Some(disp) = &st.display_bitmap {
+        st.layer_stack = Some(LayerStack::from_background(
+            disp.width,
+            disp.height,
+            disp.rgba.clone(),
+        ));
+        st.editor_rt = EditorRuntime::default();
+        return true;
+    }
+    false
+}
+
+/// Re-pushes the active Edit-mode `LayerStack` composite cleanly (used when entering Edit mode).
+pub fn push_active_layer_view(weak: &slint::Weak<MainWindow>, st: &AppState) {
+    let qm = weak.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+    push_layer_composite(weak, st, qm);
+}
+
+fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
+    let Some(stack) = &st.layer_stack else { return };
+    let ov = CanvasOverlay {
+        quick_mask,
+        drag_rect: st.editor_rt.drag_rect,
+        drag_line: st.editor_rt.drag_line,
+        pen_points: &st.editor_rt.pen_pts,
+        lasso_points: &st.editor_rt.lasso_pts,
+        count_marks: &st.editor_rt.count_marks,
+        crop_frame: st.editor_rt.crop_frame,
+        clone_source: st.editor_rt.clone_source,
+        brush_cursor: st.editor_rt.brush_cursor,
+    };
+    let comp = stack.composite_with_overlays(&ov);
+    let (w, h) = (stack.width, stack.height);
+    let can_u = stack.can_undo();
+    let can_r = stack.can_redo();
+    let ai_used = stack.used_ai_or_inpaint;
+    let layer_summary = format!("{} layer(s)", stack.layers.len());
+    let hist_vec: Vec<SharedString> = stack
+        .history_labels()
+        .into_iter()
+        .map(SharedString::from)
+        .collect();
+    let hist_summary = format!("{} edit step(s)", hist_vec.len());
+
+    // Build top-to-bottom LayerRows matching Photoshop stacking order!
+    let rows: Vec<LayerRow> = stack
+        .layers
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(idx, l)| {
+            let bi = usize::try_from(blend_mode_to_index(l.blend_mode)).unwrap_or(0);
+            LayerRow {
+                index: i32::try_from(idx).unwrap_or(0),
+                name: SharedString::from(&l.name),
+                visible: l.visible,
+                active: idx == stack.active_index,
+                opacity_pct: (l.opacity * 100.0).round() as i32,
+                blend_name: SharedString::from(*BLEND_MODE_NAMES.get(bi).unwrap_or(&"Normal")),
+            }
+        })
+        .collect();
+
+    let (active_op, active_blend) = stack
+        .layers
+        .get(stack.active_index)
+        .map_or((1.0, "Normal"), |l| {
+            let bi = usize::try_from(blend_mode_to_index(l.blend_mode)).unwrap_or(0);
+            (l.opacity, *BLEND_MODE_NAMES.get(bi).unwrap_or(&"Normal"))
+        });
+
+    if let Some(ui) = weak.upgrade() {
+        ui.set_current_image(to_slint_img(w, h, &comp));
+        ui.set_has_image(true);
+        ui.set_editor_can_undo(can_u);
+        ui.set_editor_can_redo(can_r);
+        ui.set_editor_ai_used(ai_used);
+        ui.set_layer_summary(SharedString::from(layer_summary));
+        ui.set_history_summary(SharedString::from(hist_summary));
+        ui.set_editor_layer_opacity(active_op);
+        ui.set_editor_layer_blend(SharedString::from(active_blend));
+        ui.set_editor_layer_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+        ui.set_editor_history_steps(ModelRc::from(Rc::new(VecModel::from(hist_vec))));
+        ui.set_editor_fg_color(rgba_color_to_slint(stack.fg_color));
+        ui.set_editor_bg_color(rgba_color_to_slint(stack.bg_color));
+    }
+}
+
+fn case_log_path() -> Option<PathBuf> {
+    app_data_dir().map(|d| d.join("forensic").join("case_log.jsonl"))
+}
+
+fn rgba_color_to_slint(c: [u8; 4]) -> Color {
+    Color::from_rgb_u8(c[0], c[1], c[2])
+}
+
+/// Wires ALL real interactive Photoshop/Illustrator tools, Layers/History, Create Studio,
+/// Forensic v1.8.0, AI Pack verifier, and Privacy URL preview callbacks.
+#[allow(clippy::too_many_lines)]
+pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    let weak = ui.as_weak();
+
+    if let Ok(st) = state.lock() {
+        let count = st.people_db.people.len();
+        ui.set_people_count_text(SharedString::from(format!(
+            "{count} people stored locally (off by default)."
+        )));
+        ui.set_editor_split_top_h(st.prefs.editor_split_top_h.clamp(180.0, 560.0));
+    }
+
+    // ── Gallery Left Navigation Rail ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_gallery_nav_selected(move |nav| {
+            let Some(ui) = w.upgrade() else { return };
+            match nav {
+                0 => {
+                    ui.set_app_mode(1);
+                    if let Ok(mut st) = s.lock() {
+                        st.filter.favorites_only = false;
+                        ui.set_gallery_favorites_only(false);
+                        refresh_gallery(&w, &mut st, 0);
+                    }
+                }
+                1 => {
+                    ui.set_app_mode(1);
+                    if let Ok(mut st) = s.lock() {
+                        st.filter.favorites_only = true;
+                        ui.set_gallery_favorites_only(true);
+                        refresh_gallery(&w, &mut st, 0);
+                    }
+                }
+                2 => {
+                    ui.set_app_mode(1);
+                    let enabled = s.lock().ok().is_some_and(|st| st.prefs.people_enabled);
+                    set_status(&w, if enabled { "People DB ready (local only)" } else { "People clustering off by default (Settings → AI & Models)" });
+                }
+                3 => {
+                    ui.set_app_mode(1);
+                    set_status(&w, "Albums — filter/favorite locally");
+                }
+                4 => {
+                    ui.set_app_mode(4);
+                    refresh_memory_cards_ui(&w, &s);
+                    set_status(&w, "Smart Memories — 100% offline (0 MB AI weights)");
+                }
+                5 => {
+                    ui.set_app_mode(3);
+                    render_create_preview(&w, &s);
+                }
+                6 => {
+                    ui.set_app_mode(1);
+                    ui.invoke_open_folder();
+                }
+                _ => {}
+            }
+        });
+    }
+
+    // ── Tool Switch (ALWAYS sync editor_tool index + label + reset sub_tool!) ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_select_tool(move |idx| {
+            if let Some(ui) = w.upgrade() {
+                ui.set_editor_tool(idx);
+                ui.set_editor_tool_name(SharedString::from(editor_tool_label(idx)));
+                ui.set_editor_sub_tool(0);
+                ui.set_editor_flyout_open(false);
+            }
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+                st.editor_rt.dragging = false;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                if !is_brush_tool(idx) {
+                    st.editor_rt.brush_cursor = None;
+                }
+                if idx != 2 {
+                    st.editor_rt.lasso_pts.clear();
+                }
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+            }
+        });
+    }
+
+    // ── Authentic Photoshop Right-Click Flyout Sub-Tool Menus ──
+    {
+        let w = weak.clone();
+        ui.on_editor_request_flyout(move |tool_id| {
+            if let Some(ui) = w.upgrade() {
+                let variants = flyout_variants_for(tool_id);
+                ui.set_editor_flyout_variants(ModelRc::from(Rc::new(VecModel::from(variants))));
+                ui.set_editor_flyout_open(true);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_select_flyout_variant(move |tool_id, sub_idx| {
+            let variants = flyout_variants_for(tool_id);
+            let chosen_name = variants
+                .iter()
+                .find(|v| v.sub_index == sub_idx)
+                .map(|v| v.name.to_string())
+                .unwrap_or_else(|| editor_tool_label(tool_id).to_owned());
+            if let Some(ui) = w.upgrade() {
+                ui.set_editor_tool(tool_id);
+                ui.set_editor_sub_tool(sub_idx);
+                ui.set_editor_tool_name(SharedString::from(&chosen_name));
+                ui.set_editor_flyout_open(false);
+            }
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+                st.editor_rt.dragging = false;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                if !is_brush_tool(tool_id) {
+                    st.editor_rt.brush_cursor = None;
+                }
+                if tool_id != 2 {
+                    st.editor_rt.lasso_pts.clear();
+                }
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+            }
+            set_status(&w, format!("Active tool: {chosen_name}"));
+        });
+    }
+    {
+        // Photoshop Shift+<key> cycles sub-tool variants inside a tool group!
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_cycle_tool(move |tool_id| {
+            let variants = flyout_variants_for(tool_id);
+            if variants.is_empty() { return; }
+            let next_idx = if let Some(ui) = w.upgrade() {
+                if ui.get_editor_tool() == tool_id {
+                    let cur = ui.get_editor_sub_tool();
+                    let pos = variants.iter().position(|v| v.sub_index == cur).unwrap_or(0);
+                    variants[(pos + 1) % variants.len()].sub_index
+                } else {
+                    variants[0].sub_index
+                }
+            } else {
+                variants[0].sub_index
+            };
+            let chosen_name = variants
+                .iter()
+                .find(|v| v.sub_index == next_idx)
+                .map(|v| v.name.to_string())
+                .unwrap_or_else(|| editor_tool_label(tool_id).to_owned());
+            if let Some(ui) = w.upgrade() {
+                ui.set_editor_tool(tool_id);
+                ui.set_editor_sub_tool(next_idx);
+                ui.set_editor_tool_name(SharedString::from(&chosen_name));
+                ui.set_editor_flyout_open(false);
+            }
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+                st.editor_rt.dragging = false;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                if !is_brush_tool(tool_id) {
+                    st.editor_rt.brush_cursor = None;
+                }
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+            }
+            set_status(&w, format!("Active tool: {chosen_name}"));
+        });
+    }
+    {
+        // Hover brush ring is rendered on the GPU in app.slint at 144 FPS with 0% CPU overhead,
+        // so hover never triggers a software full-image recomposite on 12-24MP photos.
+        let s = Arc::clone(state);
+        ui.on_editor_hover(move |_mx, _my, _vw, _vh| {
+            if let Ok(mut st) = s.lock() {
+                st.editor_rt.brush_cursor = None;
+            }
+        });
+    }
+
+    // ── REAL Interactive Canvas Pointer Engine (ALL 19 Photoshop/Illustrator Tools!) ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_pointer(move |phase, mx, my, vw, vh, alt, shift| {
+            let Some(ui) = w.upgrade() else { return };
+            let tool = ui.get_editor_tool();
+            let sub = ui.get_editor_sub_tool();
+            let size = ui.get_brush_size().max(2.0);
+            let hardness = ui.get_brush_hardness().clamp(0.05, 1.0);
+            let tol = ui.get_editor_wand_tolerance().clamp(2.0, 150.0) as u8;
+            let qm = ui.get_editor_quick_mask();
+            let zoom = ui.get_zoom_factor();
+            let pan_x = ui.get_pan_x();
+            let pan_y = ui.get_pan_y();
+            let text_draft = ui.get_editor_text_draft().to_string();
+
+            let Ok(mut st) = s.lock() else { return };
+            if !ensure_layer_stack(&mut st) { return; }
+            let Some((iw, ih)) = st.layer_stack.as_ref().map(|ls| (ls.width, ls.height)) else { return };
+            let Some((px, py)) = canvas_to_image_px(mx, my, vw, vh, iw, ih, zoom, pan_x, pan_y) else { return };
+            let (ux, uy) = (px.round() as u32, py.round() as u32);
+
+            // Fast Modifier: Hold Alt while painting/retouching -> temporary Eyedropper sample!
+            if phase == 0 && alt && matches!(tool, 6 | 7 | 10 | 11) {
+                if let Some(ls) = &mut st.layer_stack {
+                    let c = ls.sample_color(ux, uy);
+                    ls.fg_color = c;
+                    set_status(&w, format!("Alt+Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+                }
+                push_layer_composite(&w, &st, qm);
+                return;
+            }
+
+            // Handle Clone Source pick mode or Alt+Click
+            if phase == 0 && tool == 8 && (alt || st.editor_rt.clone_pick_next) {
+                st.editor_rt.clone_source = Some((ux, uy));
+                st.editor_rt.clone_pick_next = false;
+                st.editor_rt.clone_offset = None;
+                push_layer_composite(&w, &st, qm);
+                set_status(&w, format!("Clone source set at ({ux}, {uy})"));
+                return;
+            }
+
+            match phase {
+                0 => {
+                    // Pointer DOWN
+                    st.editor_rt.dragging = true;
+                    st.editor_rt.start_px = (px, py);
+                    st.editor_rt.last_px = (px, py);
+                    match tool {
+                        0 => {
+                            if let Some(ls) = &mut st.layer_stack { ls.push_undo("Move Layer"); }
+                        }
+                        1 => {
+                            st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
+                        }
+                        2 => {
+                            st.editor_rt.lasso_pts = vec![(px, py)];
+                        }
+                        3 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                let n = ls.select_magic_wand(ux, uy, tol);
+                                set_status(&w, format!("Magic Wand selected {n} px (tol {tol})"));
+                            }
+                        }
+                        4 => {
+                            st.editor_rt.crop_frame = Some((ux, uy, ux, uy));
+                        }
+                        5 => {
+                            if sub == 0 {
+                                if let Some(ls) = &mut st.layer_stack {
+                                    let c = ls.sample_color(ux, uy);
+                                    ls.fg_color = c;
+                                    set_status(&w, format!("Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+                                }
+                            } else if sub == 2 {
+                                st.editor_rt.count_marks.push((ux, uy));
+                                set_status(&w, format!("Count marker #{} placed", st.editor_rt.count_marks.len()));
+                            }
+                        }
+                        6 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo(if sub == 1 { "Red Eye" } else { "Spot Heal" });
+                                if sub == 1 {
+                                    ls.reduce_red_eye(ux, uy, (size * 0.5) as u32);
+                                } else {
+                                    ls.spot_heal(ux, uy, (size * 0.5) as u32);
+                                }
+                            }
+                        }
+                        7 => {
+                            let prev_pt = if shift { st.editor_rt.last_stroke_px } else { None };
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo(if sub == 1 { "Pencil" } else if sub == 2 { "Color Replace" } else { "Brush" });
+                                let fg = ls.fg_color;
+                                let hard = if sub == 1 { 0.99 } else { hardness };
+                                let (sx, sy) = prev_pt.unwrap_or((px, py));
+                                ls.stroke_segment(sx, sy, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
+                            }
+                            st.editor_rt.last_stroke_px = Some((px, py));
+                        }
+                        8 => {
+                            if let Some((sx, sy)) = st.editor_rt.clone_source {
+                                st.editor_rt.clone_offset = Some((sx as i32 - ux as i32, sy as i32 - uy as i32));
+                                if let Some(ls) = &mut st.layer_stack {
+                                    ls.push_undo("Clone Stamp");
+                                    ls.clone_dab(px, py, sx as f32, sy as f32, size * 0.5, 0.9);
+                                }
+                            } else {
+                                set_status(&w, "Alt+Click (or press Set Source) first to pick clone source!");
+                            }
+                        }
+                        9 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo("History Brush");
+                                ls.history_brush_dab(px, py, size * 0.5, 0.85);
+                            }
+                        }
+                        10 => {
+                            let prev_pt = if shift { st.editor_rt.last_stroke_px } else { None };
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo(if sub == 1 { "Magic Eraser" } else { "Eraser" });
+                                if sub == 1 {
+                                    let n = ls.flood_fill_or_erase(ux, uy, tol, [0, 0, 0, 0], true);
+                                    set_status(&w, format!("Magic erased {n} px"));
+                                } else {
+                                    let (sx, sy) = prev_pt.unwrap_or((px, py));
+                                    ls.stroke_segment(sx, sy, px, py, size * 0.5, hardness, 0.9, [0, 0, 0, 0], true, false);
+                                }
+                            }
+                            st.editor_rt.last_stroke_px = Some((px, py));
+                        }
+                        11 => {
+                            if sub == 1 && let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo("Paint Bucket");
+                                let fg = ls.fg_color;
+                                let n = ls.flood_fill_or_erase(ux, uy, tol, fg, false);
+                                set_status(&w, format!("Bucket filled {n} px"));
+                            } else {
+                                st.editor_rt.drag_line = Some((ux, uy, ux, uy));
+                            }
+                        }
+                        12 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo(if sub == 1 { "Sharpen" } else if sub == 2 { "Smudge" } else { "Blur" });
+                                ls.focus_dab(px, py, px, py, size * 0.5, sub);
+                            }
+                        }
+                        13 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo(if sub == 1 { "Burn" } else if sub == 2 { "Sponge" } else { "Dodge" });
+                                ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
+                            }
+                        }
+                        14 => {
+                            st.editor_rt.pen_pts.push((px, py));
+                            set_status(&w, format!("Pen anchor #{} placed (click Stroke or Fill)", st.editor_rt.pen_pts.len()));
+                        }
+                        15 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                let fg = ls.fg_color;
+                                let txt = if text_draft.trim().is_empty() { "RustyPhotos" } else { text_draft.as_str() };
+                                ls.add_layer(&format!("Text: {txt}"));
+                                ls.push_undo("Add Text");
+                                if ls.render_text_on_active(txt, px, py, size.max(24.0), fg) {
+                                    set_status(&w, format!("Placed text layer '{txt}'"));
+                                } else {
+                                    set_status(&w, "Could not load system TrueType font");
+                                }
+                            }
+                        }
+                        16 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                if let Some(idx) = ls.pick_layer_at(ux, uy) {
+                                    let name = ls.layers[idx].name.clone();
+                                    set_status(&w, format!("Selected layer '{name}'"));
+                                }
+                                ls.push_undo("Move Layer");
+                            }
+                        }
+                        17 => {
+                            st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
+                        }
+                        19 => {
+                            let new_z = if alt { (zoom / 1.25).max(0.15) } else { (zoom * 1.25).min(8.0) };
+                            ui.set_zoom_factor(new_z);
+                            ui.set_zoom_label(SharedString::from(format!("{}%", (new_z * 100.0).round() as i32)));
+                            set_status(&w, format!("Zoom {}%", (new_z * 100.0).round() as i32));
+                            return;
+                        }
+                        _ => {}
+                    }
+                    push_layer_composite(&w, &st, qm);
+                }
+                1 => {
+                    // Pointer MOVE (drag)
+                    if !st.editor_rt.dragging { return; }
+                    let (lx, ly) = st.editor_rt.last_px;
+                    let (dx, dy) = (px - lx, py - ly);
+                    if dx.hypot(dy) < 1.0 { return; }
+                    st.editor_rt.last_px = (px, py);
+
+                    match tool {
+                        0 | 16 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.translate_active_layer(dx.round() as i32, dy.round() as i32);
+                            }
+                        }
+                        1 | 17 => {
+                            let (sx, sy) = st.editor_rt.start_px;
+                            st.editor_rt.drag_rect = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                        }
+                        2 => {
+                            // Pure Photoshop freehand Lasso hairline — NO diagonal blue line back to start!
+                            st.editor_rt.lasso_pts.push((px, py));
+                        }
+                        4 => {
+                            let (sx, sy) = st.editor_rt.start_px;
+                            st.editor_rt.crop_frame = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                        }
+                        5 if sub == 1 => {
+                            let (sx, sy) = st.editor_rt.start_px;
+                            st.editor_rt.drag_line = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                            let d = (px - sx).hypot(py - sy);
+                            let ang = (py - sy).atan2(px - sx).to_degrees();
+                            set_status(&w, format!("Ruler: {d:.1} px · Angle: {ang:.1}°"));
+                        }
+                        6 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                if sub == 1 { ls.reduce_red_eye(ux, uy, (size * 0.5) as u32); }
+                                else { ls.spot_heal(ux, uy, (size * 0.5) as u32); }
+                            }
+                        }
+                        7 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                let fg = ls.fg_color;
+                                let hard = if sub == 1 { 0.99 } else { hardness };
+                                ls.stroke_segment(lx, ly, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
+                            }
+                            st.editor_rt.last_stroke_px = Some((px, py));
+                        }
+                        8 => {
+                            if let Some((ox, oy)) = st.editor_rt.clone_offset
+                                && let Some(ls) = &mut st.layer_stack
+                            {
+                                ls.clone_dab(px, py, px + ox as f32, py + oy as f32, size * 0.5, 0.9);
+                            }
+                        }
+                        9 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.history_brush_dab(px, py, size * 0.5, 0.85);
+                            }
+                        }
+                        10 if sub == 0 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.stroke_segment(lx, ly, px, py, size * 0.5, hardness, 0.9, [0, 0, 0, 0], true, false);
+                            }
+                            st.editor_rt.last_stroke_px = Some((px, py));
+                        }
+                        11 if sub == 0 => {
+                            let (sx, sy) = st.editor_rt.start_px;
+                            st.editor_rt.drag_line = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                        }
+                        12 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.focus_dab(px, py, lx, ly, size * 0.5, sub);
+                            }
+                        }
+                        13 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
+                            }
+                        }
+                        _ => {}
+                    }
+                    push_layer_composite(&w, &st, qm);
+                }
+                2 => {
+                    // Pointer UP (commit drag geometry!)
+                    if !st.editor_rt.dragging { return; }
+                    st.editor_rt.dragging = false;
+                    let (sx, sy) = st.editor_rt.start_px;
+                    let (sxu, syu) = (sx.round() as u32, sy.round() as u32);
+                    match tool {
+                        1 => {
+                            st.editor_rt.drag_rect = None;
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.select_marquee(sxu, syu, ux, uy, sub);
+                                set_status(&w, "Selection active (Ctrl+D to clear)");
+                            }
+                        }
+                        2 => {
+                            st.editor_rt.drag_line = None;
+                            let pts = std::mem::take(&mut st.editor_rt.lasso_pts);
+                            if let Some(ls) = &mut st.layer_stack {
+                                let n = ls.select_polygon(&pts);
+                                set_status(&w, format!("Lasso selected {n} px"));
+                            }
+                        }
+                        11 if sub == 0 => {
+                            st.editor_rt.drag_line = None;
+                            if let Some(ls) = &mut st.layer_stack {
+                                let (fg, bg) = (ls.fg_color, ls.bg_color);
+                                ls.push_undo("Gradient Fill");
+                                ls.fill_gradient_line(sx, sy, px, py, fg, bg);
+                            }
+                        }
+                        17 => {
+                            st.editor_rt.drag_rect = None;
+                            if let Some(ls) = &mut st.layer_stack {
+                                let fg = ls.fg_color;
+                                let kind = match sub {
+                                    1 => ShapeKind::RoundedRect { radius: 22.0 },
+                                    2 => ShapeKind::Ellipse,
+                                    3 => ShapeKind::Triangle,
+                                    4 => ShapeKind::Star { points: 5 },
+                                    5 => ShapeKind::Line,
+                                    _ => ShapeKind::Rect,
+                                };
+                                ls.add_layer("Shape Layer");
+                                ls.push_undo("Draw Shape");
+                                ls.draw_shape_bbox(kind, sxu, syu, ux, uy, fg);
+                                set_status(&w, "Vector shape layer created");
+                            }
+                        }
+                        _ => {}
+                    }
+                    push_layer_composite(&w, &st, qm);
+                }
+                _ => {}
+            }
+        });
+    }
+
+    // ── Sub-tool & Layers/History Callbacks ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_pen_action(move |act| {
+            let Ok(mut st) = s.lock() else { return };
+            if !ensure_layer_stack(&mut st) { return; }
+            let pts = st.editor_rt.pen_pts.clone();
+            if act == 2 {
+                st.editor_rt.pen_pts.clear();
+                set_status(&w, "Pen path cleared");
+            } else if let Some(ls) = &mut st.layer_stack {
+                let fg = ls.fg_color;
+                if act == 0 && pts.len() >= 2 {
+                    ls.add_layer("Pen Stroke");
+                    ls.push_undo("Stroke Pen Path");
+                    ls.stroke_pen_path(&pts, fg, 4);
+                    st.editor_rt.pen_pts.clear();
+                    set_status(&w, "Stroked vector Pen path");
+                } else if act == 1 && pts.len() >= 3 {
+                    ls.add_layer("Pen Fill");
+                    ls.push_undo("Fill Pen Path");
+                    ls.fill_pen_path(&pts, fg);
+                    st.editor_rt.pen_pts.clear();
+                    set_status(&w, "Filled vector Pen path");
+                }
+            }
+            push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_crop_action(move |act| {
+            let Ok(mut st) = s.lock() else { return };
+            if act == 0 && let Some((x0, y0, x1, y1)) = st.editor_rt.crop_frame.take() {
+                if let Some(ls) = &mut st.layer_stack && ls.crop_all_layers(x0, y0, x1, y1) {
+                    set_status(&w, format!("Cropped canvas to {}×{}", ls.width, ls.height));
+                }
+            } else {
+                st.editor_rt.crop_frame = None;
+                set_status(&w, "Crop cancelled");
+            }
+            push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_select_action(move |act| {
+            let Ok(mut st) = s.lock() else { return };
+            if !ensure_layer_stack(&mut st) { return; }
+            let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+            match act {
+                0 => {
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.selection = None;
+                    }
+                    set_status(&w, "Selection cleared");
+                }
+                1 => {
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.invert_selection();
+                    }
+                    set_status(&w, "Selection inverted");
+                }
+                2 => {
+                    let copied = st.layer_stack.as_ref().and_then(LayerStack::copy_selection);
+                    if let Some(clip) = copied {
+                        let _ = copy_rgba_to_clipboard(clip.width, clip.height, &clip.rgba);
+                        set_status(&w, format!("Copied {}×{} selection (Ctrl+V / Ctrl+Shift+V)", clip.width, clip.height));
+                        st.editor_rt.clipboard = Some(clip);
+                    } else {
+                        set_status(&w, "Nothing selected to copy");
+                    }
+                }
+                3 => {
+                    let cut = st.layer_stack.as_mut().and_then(LayerStack::cut_selection);
+                    if let Some(clip) = cut {
+                        let _ = copy_rgba_to_clipboard(clip.width, clip.height, &clip.rgba);
+                        set_status(&w, format!("Cut {}×{} selection (Ctrl+Shift+V to Paste in Place)", clip.width, clip.height));
+                        st.editor_rt.clipboard = Some(clip);
+                    } else {
+                        set_status(&w, "Nothing selected to cut");
+                    }
+                }
+                4 | 5 => {
+                    let in_place = act == 5;
+                    if let Some(clip) = st.editor_rt.clipboard.clone() {
+                        if let Some(ls) = &mut st.layer_stack {
+                            ls.paste_clipboard(&clip, in_place);
+                            ls.selection = None;
+                        }
+                        if let Some(ui) = w.upgrade() {
+                            ui.set_editor_tool(0);
+                            ui.set_editor_tool_name(SharedString::from(editor_tool_label(0)));
+                            ui.set_editor_sub_tool(0);
+                        }
+                        st.editor_rt.brush_cursor = None;
+                        set_status(&w, if in_place {
+                            format!("Pasted {}×{} in place — Move tool active", clip.width, clip.height)
+                        } else {
+                            format!("Pasted {}×{} on new layer — drag to move", clip.width, clip.height)
+                        });
+                    } else {
+                        set_status(&w, "Selection clipboard empty — Copy (Ctrl+C) or Cut (Ctrl+X) first");
+                    }
+                }
+                6 => {
+                    let cleared = st.layer_stack.as_mut().map_or(0, |ls| {
+                        if ls.selection.is_some() {
+                            ls.push_undo("Delete Selection");
+                            ls.delete_selection()
+                        } else {
+                            0
+                        }
+                    });
+                    if cleared > 0 {
+                        set_status(&w, format!("Deleted {cleared} selected pixel(s)"));
+                    } else {
+                        set_status(&w, "Make a selection first to delete pixels");
+                    }
+                }
+                7 => {
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.select_all();
+                        set_status(&w, format!("Selected all ({}×{})", ls.width, ls.height));
+                    }
+                }
+                _ => {}
+            }
+            push_layer_composite(&w, &st, qm);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_clone_pick_mode(move || {
+            if let Ok(mut st) = s.lock() {
+                st.editor_rt.clone_pick_next = true;
+                set_status(&w, "Click anywhere on the photo to set Clone Stamp source");
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_toggle_quick_mask(move || {
+            if let Ok(st) = s.lock() {
+                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+            }
+        });
+    }
+    // ── Photoshop-style Color Picker Callbacks (HSV ↔ RGB ↔ CMYK + Swatches) ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_open(move |editing_bg| {
+            let Ok(mut st) = s.lock() else { return };
+            ensure_layer_stack(&mut st);
+            if st.editor_rt.cp_swatches.is_empty() {
+                st.editor_rt.cp_swatches = vec![
+                    [242, 107, 33], [0, 0, 0], [255, 255, 255], [239, 68, 68],
+                    [34, 197, 94], [59, 130, 246], [234, 179, 8], [168, 85, 247],
+                ];
+            }
+            let c = st.layer_stack.as_ref().map_or([242, 107, 33, 255], |ls| {
+                if editing_bg { ls.bg_color } else { ls.fg_color }
+            });
+            let (h, sa, v) = crate::color_math::rgb_to_hsv([c[0], c[1], c[2]]);
+            st.editor_rt.cp_editing_bg = editing_bg;
+            st.editor_rt.cp_hue = h;
+            st.editor_rt.cp_sat = sa;
+            st.editor_rt.cp_bri = v;
+            if let Some(ui) = w.upgrade() {
+                ui.set_cp_editing_bg(editing_bg);
+                ui.set_cp_current_color(Color::from_rgb_u8(c[0], c[1], c[2]));
+                let (hw, hh, hbuf) = crate::color_math::render_hue_bar(16, 180);
+                ui.set_cp_hue_image(to_slint_img(hw, hh, &hbuf));
+                sync_cp_ui(&ui, &st.editor_rt, true);
+                ui.set_show_color_picker(true);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_sv_picked(move |sa, br| {
+            let Ok(mut st) = s.lock() else { return };
+            st.editor_rt.cp_sat = sa.clamp(0.0, 1.0);
+            st.editor_rt.cp_bri = br.clamp(0.0, 1.0);
+            if let Some(ui) = w.upgrade() {
+                sync_cp_ui(&ui, &st.editor_rt, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_hue_picked(move |h| {
+            let Ok(mut st) = s.lock() else { return };
+            st.editor_rt.cp_hue = h.clamp(0.0, 359.9);
+            if let Some(ui) = w.upgrade() {
+                sync_cp_ui(&ui, &st.editor_rt, true);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_hex_submitted(move |raw| {
+            if let Some(rgb_u32) = crate::theme_engine::parse_hex_rgb(raw.as_str()) {
+                let rgb = [((rgb_u32 >> 16) & 0xFF) as u8, ((rgb_u32 >> 8) & 0xFF) as u8, (rgb_u32 & 0xFF) as u8];
+                let (h, sa, v) = crate::color_math::rgb_to_hsv(rgb);
+                if let Ok(mut st) = s.lock() {
+                    st.editor_rt.cp_hue = h;
+                    st.editor_rt.cp_sat = sa;
+                    st.editor_rt.cp_bri = v;
+                    if let Some(ui) = w.upgrade() {
+                        sync_cp_ui(&ui, &st.editor_rt, true);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_add_swatch(move || {
+            let Ok(mut st) = s.lock() else { return };
+            let rgb = crate::color_math::hsv_to_rgb(st.editor_rt.cp_hue, st.editor_rt.cp_sat, st.editor_rt.cp_bri);
+            if st.editor_rt.cp_swatches.len() >= 14 { st.editor_rt.cp_swatches.remove(0); }
+            st.editor_rt.cp_swatches.push(rgb);
+            if let Some(ui) = w.upgrade() {
+                sync_cp_ui(&ui, &st.editor_rt, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_pick_swatch(move |col| {
+            let (h, sa, v) = crate::color_math::rgb_to_hsv([col.red(), col.green(), col.blue()]);
+            if let Ok(mut st) = s.lock() {
+                st.editor_rt.cp_hue = h;
+                st.editor_rt.cp_sat = sa;
+                st.editor_rt.cp_bri = v;
+                if let Some(ui) = w.upgrade() {
+                    sync_cp_ui(&ui, &st.editor_rt, true);
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_confirm(move || {
+            let Ok(mut st) = s.lock() else { return };
+            let rgb = crate::color_math::hsv_to_rgb(st.editor_rt.cp_hue, st.editor_rt.cp_sat, st.editor_rt.cp_bri);
+            let editing_bg = st.editor_rt.cp_editing_bg;
+            if ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                if editing_bg { ls.bg_color = [rgb[0], rgb[1], rgb[2], 255]; }
+                else { ls.fg_color = [rgb[0], rgb[1], rgb[2], 255]; }
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_show_color_picker(false);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+            set_status(&w, format!("Set {} color to #{:02X}{:02X}{:02X}", if editing_bg { "background" } else { "foreground" }, rgb[0], rgb[1], rgb[2]));
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_undo(move || {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && let Some(lbl) = ls.undo() {
+                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+                set_status(&w, format!("Undid: {lbl}"));
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_redo(move || {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && let Some(lbl) = ls.redo() {
+                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+                set_status(&w, format!("Redid: {lbl}"));
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_add_layer(move || {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                let n = ls.layers.len() + 1;
+                ls.add_layer(&format!("Layer {n}"));
+                push_layer_composite(&w, &st, false);
+                set_status(&w, format!("Added Layer {n}"));
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_dup(move || {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                ls.duplicate_active_layer();
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_del(move || {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && ls.delete_active_layer() {
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_flatten(move || {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                ls.flatten_layers();
+                push_layer_composite(&w, &st, false);
+                set_status(&w, "Flattened all visible layers");
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_move(move |d| {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && ls.move_active_layer(d) {
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_select(move |idx| {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                let i = usize::try_from(idx.max(0)).unwrap_or(0);
+                if i < ls.layers.len() { ls.active_index = i; }
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_toggle_vis(move |idx| {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                let i = usize::try_from(idx.max(0)).unwrap_or(0);
+                if let Some(l) = ls.layers.get_mut(i) { l.visible = !l.visible; }
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_opacity_changed(move |v| {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                if let Some(l) = ls.layers.get_mut(ls.active_index) { l.opacity = v.clamp(0.0, 1.0); }
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_cycle_blend(move || {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                if let Some(l) = ls.layers.get_mut(ls.active_index) {
+                    let next = (blend_mode_to_index(l.blend_mode) + 1) % 27;
+                    l.blend_mode = blend_mode_from_index(next);
+                }
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_draw_shape(move |shape_idx| {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                let fg = ls.fg_color;
+                ls.add_layer("Shape Layer");
+                ls.push_undo("Draw Shape");
+                let kind = match shape_idx {
+                    1 => ShapeKind::Ellipse,
+                    2 => ShapeKind::Triangle,
+                    3 => ShapeKind::Star { points: 5 },
+                    _ => ShapeKind::RoundedRect { radius: 24.0 },
+                };
+                ls.draw_shape(kind, fg);
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_apply_gradient(move || {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                let (fg, bg) = (ls.fg_color, ls.bg_color);
+                ls.add_layer("Gradient Fill");
+                if let Some(l) = ls.layers.get_mut(ls.active_index) { l.opacity = 0.45; }
+                ls.push_undo("Gradient Fill");
+                ls.fill_linear_gradient(fg, bg, true);
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_pathfinder(move |op| {
+            let p_op = match op {
+                1 => PathfinderOp::Subtract,
+                2 => PathfinderOp::Intersect,
+                3 => PathfinderOp::Exclude,
+                _ => PathfinderOp::Union,
+            };
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                if ls.apply_pathfinder_top_two(p_op) {
+                    push_layer_composite(&w, &st, false);
+                    set_status(&w, format!("Applied Pathfinder {p_op:?} to top 2 layers"));
+                } else {
+                    set_status(&w, "Draw 2 shape layers first to combine with Pathfinder");
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_clear_selection(move || {
+            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+                ls.selection = None;
+                st.editor_rt.drag_rect = None;
+                st.editor_rt.drag_line = None;
+                push_layer_composite(&w, &st, false);
+                set_status(&w, "Selection cleared");
+            }
+        });
+    }
+    {
+        // Arrow keys in Edit mode nudge active layer content (NEVER cycle next/prev photo!).
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_nudge(move |dx, dy| {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                ls.push_undo("Nudge Layer");
+                ls.translate_active_layer(dx, dy);
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+                set_status(&w, format!("Nudged layer ({dx}, {dy} px)"));
+            }
+        });
+    }
+    {
+        // Fast modifier: Alt+Backspace fills Foreground; Ctrl+Backspace fills Background!
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_fill_color(move |is_fg| {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                let col = if is_fg { ls.fg_color } else { ls.bg_color };
+                ls.push_undo(if is_fg { "Fill Foreground" } else { "Fill Background" });
+                ls.fill_with_color(col);
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+                set_status(&w, if is_fg { "Filled with Foreground color" } else { "Filled with Background color" });
+            }
+        });
+    }
+    {
+        // Dedicated Edit Topbar Revert button — resets LayerStack cleanly to untouched original.
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_revert(move || {
+            if let Ok(mut st) = s.lock() && let Some(disp) = &st.display_bitmap {
+                st.layer_stack = Some(LayerStack::from_background(disp.width, disp.height, disp.rgba.clone()));
+                st.editor_rt = EditorRuntime::default();
+                push_layer_composite(&w, &st, false);
+                set_status(&w, "Reverted Edit canvas to untouched original");
+            }
+        });
+    }
+    {
+        // Persist user's dragged vertical split height in Edit mode's Photoshop right dock!
+        let s = Arc::clone(state);
+        ui.on_editor_split_resized(move |h| {
+            if let Ok(mut st) = s.lock() {
+                st.prefs.editor_split_top_h = h.clamp(180.0, 560.0);
+                st.prefs.save();
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_swap_colors(move || {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                std::mem::swap(&mut ls.fg_color, &mut ls.bg_color);
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_reset_colors(move || {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                ls.fg_color = [242, 107, 33, 255];
+                ls.bg_color = [255, 255, 255, 255];
+                push_layer_composite(&w, &st, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_save_rpx(move || {
+            let Some(dest) = rfd::FileDialog::new().set_file_name("project.rpx").pick_folder() else { return };
+            let res = if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &st.layer_stack { ls.save_rpx(&dest) } else { return };
+            set_status(&w, match res { Ok(()) => "Saved .rpx bundle".to_owned(), Err(e) => format!("RPX failed: {e}") });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_export_svg(move || {
+            let Some(dest) = rfd::FileDialog::new().add_filter("SVG", &["svg"]).set_file_name("layers.svg").save_file() else { return };
+            let res = if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &st.layer_stack { ls.export_svg(&dest) } else { return };
+            set_status(&w, match res { Ok(()) => "Exported SVG vector layers".to_owned(), Err(e) => format!("SVG failed: {e}") });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_export_pdf(move || {
+            let Some(dest) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name("export.pdf").save_file() else { return };
+            let data = s.lock().ok().and_then(|mut st| {
+                if ensure_layer_stack(&mut st) { st.layer_stack.as_ref().map(|ls| (ls.width, ls.height, ls.composite_rgba())) } else { None }
+            });
+            if let Some((iw, ih, rgba)) = data {
+                set_status(&w, match export_image_pdf(&dest, iw, ih, &rgba) { Ok(()) => "Exported composite PDF".to_owned(), Err(e) => format!("PDF failed: {e}") });
+            }
+        });
+    }
+
+    // ── Create Studio Callbacks ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_create_select_template(move |idx| {
+            if let Ok(mut st) = s.lock() { st.create_tpl_idx = idx.max(0) as usize; st.create_custom_tpl = None; }
+            render_create_preview(&w, &s);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_create_add_photos(move || {
+            let Some(files) = rfd::FileDialog::new().add_filter("Images", &["jpg","jpeg","png","webp","bmp","tif","tiff"]).pick_files() else { return };
+            let loaded: Vec<_> = files.into_iter().take(9).filter_map(|p| rustyphotos_codec::decode_thumbnail(&p, 640).ok()).collect();
+            let count = loaded.len();
+            if let Ok(mut st) = s.lock() { st.create_photos = loaded; }
+            if let Some(ui) = w.upgrade() { ui.set_create_status_note(SharedString::from(format!("Loaded {count} local photo(s)."))); }
+            render_create_preview(&w, &s);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_create_export_png(move || {
+            let Some(dest) = rfd::FileDialog::new().add_filter("PNG", &["png"]).add_filter("JPEG", &["jpg","jpeg"]).set_file_name("rustyphotos-creation.png").save_file() else { return };
+            let rendered = s.lock().ok().map(|st| render_template(&active_create_template(&st), &st.create_photos, 1.0));
+            if let Some((cw, ch, rgba)) = rendered {
+                set_status(&w, match save_rgba_copy(&dest, cw, ch, &rgba) { Ok(()) => "Exported Create Studio image".to_owned(), Err(e) => format!("Export failed: {e}") });
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_create_import_template(move || {
+            let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { return };
+            match import_template_json(&p) {
+                Ok(tpl) => {
+                    let name = tpl.name.clone();
+                    if let Ok(mut st) = s.lock() { st.create_custom_tpl = Some(tpl); }
+                    render_create_preview(&w, &s);
+                    set_status(&w, format!("Imported template: {name}"));
+                }
+                Err(e) => set_status(&w, format!("Import failed: {e}")),
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_create_export_template(move || {
+            let Some(dest) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("template.json").save_file() else { return };
+            let tpl = s.lock().ok().map(|st| active_create_template(&st));
+            if let Some(t) = tpl {
+                set_status(&w, match export_template_json(&t, &dest) { Ok(()) => "Saved JSON template".to_owned(), Err(e) => format!("Save failed: {e}") });
+            }
+        });
+    }
+
+    // ── Forensic v1.8.0 Overlays & Reports ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_forensic_overlay(move |kind| {
+            let input = s.lock().ok().and_then(|st| st.display_bitmap.as_ref().map(|d| (d.width, d.height, d.rgba.clone())));
+            let Some((iw, ih, rgba)) = input else { return };
+            let label = match kind { 1 => "ELA", 2 => "Noise", 3 => "Bit-plane", 4 => "Clone", _ => "Original" };
+            if kind == 0 {
+                if let Some(ui) = w.upgrade() {
+                    ui.set_current_image(to_slint_img(iw, ih, &rgba));
+                    ui.set_forensic_overlay_label(SharedString::from(label));
+                    ui.set_forensic_case_status(SharedString::from("Viewing original read-only image"));
+                }
+                return;
+            }
+            let w_bg = w.clone();
+            let _ = thread::Builder::new().name("rustyphotos-forensic-vis".to_owned()).spawn(move || {
+                let (out_rgba, note) = match kind {
+                    1 => match compute_ela_rgba(iw, ih, &rgba, 16.0) { Ok(b) => (b, "ELA Q90 indicator (not proof)".to_owned()), Err(e) => (rgba, format!("ELA failed: {e}")) },
+                    2 => (compute_noise_map_rgba(iw, ih, &rgba), "Noise residual indicator (not proof)".to_owned()),
+                    3 => (extract_channel_bitplane(&rgba, 0, 0), "Red LSB (bit 0) plane indicator".to_owned()),
+                    4 => { let (b, g) = compute_clone_heatmap_rgba(iw, ih, &rgba); (b, format!("Clone indicator: {g} matching 8×8 group(s) (not proof)")) },
+                    _ => (rgba, "Original".to_owned()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w_bg.upgrade() {
+                        ui.set_current_image(to_slint_img(iw, ih, &out_rgba));
+                        ui.set_forensic_overlay_label(SharedString::from(label));
+                        ui.set_forensic_case_status(SharedString::from(note));
+                    }
+                });
+            });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_forensic_export_pdf(move || {
+            let Some(dest) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name("forensic-report.pdf").save_file() else { return };
+            let info = s.lock().ok().and_then(|st| {
+                let rep = st.forensic_report.as_ref()?;
+                let name = st.active_path.as_ref()?.file_name()?.to_string_lossy().into_owned();
+                Some((name.clone(), rep.sha256.clone(), rep.to_plain_text(&name)))
+            });
+            if let Some((name, sha, text)) = info {
+                match export_text_report_pdf(&dest, &format!("RustyPhotos v1.8.0 Forensic — {name}"), &text) {
+                    Ok(()) => { if let Some(l) = case_log_path() { let _ = append_case_log(&l, &name, &sha, "export_report_pdf"); } set_status(&w, "Exported forensic PDF report"); }
+                    Err(e) => set_status(&w, format!("PDF failed: {e}")),
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_forensic_export_json(move || {
+            let Some(dest) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("forensic-report.json").save_file() else { return };
+            let info = s.lock().ok().and_then(|st| {
+                let rep = st.forensic_report.as_ref()?;
+                let name = st.active_path.as_ref()?.file_name()?.to_string_lossy().into_owned();
+                Some((name.clone(), rep.sha256.clone(), serde_json::json!({ "app_version": crate::updater::CURRENT_VERSION, "file_name": name, "sha256": rep.sha256, "blake3": rep.blake3, "bytes": rep.byte_size, "magic": rep.detected_magic, "entropy": rep.shannon_entropy, "trailing": rep.trailing_bytes, "markers": rep.markers_found })))
+            });
+            if let Some((name, sha, val)) = info {
+                if let Ok(j) = serde_json::to_string_pretty(&val) && fs::write(&dest, j).is_ok() {
+                    if let Some(l) = case_log_path() { let _ = append_case_log(&l, &name, &sha, "export_report_json"); }
+                    set_status(&w, "Exported forensic JSON report");
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_forensic_batch_hash(move || {
+            let paths: Vec<PathBuf> = s.lock().ok().map(|st| st.folder_items.iter().map(|e| e.path.clone()).collect()).unwrap_or_default();
+            if paths.is_empty() { return; }
+            let Some(dest) = rfd::FileDialog::new().add_filter("SHA-256", &["txt"]).set_file_name("SHA256SUMS-folder.txt").save_file() else { return };
+            let w_bg = w.clone();
+            let _ = thread::Builder::new().name("rustyphotos-batch-hash".to_owned()).spawn(move || {
+                let mut out = String::new();
+                for p in &paths {
+                    if let Ok(bytes) = fs::read(p) {
+                        let mut h = String::with_capacity(64);
+                        for b in Sha256::digest(&bytes) { let _ = write!(h, "{b:02x}"); }
+                        let _ = writeln!(out, "{h} *{}", p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+                    }
+                }
+                let ok = fs::write(&dest, out).is_ok();
+                let cnt = paths.len();
+                let _ = slint::invoke_from_event_loop(move || set_status(&w_bg, if ok { format!("Batch hashed {cnt} files") } else { "Failed writing manifest".to_owned() }));
+            });
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_forensic_verify_log(move || {
+            let Some(log) = case_log_path() else { return };
+            let msg = if !log.exists() { "Case log clean (no entries yet)" } else if verify_case_log(&log) { "Case log SHA-256 chain VERIFIED" } else { "WARNING: Case log tampered!" };
+            if let Some(ui) = w.upgrade() { ui.set_forensic_case_status(SharedString::from(msg)); }
+            set_status(&w, msg);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_ai_import_pack(move || {
+            let Some(dir) = rfd::FileDialog::new().pick_folder() else { return };
+            let msg = match install_verified_pack(&dir) {
+                Ok(m) => format!("Verified & installed '{}' ({}, SHA-256 OK).", m.id, m.license),
+                Err(e) => e,
+            };
+            let rt = inspect_runtime_status();
+            if let Ok(mut st) = s.lock() {
+                st.ai_lifecycle.unload_if_idle(0);
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_ai_status_text(SharedString::from(msg));
+                ui.set_ai_runtime_summary(SharedString::from(rt.summary));
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_ai_verify_runtime(move || {
+            let rt = inspect_runtime_status();
+            if let Some(ui) = w.upgrade() {
+                ui.set_ai_runtime_summary(SharedString::from(&rt.summary));
+                let detail = if rt.installed_packs.is_empty() {
+                    "No verified packs installed yet. Viewer & Gallery run 100% pure Rust.".to_owned()
+                } else {
+                    let names: Vec<String> = rt
+                        .installed_packs
+                        .iter()
+                        .map(|m| format!("{} [{}]", m.id, m.task))
+                        .collect();
+                    format!("Verified local packs: {}", names.join(", "))
+                };
+                ui.set_ai_status_text(SharedString::from(detail));
+            }
+            set_status(&w, rt.summary);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_ai_remove_all_packs(move || {
+            let msg = match remove_all_packs() {
+                Ok(n) => format!("Removed {n} installed local model pack(s)."),
+                Err(e) => format!("Failed removing packs: {e}"),
+            };
+            if let Ok(mut st) = s.lock() {
+                st.ai_lifecycle.active_model_id = None;
+                st.ai_lifecycle.last_used = None;
+            }
+            let rt = inspect_runtime_status();
+            if let Some(ui) = w.upgrade() {
+                ui.set_ai_status_text(SharedString::from(&msg));
+                ui.set_ai_runtime_summary(SharedString::from(rt.summary));
+            }
+            set_status(&w, msg);
+        });
+    }
+
+    // ── Part A: Pure-Rust Smart Memories (background worker, strictly lazy!) ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_build(move || {
+            let (entries, favs, hidden, cancel) = {
+                let Ok(mut st) = s.lock() else { return };
+                if let Some(old) = st.memories_cancel.take() {
+                    old.cancel();
+                }
+                if st.folder_items.is_empty() {
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_memories_status(SharedString::from("Open a folder of photos first, then click Build Memories."));
+                    }
+                    return;
+                }
+                let tok = CancelToken::new();
+                st.memories_cancel = Some(tok.clone());
+                (st.folder_items.clone(), st.prefs.favorites.clone(), st.memories_hidden.clone(), tok)
+            };
+            if let Some(ui) = w.upgrade() {
+                ui.set_memories_scanning(true);
+                ui.set_memories_progress(0.0);
+                ui.set_memories_status(SharedString::from(format!("Scoring {} photos locally (sharpness, exposure, dHash)…", entries.len())));
+            }
+            let w_bg = w.clone();
+            let s_bg = Arc::clone(&s);
+            let _ = thread::Builder::new().name("rustyphotos-memories".to_owned()).spawn(move || {
+                let mut last_pct = 0_usize;
+                let scored = score_folder_entries(&entries, &favs, &hidden, &cancel, |done, total| {
+                    let pct = if total > 0 { (done * 100) / total } else { 100 };
+                    if pct >= last_pct + 4 || done == total {
+                        last_pct = pct;
+                        let frac = if total > 0 { done as f32 / total as f32 } else { 1.0 };
+                        let wb = w_bg.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = wb.upgrade() {
+                                ui.set_memories_progress(frac);
+                            }
+                        });
+                    }
+                });
+                if cancel.is_cancelled() {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w_bg.upgrade() {
+                            ui.set_memories_scanning(false);
+                            ui.set_memories_status(SharedString::from("Memory scan cancelled."));
+                        }
+                    });
+                    return;
+                }
+                let now_secs = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+                    .unwrap_or(0);
+                let cards = build_memory_cards(&scored, now_secs, &hidden);
+                let count = cards.len();
+                let total_scored = scored.len();
+                if let Ok(mut st) = s_bg.lock() {
+                    st.memory_cards = cards;
+                    st.memories_cancel = None;
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w_bg.upgrade() {
+                        ui.set_memories_scanning(false);
+                        ui.set_memories_progress(1.0);
+                        ui.set_memories_status(SharedString::from(format!(
+                            "Built {count} memories from {total_scored} photos (100% offline, 0 MB AI)."
+                        )));
+                    }
+                    refresh_memory_cards_ui(&w_bg, &s_bg);
+                });
+            });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_cancel(move || {
+            if let Ok(st) = s.lock() && let Some(tok) = &st.memories_cancel {
+                tok.cancel();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_memories_scanning(false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_hide(move |idx| {
+            if let Ok(mut st) = s.lock()
+                && let Ok(i) = usize::try_from(idx.max(0))
+                && i < st.memory_cards.len()
+            {
+                let id = st.memory_cards[i].id.clone();
+                st.memories_hidden.hidden_memory_ids.insert(id);
+                st.memories_hidden.save();
+                st.memory_cards.remove(i);
+            }
+            refresh_memory_cards_ui(&w, &s);
+            set_status(&w, "Memory hidden permanently (local store)");
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_reset_hidden(move || {
+            if let Ok(mut st) = s.lock() {
+                st.memories_hidden.reset_all();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_memories_status(SharedString::from("Hidden memories restored — click Build Memories to rebuild."));
+            }
+            set_status(&w, "Restored all hidden memories");
+        });
+    }
+
+    // ── Part B: Animated Ken Burns Recap Player + Pure-Rust WAV Beat Sync + Export ──
+    let recap_timer = Rc::new(Timer::default());
+    {
+        let (w, s, t) = (weak.clone(), Arc::clone(state), Rc::clone(&recap_timer));
+        ui.on_memories_play_recap(move |idx| {
+            let Some((title, paths)) = s.lock().ok().and_then(|st| {
+                let c = st.memory_cards.get(usize::try_from(idx.max(0)).ok()?)?;
+                Some((c.title.clone(), c.photo_paths.clone()))
+            }) else { return };
+            let mut slides = Vec::with_capacity(paths.len().min(24));
+            for p in paths.iter().take(24) {
+                if let Ok((sw, sh, rgba)) = decode_thumbnail(p, 1280) {
+                    slides.push((sw, sh, rgba));
+                }
+            }
+            if slides.is_empty() { return; }
+            if let Ok(mut st) = s.lock() {
+                st.recap_rt = RecapRuntime {
+                    title: title.clone(),
+                    photo_paths: paths,
+                    slides,
+                    slide_idx: 0,
+                    slide_progress: 0.0,
+                    playing: true,
+                    audio_path: None,
+                    beat_cuts: Vec::new(),
+                    slide_duration_sec: 3.0,
+                    export_cancel: None,
+                };
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_recap_title(SharedString::from(title));
+                ui.set_recap_audio_label(SharedString::from("No audio (3.0s cadence)"));
+                ui.set_recap_export_status(SharedString::from(""));
+                ui.set_recap_playing(true);
+                ui.set_show_recap(true);
+            }
+            push_recap_frame(&w, &s);
+            let (wt, st_t) = (w.clone(), Arc::clone(&s));
+            t.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
+                let advance = {
+                    let Ok(mut st) = st_t.lock() else { return };
+                    if !st.recap_rt.playing || st.recap_rt.slides.is_empty() {
+                        return;
+                    }
+                    let dur = st.recap_rt.slide_duration_sec.max(1.2);
+                    st.recap_rt.slide_progress += 0.05 / dur;
+                    if st.recap_rt.slide_progress >= 1.0 {
+                        st.recap_rt.slide_progress = 0.0;
+                        st.recap_rt.slide_idx = (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
+                    }
+                    true
+                };
+                if advance {
+                    push_recap_frame(&wt, &st_t);
+                }
+            });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_toggle_play(move || {
+            let playing = if let Ok(mut st) = s.lock() {
+                st.recap_rt.playing = !st.recap_rt.playing;
+                st.recap_rt.playing
+            } else { false };
+            if let Some(ui) = w.upgrade() { ui.set_recap_playing(playing); }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_prev(move || {
+            if let Ok(mut st) = s.lock() && !st.recap_rt.slides.is_empty() {
+                let n = st.recap_rt.slides.len();
+                st.recap_rt.slide_idx = (st.recap_rt.slide_idx + n - 1) % n;
+                st.recap_rt.slide_progress = 0.0;
+            }
+            push_recap_frame(&w, &s);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_next(move || {
+            if let Ok(mut st) = s.lock() && !st.recap_rt.slides.is_empty() {
+                st.recap_rt.slide_idx = (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
+                st.recap_rt.slide_progress = 0.0;
+            }
+            push_recap_frame(&w, &s);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_load_audio(move || {
+            let Some(p) = rfd::FileDialog::new().add_filter("PCM Audio", &["wav"]).pick_file() else { return };
+            match detect_beats_wav(&p, 1.5, 4.5) {
+                Ok(track) => {
+                    let count = track.cut_times_sec.len();
+                    let avg = if count > 0 { (track.duration_sec / count as f32).clamp(1.5, 4.5) } else { 3.0 };
+                    let fname = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    if let Ok(mut st) = s.lock() {
+                        st.recap_rt.audio_path = Some(p);
+                        st.recap_rt.beat_cuts = track.cut_times_sec;
+                        st.recap_rt.slide_duration_sec = avg;
+                    }
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_recap_audio_label(SharedString::from(format!("{fname} ({count} beats · {avg:.1}s/slide)")));
+                    }
+                }
+                Err(e) => {
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_recap_export_status(SharedString::from(e));
+                    }
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_export(move || {
+            let Some(dest) = rfd::FileDialog::new().set_file_name("rustyphotos-recap").pick_folder() else { return };
+            let (title, paths, audio, beats, cancel) = {
+                let Ok(mut st) = s.lock() else { return };
+                let tok = CancelToken::new();
+                st.recap_rt.export_cancel = Some(tok.clone());
+                (
+                    st.recap_rt.title.clone(),
+                    st.recap_rt.photo_paths.clone(),
+                    st.recap_rt.audio_path.clone(),
+                    st.recap_rt.beat_cuts.clone(),
+                    tok,
+                )
+            };
+            if let Some(ui) = w.upgrade() {
+                ui.set_recap_export_status(SharedString::from("Exporting recap offline…"));
+            }
+            let w_bg = w.clone();
+            let _ = thread::Builder::new().name("rustyphotos-recap-export".to_owned()).spawn(move || {
+                let msg = match export_recap(&title, &paths, audio.as_deref(), &beats, &dest, &cancel) {
+                    Ok(m) | Err(m) => m,
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w_bg.upgrade() {
+                        ui.set_recap_export_status(SharedString::from(&msg));
+                    }
+                    set_status(&w_bg, msg);
+                });
+            });
+        });
+    }
+    {
+        let (w, s, t) = (weak.clone(), Arc::clone(state), Rc::clone(&recap_timer));
+        ui.on_recap_close(move || {
+            t.stop();
+            if let Ok(mut st) = s.lock() {
+                st.recap_rt.playing = false;
+                if let Some(tok) = st.recap_rt.export_cancel.take() {
+                    tok.cancel();
+                }
+                st.recap_rt.slides.clear();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_show_recap(false);
+                ui.set_recap_playing(false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_people_delete_all(move || {
+            if let Ok(mut st) = s.lock() { let _ = st.people_db.delete_all_face_data(); st.people_db = PeopleDb::default(); }
+            if let Some(ui) = w.upgrade() { ui.set_people_count_text(SharedString::from("All face data permanently deleted (0 records).")); }
+            set_status(&w, "Deleted all local face data");
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_update_request_preview(move || {
+            let offline = s.lock().ok().is_some_and(|st| st.prefs.offline_lock);
+            let Some(ui) = w.upgrade() else { return };
+            if let Err(msg) = check_network_allowed(offline, "Check for Updates") {
+                ui.set_show_url_preview(false); ui.set_update_phase(6); ui.set_update_status(SharedString::from(msg)); return;
+            }
+            ui.set_url_preview_text(SharedString::from(updater_endpoints_preview(GITHUB_REPO)));
+            ui.set_show_url_preview(true);
+        });
+    }
+    {
+        let (w, s) = (weak, Arc::clone(state));
+        ui.on_update_confirm_check(move || {
+            let offline = s.lock().ok().is_some_and(|st| st.prefs.offline_lock);
+            if let Err(msg) = check_network_allowed(offline, "Check for Updates") {
+                if let Some(ui) = w.upgrade() { ui.set_update_phase(6); ui.set_update_status(SharedString::from(msg)); }
+                return;
+            }
+            if let Some(ui) = w.upgrade() { ui.invoke_update_check(); }
+        });
+    }
+}
+
+fn sync_cp_ui(ui: &MainWindow, rt: &EditorRuntime, regen_sv: bool) {
+    let rgb = crate::color_math::hsv_to_rgb(rt.cp_hue, rt.cp_sat, rt.cp_bri);
+    let (c, m, y, k) = crate::color_math::rgb_to_cmyk(rgb);
+    if regen_sv {
+        let (sw, sh, sbuf) = crate::color_math::render_sv_square(rt.cp_hue, 180);
+        ui.set_cp_sv_image(to_slint_img(sw, sh, &sbuf));
+    }
+    ui.set_cp_hue(rt.cp_hue);
+    ui.set_cp_sat(rt.cp_sat);
+    ui.set_cp_bri(rt.cp_bri);
+    ui.set_cp_new_color(Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+    ui.set_cp_r(i32::from(rgb[0]));
+    ui.set_cp_g(i32::from(rgb[1]));
+    ui.set_cp_b(i32::from(rgb[2]));
+    ui.set_cp_c(c);
+    ui.set_cp_m(m);
+    ui.set_cp_y(y);
+    ui.set_cp_k(k);
+    ui.set_cp_hex(SharedString::from(format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])));
+    let sw_cols: Vec<Color> = rt.cp_swatches.iter().map(|s| Color::from_rgb_u8(s[0], s[1], s[2])).collect();
+    ui.set_cp_swatches(ModelRc::from(Rc::new(VecModel::from(sw_cols))));
+}
+
+fn active_create_template(st: &AppState) -> crate::create_studio::CreateTemplate {
+    if let Some(c) = &st.create_custom_tpl { return c.clone(); }
+    let all = builtin_templates();
+    all.get(st.create_tpl_idx).cloned().unwrap_or_else(|| all[0].clone())
+}
+
+fn render_create_preview(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let rendered = state.lock().ok().map(|st| render_template(&active_create_template(&st), &st.create_photos, 0.35));
+    if let Some((w, h, rgba)) = rendered && let Some(ui) = weak.upgrade() {
+        ui.set_create_preview_image(to_slint_img(w, h, &rgba));
+        ui.set_create_has_preview(true);
+    }
+}
+
+fn refresh_memory_cards_ui(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let raw: Vec<(usize, String, String, String, PathBuf)> = state
+        .lock()
+        .ok()
+        .map(|st| {
+            st.memory_cards
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, c.kind.badge().to_owned(), c.title.clone(), c.subtitle.clone(), c.cover_path.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let items: Vec<MemoryCardItem> = raw
+        .into_iter()
+        .map(|(i, badge, title, subtitle, cover_path)| {
+            let decoded = decode_thumbnail(&cover_path, 320).ok();
+            let (has_cover, cover) = match decoded {
+                Some((tw, th, rgba)) => (true, to_slint_img(tw, th, &rgba)),
+                None => (false, slint::Image::default()),
+            };
+            MemoryCardItem {
+                index: i32::try_from(i).unwrap_or(0),
+                badge: SharedString::from(badge),
+                title: SharedString::from(title),
+                subtitle: SharedString::from(subtitle),
+                cover,
+                has_cover,
+            }
+        })
+        .collect();
+    if let Some(ui) = weak.upgrade() {
+        ui.set_memory_cards(ModelRc::from(Rc::new(VecModel::from(items))));
+    }
+}
+
+fn push_recap_frame(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let frame_info = state.lock().ok().and_then(|st| {
+        let rt = &st.recap_rt;
+        let (sw, sh, rgba) = rt.slides.get(rt.slide_idx)?;
+        let (dw, dh) = (960_u32, 540_u32);
+        let mut frame = render_ken_burns_frame(*sw, *sh, rgba, dw, dh, rt.slide_progress, rt.slide_idx);
+        // Smooth crossfade on first 14% of each slide
+        if rt.slide_progress < 0.14 && rt.slides.len() > 1 {
+            let prev_idx = (rt.slide_idx + rt.slides.len() - 1) % rt.slides.len();
+            let (pw, ph, prgba) = &rt.slides[prev_idx];
+            let prev = render_ken_burns_frame(*pw, *ph, prgba, dw, dh, 1.0, prev_idx);
+            frame = blend_frames(&prev, &frame, rt.slide_progress / 0.14);
+        }
+        let counter = format!("{} / {}", rt.slide_idx + 1, rt.slides.len());
+        Some((dw, dh, frame, counter, rt.slide_progress))
+    });
+    if let Some((w, h, rgba, counter, prog)) = frame_info && let Some(ui) = weak.upgrade() {
+        ui.set_recap_frame_image(to_slint_img(w, h, &rgba));
+        ui.set_recap_has_frame(true);
+        ui.set_recap_counter(SharedString::from(counter));
+        ui.set_recap_progress(prog);
+    }
+}

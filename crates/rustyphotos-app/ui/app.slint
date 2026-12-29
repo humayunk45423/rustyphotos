@@ -5,6 +5,14 @@
 import { ScrollView, Palette } from "std-widgets.slint";
 import { VectorIcon } from "icons.slint";
 import { Theme, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn, ToggleSwitch, SettingsNavItem, DropdownBtn, MenuOption } from "controls.slint";
+import { GalleryNavRail } from "gallery_nav.slint";
+import { EditorToolBar, EditorOptionsBar, FlyoutVariant } from "editor_bar.slint";
+import { CreateStudioView } from "create_panel.slint";
+import { ForensicToolsCard } from "forensic_tools.slint";
+import { LayersPanel, LayerRow, HistoryPanel } from "layers_panel.slint";
+import { ColorPickerDialog } from "color_picker.slint";
+import { MemoriesView, MemoryCardItem } from "memories_panel.slint";
+import { RecapPlayerOverlay } from "recap_player.slint";
 
 export struct ThumbItem {
     index: int,
@@ -91,7 +99,85 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.7.1";
+    in-out property <string> app-version: "1.8.0";
+    // v1.8.0 Privacy, AI, Create, Editor & Forensic properties
+    in-out property <bool> offline-lock: false;
+    in-out property <bool> high-contrast: false;
+    in-out property <bool> ai-enabled: false;
+    in-out property <bool> people-enabled: false;
+    in-out property <bool> autosave-enabled: true;
+    in-out property <string> ai-status-text: "No offline model pack installed — fast local algorithms active.";
+    in-out property <string> ai-runtime-summary: "Lazy mode (0 MB loaded at boot) — Viewer & Gallery stay instant.";
+    in-out property <string> people-count-text: "0 people stored locally (off by default).";
+    in-out property <[MemoryCardItem]> memory-cards: [];
+    in-out property <bool> memories-scanning: false;
+    in-out property <float> memories-progress: 0.0;
+    in-out property <string> memories-status: "Click Build Memories to curate Day, Week, Trip & Year stories offline.";
+    in-out property <bool> show-recap: false;
+    in-out property <string> recap-title: "Memory Recap";
+    in-out property <string> recap-counter: "1 / 1";
+    in-out property <string> recap-audio-label: "No audio (3.0s cadence)";
+    in-out property <string> recap-export-status: "";
+    in-out property <image> recap-frame-image;
+    in-out property <bool> recap-has-frame: false;
+    in-out property <bool> recap-playing: false;
+    in-out property <float> recap-progress: 0.0;
+    in-out property <bool> show-url-preview: false;
+    in-out property <string> url-preview-text: "";
+    in-out property <int> gallery-nav: 0;
+    in-out property <int> editor-tool: 7;
+    in-out property <string> editor-tool-name: "Brush";
+    in-out property <int> editor-sub-tool: 0;
+    in-out property <[FlyoutVariant]> editor-flyout-variants: [];
+    in-out property <bool> editor-flyout-open: false;
+    in-out property <float> editor-wand-tolerance: 28;
+    in-out property <string> editor-text-draft: "RustyPhotos";
+    in-out property <[LayerRow]> editor-layer-rows: [];
+    in-out property <float> editor-layer-opacity: 1.0;
+    in-out property <string> editor-layer-blend: "Normal";
+    in-out property <[string]> editor-history-steps: [];
+    in-out property <float> brush-size: 28;
+    in-out property <float> brush-hardness: 0.35;
+    in-out property <float> editor-split-top-h: 340.0;
+    in-out property <int> edit-top-tab: 0;      // 0=Adj, 1=FX, 2=Crop
+    in-out property <int> edit-bottom-tab: 0;   // 0=Layers, 1=Hist
+    in-out property <bool> editor-can-undo: false;
+    in-out property <bool> editor-can-redo: false;
+    in-out property <bool> editor-ai-used: false;
+    in-out property <color> editor-fg-color: #f26b21;
+    in-out property <color> editor-bg-color: #ffffff;
+    in-out property <bool> editor-quick-mask: false;
+    in-out property <bool> show-color-picker: false;
+    in-out property <bool> cp-editing-bg: false;
+    in-out property <color> cp-current-color: #f26b21;
+    in-out property <color> cp-new-color: #f26b21;
+    in-out property <image> cp-sv-image;
+    in-out property <image> cp-hue-image;
+    in-out property <float> cp-hue: 21.0;
+    in-out property <float> cp-sat: 0.86;
+    in-out property <float> cp-bri: 0.95;
+    in-out property <int> cp-r: 242;
+    in-out property <int> cp-g: 107;
+    in-out property <int> cp-b: 33;
+    in-out property <int> cp-c: 0;
+    in-out property <int> cp-m: 56;
+    in-out property <int> cp-y: 86;
+    in-out property <int> cp-k: 5;
+    in-out property <string> cp-hex: "f26b21";
+    in-out property <[color]> cp-swatches: [#f26b21, #000000, #ffffff, #ef4444, #22c55e, #3b82f6, #eab308, #a855f7];
+    in-out property <string> layer-summary: "1 layer: Background";
+    in-out property <string> history-summary: "Open Image";
+    in-out property <int> create-selected-template: 0;
+    in-out property <image> create-preview-image;
+    in-out property <bool> create-has-preview: false;
+    in-out property <string> create-status-note: "100% offline templates — import your own photos.";
+    in-out property <string> forensic-overlay-label: "Original";
+    in-out property <string> forensic-case-status: "Read-only hash integrity active";
+    in-out property <bool> has-custom-toml: false;
+    in-out property <color> toml-canvas: #121214;
+    in-out property <color> toml-surface: #18181b;
+    in-out property <color> toml-card: #222226;
+    in-out property <color> toml-text: #f4f4f5;
     in-out property <int> update-phase: 0; // 0=idle, 1=checking, 2=uptodate, 3=available, 4=downloading, 5=ready, 6=error
     in-out property <string> update-status: "Offline by default. Click below to check GitHub Releases.";
     in-out property <string> update-new-version: "";
@@ -232,6 +318,78 @@ export component MainWindow inherits Window {
     callback sidecar-save(string, string, int, string);
     callback save-stripped-copy;
     callback copy-forensic-report;
+    callback gallery-nav-selected(int);
+    callback editor-select-tool(int);
+    callback editor-pointer(int, float, float, float, float, bool, bool);
+    callback editor-pen-action(int);
+    callback editor-crop-action(int);
+    callback editor-select-action(int);
+    callback editor-clone-pick-mode;
+    callback editor-request-flyout(int);
+    callback editor-select-flyout-variant(int, int);
+    callback editor-cycle-tool(int);
+    callback editor-hover(float, float, float, float);
+    callback editor-nudge(int, int);
+    callback editor-fill-color(bool);
+    callback editor-revert;
+    callback editor-split-resized(float);
+    callback editor-toggle-quick-mask;
+    callback cp-open(bool);
+    callback cp-sv-picked(float, float);
+    callback cp-hue-picked(float);
+    callback cp-hex-submitted(string);
+    callback cp-add-swatch;
+    callback cp-pick-swatch(color);
+    callback cp-confirm;
+    callback layer-dup;
+    callback layer-del;
+    callback layer-flatten;
+    callback layer-move(int);
+    callback layer-select(int);
+    callback layer-toggle-vis(int);
+    callback layer-opacity-changed(float);
+    callback layer-cycle-blend;
+    callback editor-undo;
+    callback editor-redo;
+    callback editor-add-layer;
+    callback editor-draw-shape(int);
+    callback editor-apply-gradient;
+    callback editor-pathfinder(int);
+    callback editor-export-svg;
+    callback editor-export-pdf;
+    callback editor-save-rpx;
+    callback editor-clear-selection;
+    callback editor-swap-colors;
+    callback editor-reset-colors;
+    callback create-select-template(int);
+    callback create-add-photos;
+    callback create-export-png;
+    callback create-import-template;
+    callback create-export-template;
+    callback forensic-overlay(int);
+    callback forensic-export-pdf;
+    callback forensic-export-json;
+    callback forensic-batch-hash;
+    callback forensic-verify-log;
+    callback ai-import-pack;
+    callback ai-verify-runtime;
+    callback ai-remove-all-packs;
+    callback people-delete-all;
+    callback memories-build;
+    callback memories-cancel;
+    callback memories-play-recap(int);
+    callback memories-hide(int);
+    callback memories-reset-hidden;
+    callback recap-toggle-play;
+    callback recap-prev;
+    callback recap-next;
+    callback recap-load-audio;
+    callback recap-export;
+    callback recap-close;
+    callback update-request-preview;
+    callback update-confirm-check;
+    property <bool> effective-high-contrast: root.high-contrast;
+    property <bool> effective-has-toml: root.has-custom-toml;
 
     property <bool> effective-dark: root.dark-mode;
     property <int> effective-accent: root.accent-preset;
@@ -271,6 +429,17 @@ export component MainWindow inherits Window {
     changed effective-tb-density => { Theme.toolbar-density = root.toolbar-density; }
     changed effective-font-scale => { Theme.font-scale = root.font-scale; }
     changed effective-anim => { Theme.animations-enabled = root.animations-enabled; }
+    changed effective-high-contrast => {
+        Theme.high-contrast = root.high-contrast;
+        Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed effective-has-toml => {
+        Theme.has-toml-override = root.has-custom-toml;
+        Theme.toml-canvas = root.toml-canvas;
+        Theme.toml-surface = root.toml-surface;
+        Theme.toml-card = root.toml-card;
+        Theme.toml-text = root.toml-text;
+    }
     init => {
         Theme.dark = root.dark-mode;
         Theme.theme-preset = root.theme-preset;
@@ -288,6 +457,12 @@ export component MainWindow inherits Window {
         Theme.toolbar-density = root.toolbar-density;
         Theme.font-scale = root.font-scale;
         Theme.animations-enabled = root.animations-enabled;
+        Theme.high-contrast = root.high-contrast;
+        Theme.has-toml-override = root.has-custom-toml;
+        Theme.toml-canvas = root.toml-canvas;
+        Theme.toml-surface = root.toml-surface;
+        Theme.toml-card = root.toml-card;
+        Theme.toml-text = root.toml-text;
         Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
     }
 
@@ -299,6 +474,9 @@ export component MainWindow inherits Window {
                 if (root.show-sort-menu || root.show-group-menu || root.show-filter-menu) {
                     root.show-sort-menu = false; root.show-group-menu = false; root.show-filter-menu = false; return accept;
                 }
+                if (root.show-color-picker) { root.show-color-picker = false; return accept; }
+                if (root.show-recap) { root.recap-close(); return accept; }
+                if (root.editor-flyout-open) { root.editor-flyout-open = false; return accept; }
                 if (root.show-custom-filter) { root.show-custom-filter = false; return accept; }
                 if (root.show-rename) { root.show-rename = false; return accept; }
                 if (root.show-settings) { root.show-settings = false; return accept; }
@@ -315,8 +493,89 @@ export component MainWindow inherits Window {
                 return accept;
             }
             if (event.modifiers.control && (event.text == "c" || event.text == "C")) {
-                root.copy-image();
+                if (root.app-mode == 2) { root.editor-select-action(2); } else { root.copy-image(); }
                 return accept;
+            }
+            if (event.modifiers.control && (event.text == "x" || event.text == "X") && root.app-mode == 2) {
+                root.editor-select-action(3);
+                return accept;
+            }
+            if (event.modifiers.control && event.modifiers.shift && (event.text == "v" || event.text == "V") && root.app-mode == 2) {
+                root.editor-select-action(5);
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "v" || event.text == "V") && root.app-mode == 2) {
+                root.editor-select-action(4);
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "a" || event.text == "A") && root.app-mode == 2) {
+                root.editor-select-action(7);
+                return accept;
+            }
+            if (event.modifiers.control && event.modifiers.shift && (event.text == "i" || event.text == "I") && root.app-mode == 2) {
+                root.editor-select-action(1);
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "z" || event.text == "Z")) {
+                root.editor-undo();
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "y" || event.text == "Y")) {
+                root.editor-redo();
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "d" || event.text == "D")) {
+                root.editor-clear-selection();
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "t" || event.text == "T") && root.app-mode == 2) {
+                root.editor-tool = 0; root.editor-select-tool(0); return accept;
+            }
+            if (root.app-mode == 2 && event.modifiers.alt && event.text == Key.Backspace) {
+                root.editor-fill-color(true); return accept;
+            }
+            if (root.app-mode == 2 && event.modifiers.control && event.text == Key.Backspace) {
+                root.editor-fill-color(false); return accept;
+            }
+            // In Edit mode, arrow keys nudge active layer content (NEVER cycle next/prev photo!)
+            if (root.app-mode == 2 && root.editor-tool != 15) {
+                if (event.text == Key.LeftArrow)  { root.editor-nudge(event.modifiers.shift ? -10 : -1, 0); return accept; }
+                if (event.text == Key.RightArrow) { root.editor-nudge(event.modifiers.shift ? 10 : 1, 0); return accept; }
+                if (event.text == Key.UpArrow)    { root.editor-nudge(0, event.modifiers.shift ? -10 : -1); return accept; }
+                if (event.text == Key.DownArrow)  { root.editor-nudge(0, event.modifiers.shift ? 10 : 1); return accept; }
+            }
+            if (root.app-mode == 2 && !event.modifiers.control && !event.modifiers.alt && root.editor-tool != 15) {
+                if (event.text == "v" || event.text == "V") { if (event.modifiers.shift) { root.editor-cycle-tool(0); } else { root.editor-tool = 0; root.editor-select-tool(0); } return accept; }
+                if (event.text == "m" || event.text == "M") { if (event.modifiers.shift) { root.editor-cycle-tool(1); } else { root.editor-tool = 1; root.editor-select-tool(1); } return accept; }
+                if (event.text == "l" || event.text == "L") { if (event.modifiers.shift) { root.editor-cycle-tool(2); } else { root.editor-tool = 2; root.editor-select-tool(2); } return accept; }
+                if (event.text == "w" || event.text == "W") { if (event.modifiers.shift) { root.editor-cycle-tool(3); } else { root.editor-tool = 3; root.editor-select-tool(3); } return accept; }
+                if (event.text == "c" || event.text == "C") { if (event.modifiers.shift) { root.editor-cycle-tool(4); } else { root.editor-tool = 4; root.editor-select-tool(4); } return accept; }
+                if (event.text == "k" || event.text == "K") { if (event.modifiers.shift) { root.editor-cycle-tool(20); } else { root.editor-tool = 20; root.editor-select-tool(20); } return accept; }
+                if (event.text == "i" || event.text == "I") { if (event.modifiers.shift) { root.editor-cycle-tool(5); } else { root.editor-tool = 5; root.editor-select-tool(5); } return accept; }
+                if (event.text == "j" || event.text == "J") { if (event.modifiers.shift) { root.editor-cycle-tool(6); } else { root.editor-tool = 6; root.editor-select-tool(6); } return accept; }
+                if (event.text == "b" || event.text == "B") { if (event.modifiers.shift) { root.editor-cycle-tool(7); } else { root.editor-tool = 7; root.editor-select-tool(7); } return accept; }
+                if (event.text == "s" || event.text == "S") { if (event.modifiers.shift) { root.editor-cycle-tool(8); } else { root.editor-tool = 8; root.editor-select-tool(8); } return accept; }
+                if (event.text == "y" || event.text == "Y") { if (event.modifiers.shift) { root.editor-cycle-tool(9); } else { root.editor-tool = 9; root.editor-select-tool(9); } return accept; }
+                if (event.text == "e" || event.text == "E") { if (event.modifiers.shift) { root.editor-cycle-tool(10); } else { root.editor-tool = 10; root.editor-select-tool(10); } return accept; }
+                if (event.text == "g" || event.text == "G") { if (event.modifiers.shift) { root.editor-cycle-tool(11); } else { root.editor-tool = 11; root.editor-select-tool(11); } return accept; }
+                if (event.text == "o" || event.text == "O") { if (event.modifiers.shift) { root.editor-cycle-tool(13); } else { root.editor-tool = 13; root.editor-select-tool(13); } return accept; }
+                if (event.text == "p" || event.text == "P") { if (event.modifiers.shift) { root.editor-cycle-tool(14); } else { root.editor-tool = 14; root.editor-select-tool(14); } return accept; }
+                if (event.text == "t" || event.text == "T") { if (event.modifiers.shift) { root.editor-cycle-tool(15); } else { root.editor-tool = 15; root.editor-select-tool(15); } return accept; }
+                if (event.text == "a" || event.text == "A") { if (event.modifiers.shift) { root.editor-cycle-tool(16); } else { root.editor-tool = 16; root.editor-select-tool(16); } return accept; }
+                if (event.text == "u" || event.text == "U") { if (event.modifiers.shift) { root.editor-cycle-tool(17); } else { root.editor-tool = 17; root.editor-select-tool(17); } return accept; }
+                if (event.text == "h" || event.text == "H") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == "r" || event.text == "R") { root.editor-tool = 21; root.editor-select-tool(21); return accept; }
+                if (event.text == "z" || event.text == "Z") { root.editor-tool = 19; root.editor-select-tool(19); return accept; }
+                if (event.text == "f" || event.text == "F") { root.toggle-fullscreen(); return accept; }
+                if (event.text == "x" || event.text == "X") { root.editor-swap-colors(); return accept; }
+                if (event.text == "d" || event.text == "D") { root.editor-reset-colors(); return accept; }
+                if (event.text == "q" || event.text == "Q") { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); return accept; }
+                if (event.text == "{") { root.brush-hardness = Math.max(0.05, root.brush-hardness - 0.15); return accept; }
+                if (event.text == "}") { root.brush-hardness = Math.min(1.0, root.brush-hardness + 0.15); return accept; }
+                if (event.text == "[") { if (event.modifiers.shift) { root.brush-hardness = Math.max(0.05, root.brush-hardness - 0.15); } else { root.brush-size = Math.max(2, root.brush-size - 6); } return accept; }
+                if (event.text == "]") { if (event.modifiers.shift) { root.brush-hardness = Math.min(1.0, root.brush-hardness + 0.15); } else { root.brush-size = Math.min(200, root.brush-size + 6); } return accept; }
+                if (event.text == " ") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == Key.Delete || event.text == Key.Backspace) { root.editor-select-action(6); return accept; }
             }
             if (event.modifiers.control && (event.text == "s" || event.text == "S")) {
                 if (root.has-image) { root.edit-save-copy(); }
@@ -330,7 +589,7 @@ export component MainWindow inherits Window {
                 root.request-rename(-1);
                 return accept;
             }
-            if (root.app-mode == 1) { return reject; }
+            if (root.app-mode == 1 || root.app-mode == 2 || root.app-mode == 3 || root.app-mode == 4) { return reject; }
             if (event.text == Key.LeftArrow || event.text == Key.Back) {
                 root.prev-image();
                 return accept;
@@ -373,6 +632,10 @@ export component MainWindow inherits Window {
             }
             if (event.text == "g" || event.text == "G") {
                 root.set-mode(root.app-mode == 1 ? 0 : 1);
+                return accept;
+            }
+            if ((event.text == Key.Delete || event.text == Key.Backspace) && root.app-mode == 2) {
+                root.editor-select-action(6);
                 return accept;
             }
             if (event.text == Key.Delete && root.has-image) {
@@ -433,6 +696,34 @@ export component MainWindow inherits Window {
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.danger; }
             }
 
+            // ── Pro Editor Active-Tool Options Bar (Mode 2) ──
+            if app-mode == 2 && has-image && !fullscreen-mode : EditorOptionsBar {
+                active-tool: root.editor-tool;
+                active-tool-name: root.editor-tool-name;
+                sub-tool <=> root.editor-sub-tool;
+                wand-tolerance <=> root.editor-wand-tolerance;
+                text-draft <=> root.editor-text-draft;
+                brush-size <=> root.brush-size;
+                pen-action(a) => { root.editor-pen-action(a); }
+                crop-action(a) => { root.editor-crop-action(a); }
+                select-action(a) => { root.editor-select-action(a); }
+                clone-pick-mode => { root.editor-clone-pick-mode(); }
+                can-undo: root.editor-can-undo;
+                can-redo: root.editor-can-redo;
+                zoom-text: root.zoom-label;
+                ai-used: root.editor-ai-used;
+                undo => { root.editor-undo(); }
+                redo => { root.editor-redo(); }
+                add-layer => { root.editor-add-layer(); }
+                draw-shape(s) => { root.editor-draw-shape(s); }
+                apply-gradient => { root.editor-apply-gradient(); }
+                pathfinder(op) => { root.editor-pathfinder(op); }
+                export-svg => { root.editor-export-svg(); }
+                export-pdf => { root.editor-export-pdf(); }
+                save-rpx => { root.editor-save-rpx(); }
+                clear-selection => { root.editor-clear-selection(); }
+            }
+
             // ─────────────────── Main Content Row ───────────────────
             // Host Rectangle isolates mode-switch min/preferred sizes from MainWindow so
             // switching to Gallery while maximized NEVER shrinks the window!
@@ -445,6 +736,40 @@ export component MainWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 min-width: 0px;
+
+                // ── Gallery Left Navigation Rail (Mode 1, Create Mode 3, Memories Mode 4) ──
+                if app-mode == 1 || app-mode == 3 || app-mode == 4 : GalleryNavRail {
+                    active-nav: root.gallery-nav;
+                    select-nav(idx) => { root.gallery-nav = idx; root.gallery-nav-selected(idx); }
+                }
+
+                // ── Mode 4: Pure-Rust Smart Memories Studio (Day / Week / Trip / Year) ──
+                if app-mode == 4 : MemoriesView {
+                    horizontal-stretch: 1;
+                    cards: root.memory-cards;
+                    scanning: root.memories-scanning;
+                    scan-progress: root.memories-progress;
+                    status-text: root.memories-status;
+                    build-memories => { root.memories-build(); }
+                    cancel-scan => { root.memories-cancel(); }
+                    play-recap(i) => { root.memories-play-recap(i); }
+                    hide-memory(i) => { root.memories-hide(i); }
+                    reset-hidden => { root.memories-reset-hidden(); }
+                }
+
+                // ── Mode 3: Create Studio (Collage, Meme, Social) ──
+                if app-mode == 3 : CreateStudioView {
+                    horizontal-stretch: 1;
+                    selected-template <=> root.create-selected-template;
+                    preview-image: root.create-preview-image;
+                    has-preview: root.create-has-preview;
+                    status-note: root.create-status-note;
+                    select-template(t) => { root.create-select-template(t); }
+                    add-photos => { root.create-add-photos(); }
+                    export-creation => { root.create-export-png(); }
+                    import-template => { root.create-import-template(); }
+                    export-template => { root.create-export-template(); }
+                }
 
                 // ── Mode 1: Explorer-Grade Gallery Grid ──
                 if app-mode == 1 : VerticalLayout {
@@ -812,8 +1137,31 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                // ── Pro Editor 19-Group Left Tool Bar (Mode 2) ──
+                if app-mode == 2 && has-image : EditorToolBar {
+                    z: 20;
+                    active-tool <=> root.editor-tool;
+                    fg-color: root.editor-fg-color;
+                    bg-color: root.editor-bg-color;
+                    quick-mask <=> root.editor-quick-mask;
+                    active-sub-tool: root.editor-sub-tool;
+                    flyout-open <=> root.editor-flyout-open;
+                    flyout-variants: root.editor-flyout-variants;
+                    select-tool(t) => { root.editor-tool = t; root.editor-select-tool(t); }
+                    request-flyout(t) => { root.editor-request-flyout(t); }
+                    select-flyout-variant(t, sub) => { root.editor-tool = t; root.editor-sub-tool = sub; root.editor-select-flyout-variant(t, sub); }
+                    swap-colors => { root.editor-swap-colors(); }
+                    reset-colors => { root.editor-reset-colors(); }
+                    open-fg-picker => { root.cp-open(false); }
+                    open-bg-picker => { root.cp-open(true); }
+                    toggle-quick-mask => { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); }
+                }
+
                 // ── Mode 0 & 2: Viewer / Live Editor Canvas ──
-                if app-mode != 1 : Rectangle {
+                if app-mode == 0 || app-mode == 2 : canvas-wrap := Rectangle {
+                    property <bool> cursor-in: false;
+                    property <length> cursor-x: 0px;
+                    property <length> cursor-y: 0px;
                     horizontal-stretch: 1;
                     min-width: 0px;
                     clip: true;
@@ -821,6 +1169,14 @@ export component MainWindow inherits Window {
 
                     // Pan & wheel-zoom/nav surface
                     if has-image : canvas-touch := TouchArea {
+                        changed has-hover => { canvas-wrap.cursor-in = self.has-hover; }
+                        changed mouse-x => { canvas-wrap.cursor-x = self.mouse-x; }
+                        changed mouse-y => { canvas-wrap.cursor-y = self.mouse-y; }
+                        mouse-cursor: root.app-mode == 2
+                            ? (root.editor-tool == 0 || root.editor-tool == 16 ? move
+                            : (root.editor-tool == 15 ? text
+                            : (root.editor-tool == 18 ? (self.pressed ? grabbing : grab)
+                            : (root.editor-tool == 19 ? pointer : crosshair)))) : default;
                         property <length> drag-start-x: 0px;
                         property <length> drag-start-y: 0px;
                         property <length> origin-pan-x: 0px;
@@ -832,12 +1188,25 @@ export component MainWindow inherits Window {
                                 self.drag-start-y = self.mouse-y;
                                 self.origin-pan-x = root.pan-x;
                                 self.origin-pan-y = root.pan-y;
+                                root.editor-flyout-open = false;
+                                if (root.app-mode == 2 && root.editor-tool != 18) {
+                                    root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
+                                }
+                            }
+                            if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && event.button == PointerEventButton.left) {
+                                if (root.app-mode == 2 && root.editor-tool != 18) {
+                                    root.editor-pointer(2, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
+                                }
                             }
                         }
                         moved => {
-                            if (self.pressed && root.zoom-factor > 1.01) {
+                            if (self.pressed && root.app-mode == 2 && root.editor-tool != 18) {
+                                root.editor-pointer(1, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, false, false);
+                            } else if (self.pressed && root.zoom-factor > 1.01) {
                                 root.pan-x = self.origin-pan-x + (self.mouse-x - self.drag-start-x);
                                 root.pan-y = self.origin-pan-y + (self.mouse-y - self.drag-start-y);
+                            } else if (root.app-mode == 2) {
+                                root.editor-hover(self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px);
                             }
                         }
                         scroll-event(event) => {
@@ -867,6 +1236,78 @@ export component MainWindow inherits Window {
                         height: parent.height * root.zoom-factor;
                         x: (parent.width - self.width) / 2 + root.pan-x;
                         y: (parent.height - self.height) / 2 + root.pan-y;
+                    }
+
+                    // Live Photoshop distinct vector cursor badges + dual-contrast Brush Size ring (0% CPU GPU!)
+                    if has-image && app-mode == 2 && canvas-wrap.cursor-in
+                        && (root.editor-tool == 6 || root.editor-tool == 7 || root.editor-tool == 8
+                            || root.editor-tool == 9 || root.editor-tool == 10 || root.editor-tool == 12
+                            || root.editor-tool == 13) : Rectangle {
+                        property <length> ring-d: Math.max(10px, root.brush-size * root.zoom-factor * 1px);
+                        x: canvas-wrap.cursor-x - self.ring-d / 2;
+                        y: canvas-wrap.cursor-y - self.ring-d / 2;
+                        width: self.ring-d;
+                        height: self.ring-d;
+                        border-radius: self.ring-d / 2;
+                        background: transparent;
+                        border-width: 1.5px;
+                        border-color: #ffffffd8;
+                        Rectangle {
+                            x: -1px; y: -1px;
+                            width: parent.width + 2px;
+                            height: parent.height + 2px;
+                            border-radius: self.width / 2;
+                            background: transparent;
+                            border-width: 1px;
+                            border-color: #000000b8;
+                        }
+                        // Center target mark distinguishing Clone / Heal / History / Dodge / Burn / Blur!
+                        if root.editor-tool == 8 : Rectangle {
+                            x: (parent.width - 6px) / 2; y: (parent.height - 6px) / 2;
+                            width: 6px; height: 6px; border-radius: 3px;
+                            border-width: 1px; border-color: #ffffffdd; background: transparent;
+                        }
+                        if root.editor-tool == 6 : Text {
+                            text: "+"; font-size: 11px; color: #ffffffdd;
+                            horizontal-alignment: center; vertical-alignment: center;
+                            width: parent.width; height: parent.height;
+                        }
+                        if root.editor-tool == 12 || root.editor-tool == 13 : Rectangle {
+                            x: parent.width / 2 + 4px; y: parent.height / 2 + 4px;
+                            width: 18px; height: 18px; border-radius: 9px;
+                            background: #141418cc; border-width: 1px; border-color: #ffffff88;
+                            VectorIcon {
+                                kind: root.editor-tool == 12 ? "blur" : "tone";
+                                icon-size: 11px; icon-color: #ffffff;
+                                x: 3.5px; y: 3.5px;
+                            }
+                        }
+                    }
+                    // Distinct Photoshop tool-icon cursor badges for non-brush tools (Lasso, Wand, Crop, Dropper, Fill, Pen, Shape, Frame, Rotate!)
+                    if has-image && app-mode == 2 && canvas-wrap.cursor-in
+                        && (root.editor-tool == 2 || root.editor-tool == 3 || root.editor-tool == 4
+                            || root.editor-tool == 5 || root.editor-tool == 11 || root.editor-tool == 14
+                            || root.editor-tool == 17 || root.editor-tool == 20 || root.editor-tool == 21) : Rectangle {
+                        x: canvas-wrap.cursor-x + 10px;
+                        y: canvas-wrap.cursor-y + 10px;
+                        width: 22px; height: 22px;
+                        border-radius: 6px;
+                        background: #18181bd8;
+                        border-width: 1px;
+                        border-color: #ffffff66;
+                        VectorIcon {
+                            kind: root.editor-tool == 2 ? "lasso"
+                                : (root.editor-tool == 3 ? "wand"
+                                : (root.editor-tool == 4 ? "crop"
+                                : (root.editor-tool == 5 ? "eyedropper"
+                                : (root.editor-tool == 11 ? "fill"
+                                : (root.editor-tool == 14 ? "pen"
+                                : (root.editor-tool == 17 ? "shape"
+                                : (root.editor-tool == 20 ? "marquee" : "rotate-right")))))));
+                            icon-size: 14px;
+                            icon-color: #ffffff;
+                            x: 4px; y: 4px;
+                        }
                     }
 
                     // Floating Left / Right Navigation Arrows
@@ -1025,7 +1466,7 @@ export component MainWindow inherits Window {
 
                 // ── Non-Destructive Edit Dock (Mode 2) ──
                 if app-mode == 2 && has-image : Rectangle {
-                    width: 332px;
+                    width: 356px;
                     clip: true;
                     background: Theme.surface-bg;
 
@@ -1055,7 +1496,7 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // Editor Sub-Tabs (overflow-proof Stitch track: tab-h + 8px pad!)
+                        // ── PHOTOSHOP SPLIT RIGHT DOCK: TOP = Adj | FX | Crop ──
                         Rectangle {
                             height: Theme.track-h;
                             border-radius: Theme.r-lg;
@@ -1065,23 +1506,23 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 padding: 4px; spacing: 3px;
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adjust"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Filters"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adj"; selected: root.edit-top-tab == 0; clicked => { root.edit-top-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "FX"; selected: root.edit-top-tab == 1; clicked => { root.edit-top-tab = 1; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-top-tab == 2; clicked => { root.edit-top-tab = 2; } }
                             }
                         }
 
                         ScrollView {
-                            vertical-stretch: 1;
+                            height: Math.max(180px, Math.min(parent.height - 260px, root.editor-split-top-h * 1px));
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
-                                width: 280px;
+                                width: 304px;
                                 spacing: 14px;
-                                padding-bottom: 18px;
+                                padding-bottom: 12px;
                                 alignment: start;
 
-                                if edit-tab == 0 : VerticalLayout {
+                                if root.edit-top-tab == 0 : VerticalLayout {
                                     spacing: 12px;
                                     AdjSlider {
                                         label: "Exposure"; min-val: -2.0; max-val: 2.0; value: root.adj-exposure;
@@ -1138,8 +1579,7 @@ export component MainWindow inherits Window {
                                         reset-requested => { root.adj-vignette = 0.0; root.edit-changed(); }
                                     }
                                 }
-
-                                if edit-tab == 1 : VerticalLayout {
+                                if root.edit-top-tab == 1 : VerticalLayout {
                                     spacing: 10px;
                                     HorizontalLayout {
                                         spacing: 8px;
@@ -1173,8 +1613,7 @@ export component MainWindow inherits Window {
                                         reset-requested => { root.filter-strength = 1.0; root.edit-changed(); }
                                     }
                                 }
-
-                                if edit-tab == 2 : VerticalLayout {
+                                if root.edit-top-tab == 2 : VerticalLayout {
                                     spacing: 12px;
                                     Text { text: "Aspect Ratio (Centered Crop)"; font-size: 13px; color: Theme.text-muted; }
                                     HorizontalLayout {
@@ -1204,6 +1643,89 @@ export component MainWindow inherits Window {
                                         IconBtn { horizontal-stretch: 1; icon: "flip-h"; label: "Flip H"; show-border: true; clicked => { root.toggle-flip-h(); } }
                                         IconBtn { horizontal-stretch: 1; icon: "flip-v"; label: "Flip V"; show-border: true; clicked => { root.toggle-flip-v(); } }
                                     }
+                                }
+                            }
+                        }
+
+                        // ── Draggable Resizable Horizontal Splitter (persisted across restarts!) ──
+                        Rectangle {
+                            height: 10px;
+                            background: split-ta.has-hover || split-ta.pressed ? Theme.accent-soft : transparent;
+                            border-radius: 5px;
+                            Rectangle {
+                                x: (parent.width - 42px) / 2;
+                                y: 4px;
+                                width: 42px;
+                                height: 2px;
+                                border-radius: 1px;
+                                background: split-ta.has-hover || split-ta.pressed ? Theme.accent : Theme.border-strong;
+                            }
+                            split-ta := TouchArea {
+                                mouse-cursor: row-resize;
+                                property <float> origin-h: 340.0;
+                                property <length> origin-y: 0px;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        self.origin-h = root.editor-split-top-h;
+                                        self.origin-y = self.mouse-y;
+                                    }
+                                    if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                                        root.editor-split-resized(root.editor-split-top-h);
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed) {
+                                        root.editor-split-top-h = Math.max(180.0, Math.min(540.0, self.origin-h + (self.mouse-y - self.origin-y) / 1px));
+                                    }
+                                }
+                            }
+                        }
+
+                        // ── BOTTOM HALF: Layers | Hist ALWAYS visible right underneath! ──
+                        Rectangle {
+                            height: Theme.track-h;
+                            border-radius: Theme.r-lg;
+                            background: Theme.well-bg;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+
+                            HorizontalLayout {
+                                padding: 4px; spacing: 3px;
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Layers"; selected: root.edit-bottom-tab == 0; clicked => { root.edit-bottom-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Hist"; selected: root.edit-bottom-tab == 1; clicked => { root.edit-bottom-tab = 1; } }
+                            }
+                        }
+
+                        ScrollView {
+                            vertical-stretch: 1;
+                            horizontal-scrollbar-policy: always-off;
+
+                            VerticalLayout {
+                                width: 304px;
+                                spacing: 10px;
+                                padding-bottom: 14px;
+                                alignment: start;
+
+                                if root.edit-bottom-tab == 0 : LayersPanel {
+                                    layers: root.editor-layer-rows;
+                                    active-opacity: root.editor-layer-opacity;
+                                    active-blend: root.editor-layer-blend;
+                                    add-layer => { root.editor-add-layer(); }
+                                    dup-layer => { root.layer-dup(); }
+                                    del-layer => { root.layer-del(); }
+                                    flatten => { root.layer-flatten(); }
+                                    move-layer(d) => { root.layer-move(d); }
+                                    select-layer(i) => { root.layer-select(i); }
+                                    toggle-visibility(i) => { root.layer-toggle-vis(i); }
+                                    opacity-changed(v) => { root.layer-opacity-changed(v); }
+                                    cycle-blend => { root.layer-cycle-blend(); }
+                                }
+                                if root.edit-bottom-tab == 1 : HistoryPanel {
+                                    steps: root.editor-history-steps;
+                                    can-undo: root.editor-can-undo;
+                                    can-redo: root.editor-can-redo;
+                                    undo => { root.editor-undo(); }
+                                    redo => { root.editor-redo(); }
                                 }
                             }
                         }
@@ -1649,6 +2171,21 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
+                                        ForensicToolsCard {
+                                            overlay-label: root.forensic-overlay-label;
+                                            case-log-status: root.forensic-case-status;
+                                            show-original => { root.forensic-overlay(0); }
+                                            show-ela => { root.forensic-overlay(1); }
+                                            show-noise => { root.forensic-overlay(2); }
+                                            show-bitplane => { root.forensic-overlay(3); }
+                                            show-clones => { root.forensic-overlay(4); }
+                                            clean-metadata-copy => { root.save-stripped-copy(); }
+                                            export-report-pdf => { root.forensic-export-pdf(); }
+                                            export-report-json => { root.forensic-export-json(); }
+                                            batch-hash-folder => { root.forensic-batch-hash(); }
+                                            verify-case-log => { root.forensic-verify-log(); }
+                                        }
+
                                         if forensic-text != "" : VerticalLayout {
                                             spacing: 5px;
                                             Text { text: "Embedded Text / Comments"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
@@ -1827,199 +2364,210 @@ export component MainWindow inherits Window {
             }
             }
 
-            // ─────────────────── Top Command Bar (painted last so tooltips never clip behind drawers) ───────────────────
-            if !root.fullscreen-mode : Rectangle {
+            // ─────────────────── Dedicated Edit Environment Top Bar (Windows Photos SS5 style!) ───────────────────
+            if !root.fullscreen-mode && root.app-mode == 2 : Rectangle {
+                x: 0px; y: 0px;
+                width: parent.width;
+                height: 62px;
+                background: Theme.chrome-bg;
+
+                // Left: ← Back · Revert · Undo · Redo (NO next/prev image arrows in Edit mode!)
+                HorizontalLayout {
+                    x: 12px; y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 6px;
+                    IconBtn {
+                        icon: "prev"; label: "Back";
+                        tooltip: "Back to Viewer (Esc)";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.set-mode(0); }
+                    }
+                    IconBtn {
+                        icon: "reset"; label: "Revert";
+                        tooltip: "Revert canvas to untouched original";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.editor-revert(); }
+                    }
+                    IconBtn {
+                        icon: "undo"; tooltip: "Undo (Ctrl+Z)";
+                        active: root.editor-can-undo;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.editor-undo(); }
+                    }
+                    IconBtn {
+                        icon: "redo"; tooltip: "Redo (Ctrl+Y)";
+                        active: root.editor-can-redo;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.editor-redo(); }
+                    }
+                }
+
+                // Center: Current filename ONLY (clean, zero cycle arrows!)
+                Text {
+                    x: (parent.width - self.width) / 2;
+                    y: 0px;
+                    height: parent.height;
+                    text: root.file-name;
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 500;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+
+                // Right: Save Copy / Save As + Fullscreen
+                HorizontalLayout {
+                    x: parent.width - self.preferred-width - 12px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 8px;
+                    IconBtn {
+                        icon: "fit"; tooltip: "Fullscreen (F / F11)";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.toggle-fullscreen(); }
+                    }
+                    PrimaryBtn {
+                        icon: "save";
+                        label: "Save Copy…";
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.edit-save-copy(); }
+                    }
+                }
+            }
+
+            // ─────────────────── Viewer / Gallery Top Command Bar (painted last so tooltips never clip!) ───────────────────
+            if !root.fullscreen-mode && root.app-mode != 2 : Rectangle {
                 x: 0px;
                 y: 0px;
                 width: parent.width;
                 height: 62px;
                 background: Theme.chrome-bg;
 
+                // Left cluster: Open button at FAR LEFT, then Viewer | Gallery | Edit (explicit width!)
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 10px;
+                    x: 12px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 8px;
 
-                    // Left cluster: Brand + Mode switcher + Open
-                    HorizontalLayout {
-                        spacing: 10px;
+                    IconBtn {
+                        icon: "open"; label: "Open";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.open-file(); }
+                    }
+
+                    Rectangle {
+                        width: Math.max(272px, 272px * Theme.font-scale);
+                        height: Theme.track-h;
                         horizontal-stretch: 0;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-lg;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
 
                         HorizontalLayout {
-                            spacing: 8px;
-                            Image {
-                                source: @image-url("../../../assets/logo-64.png");
-                                width: 28px;
-                                height: 28px;
+                            padding: 4px;
+                            spacing: 3px;
+                            ModeTab {
+                                horizontal-stretch: 1;
+                                icon: "image"; label: "Viewer";
+                                selected: root.app-mode == 0;
+                                clicked => { root.set-mode(0); }
+                            }
+                            ModeTab {
+                                horizontal-stretch: 1;
+                                icon: "grid"; label: "Gallery";
+                                selected: root.app-mode == 1;
+                                clicked => { root.set-mode(1); }
+                            }
+                            ModeTab {
+                                horizontal-stretch: 1;
+                                icon: "edit"; label: "Edit";
+                                selected: root.app-mode == 2;
+                                clicked => { root.set-mode(2); }
+                            }
+                        }
+                    }
+                }
+
+                // Mathematically DEAD-CENTERED action pill docks (exact middle at ANY window width!)
+                if has-image && app-mode != 1 && parent.width >= 1080px : HorizontalLayout {
+                    x: (parent.width - self.preferred-width) / 2;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 8px;
+
+                    // Dock 1: Favorite + Rotate & Flip
+                    Rectangle {
+                        height: Theme.btn-h + 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-lg;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 4px; spacing: 2px;
+                            IconBtn {
+                                icon: "heart"; tooltip: root.is-favorite ? "Unfavorite (F)" : "Favorite (F)";
+                                filled-icon: root.is-favorite;
+                                icon-tint: root.is-favorite ? Theme.heart-active : Theme.text-primary;
                                 y: (parent.height - self.height) / 2;
+                                clicked => { root.toggle-favorite(); }
                             }
-                            Text {
-                                text: "RustyPhotos";
-                                font-family: "Segoe UI Variable Display";
-                                font-size: 15px;
-                                font-weight: 600;
-                                color: Theme.text-primary;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        // Segmented Mode Switcher (scales cleanly at 85%–120% text & 34/38/42px density!)
-                        Rectangle {
-                            width: Math.max(272px, 272px * Theme.font-scale);
-                            height: Theme.track-h;
-                            horizontal-stretch: 0;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Theme.r-lg;
-                            background: Theme.well-bg;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
-
-                            HorizontalLayout {
-                                padding: 4px;
-                                spacing: 3px;
-                                ModeTab {
-                                    horizontal-stretch: 1;
-                                    icon: "image"; label: "Viewer";
-                                    selected: root.app-mode == 0;
-                                    clicked => { root.set-mode(0); }
-                                }
-                                ModeTab {
-                                    horizontal-stretch: 1;
-                                    icon: "grid"; label: "Gallery";
-                                    selected: root.app-mode == 1;
-                                    clicked => { root.set-mode(1); }
-                                }
-                                ModeTab {
-                                    horizontal-stretch: 1;
-                                    icon: "edit"; label: "Edit";
-                                    selected: root.app-mode == 2;
-                                    clicked => { root.set-mode(2); }
-                                }
-                            }
-                        }
-
-                        IconBtn {
-                            icon: "open"; label: "Open";
-                            show-border: true;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { root.open-file(); }
+                            Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+                            IconBtn { icon: "rotate-left"; tooltip: "Rotate Left"; y: (parent.height - self.height) / 2; clicked => { root.rotate-left(); } }
+                            IconBtn { icon: "rotate-right"; tooltip: "Rotate Right (R)"; y: (parent.height - self.height) / 2; clicked => { root.rotate-right(); } }
+                            IconBtn { icon: "flip-h"; tooltip: "Flip Horizontal"; y: (parent.height - self.height) / 2; clicked => { root.toggle-flip-h(); } }
+                            IconBtn { icon: "flip-v"; tooltip: "Flip Vertical"; y: (parent.height - self.height) / 2; clicked => { root.toggle-flip-v(); } }
                         }
                     }
 
-                    Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+                    // Dock 2: File & View Actions
+                    Rectangle {
+                        height: Theme.btn-h + 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-lg;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
 
-                    // Center cluster: Two grouped Fluent 2 pill docks with bold 20px Windows-familiar icons
-                    if has-image && app-mode != 1 : HorizontalLayout {
-                        spacing: 8px;
-                        horizontal-stretch: 0;
-
-                        // Dock 1: Favorite + Rotate & Flip
-                        Rectangle {
-                            height: Theme.btn-h + 8px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Theme.r-lg;
-                            background: Theme.well-bg;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
-
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
-                                spacing: 2px;
-
-                                IconBtn {
-                                    icon: "heart";
-                                    tooltip: root.is-favorite ? "Unfavorite (F)" : "Favorite (F)";
-                                    filled-icon: root.is-favorite;
-                                    icon-tint: root.is-favorite ? Theme.heart-active : Theme.text-primary;
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-favorite(); }
-                                }
-                                Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
-                                IconBtn {
-                                    icon: "rotate-left";
-                                    tooltip: "Rotate Left";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.rotate-left(); }
-                                }
-                                IconBtn {
-                                    icon: "rotate-right";
-                                    tooltip: "Rotate Right (R)";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.rotate-right(); }
-                                }
-                                IconBtn {
-                                    icon: "flip-h";
-                                    tooltip: "Flip Horizontal";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-flip-h(); }
-                                }
-                                IconBtn {
-                                    icon: "flip-v";
-                                    tooltip: "Flip Vertical";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-flip-v(); }
-                                }
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 4px; spacing: 2px;
+                            IconBtn { icon: "rename"; tooltip: "Rename (F2)"; y: (parent.height - self.height) / 2; clicked => { root.request-rename(-1); } }
+                            IconBtn {
+                                icon: root.slideshow-active ? "pause" : "play";
+                                tooltip: root.slideshow-active ? "Pause Slideshow" : "Slideshow";
+                                active: root.slideshow-active;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.toggle-slideshow(); }
                             }
-                        }
-
-                        // Dock 2: File & View Actions
-                        Rectangle {
-                            height: Theme.btn-h + 8px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Theme.r-lg;
-                            background: Theme.well-bg;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
-
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
-                                spacing: 2px;
-
-                                IconBtn {
-                                    icon: "rename";
-                                    tooltip: "Rename (F2)";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.request-rename(-1); }
-                                }
-                                IconBtn {
-                                    icon: root.slideshow-active ? "pause" : "play";
-                                    tooltip: root.slideshow-active ? "Pause Slideshow" : "Slideshow";
-                                    active: root.slideshow-active;
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-slideshow(); }
-                                }
-                                IconBtn {
-                                    icon: "copy";
-                                    tooltip: "Copy Image (Ctrl+C)";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.copy-image(); }
-                                }
-                                IconBtn {
-                                    icon: "explorer";
-                                    tooltip: "Reveal in Explorer";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.reveal-in-explorer(); }
-                                }
-                                Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
-                                IconBtn {
-                                    icon: "trash";
-                                    tooltip: "Delete (Del)";
-                                    danger: true;
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.request-delete(); }
-                                }
-                            }
+                            IconBtn { icon: "copy"; tooltip: "Copy Image (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.copy-image(); } }
+                            IconBtn { icon: "explorer"; tooltip: "Reveal in Explorer"; y: (parent.height - self.height) / 2; clicked => { root.reveal-in-explorer(); } }
+                            Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+                            IconBtn { icon: "trash"; tooltip: "Delete (Del)"; danger: true; y: (parent.height - self.height) / 2; clicked => { root.request-delete(); } }
                         }
                     }
+                }
 
-                    Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+                // Right cluster pinned cleanly to right edge (explicit width!)
+                HorizontalLayout {
+                    x: parent.width - self.preferred-width - 12px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 6px;
 
-                    // Right cluster: Fullscreen, Info, Settings, Theme
-                    HorizontalLayout {
-                        spacing: 6px;
-                        horizontal-stretch: 0;
+                    
 
                         if has-image : IconBtn {
                             icon: "fit";
@@ -2054,7 +2602,6 @@ export component MainWindow inherits Window {
                             y: (parent.height - self.height) / 2;
                             clicked => { root.toggle-theme(); }
                         }
-                    }
                 }
 
                 Rectangle {
@@ -2216,7 +2763,9 @@ export component MainWindow inherits Window {
                         SettingsNavItem { icon: "palette"; label: "Appearance"; selected: root.settings-tab == 0; clicked => { root.settings-tab = 0; } }
                         SettingsNavItem { icon: "image"; label: "Viewer"; selected: root.settings-tab == 1; clicked => { root.settings-tab = 1; } }
                         SettingsNavItem { icon: "bolt"; label: "Performance"; selected: root.settings-tab == 2; clicked => { root.settings-tab = 2; } }
+                        SettingsNavItem { icon: "sparkles"; label: "AI & Models"; selected: root.settings-tab == 5; clicked => { root.settings-tab = 5; } }
                         SettingsNavItem { icon: "shield"; label: "Privacy"; selected: root.settings-tab == 3; clicked => { root.settings-tab = 3; } }
+                        SettingsNavItem { icon: "keyboard"; label: "Shortcuts"; selected: root.settings-tab == 6; clicked => { root.settings-tab = 6; } }
                         SettingsNavItem { icon: "info"; label: "About & Updates"; selected: root.settings-tab == 4; clicked => { root.settings-tab = 4; } }
 
                         Rectangle { vertical-stretch: 1; background: transparent; }
@@ -2254,7 +2803,9 @@ export component MainWindow inherits Window {
                                 text: root.settings-tab == 0 ? "Appearance"
                                     : (root.settings-tab == 1 ? "Viewer"
                                     : (root.settings-tab == 2 ? "Performance"
-                                    : (root.settings-tab == 3 ? "Privacy" : "About & Updates")));
+                                    : (root.settings-tab == 5 ? "AI & Models"
+                                    : (root.settings-tab == 6 ? "Shortcuts"
+                                    : (root.settings-tab == 3 ? "Privacy" : "About & Updates")))));
                                 font-family: "Segoe UI Variable Display";
                                 font-size: 22px; font-weight: 600;
                                 color: Theme.text-primary;
@@ -2732,10 +3283,108 @@ export component MainWindow inherits Window {
                         Rectangle { vertical-stretch: 1; background: transparent; }
                     }
 
+                    // Tab 5: AI & Models (off by default, local packs only)
+                    if root.settings-tab == 5 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 12px;
+                        Rectangle {
+                            height: 60px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Enable Local AI Features"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Off by default. Zero cloud AI, zero in-app model downloads."; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch { y: (parent.height - self.height) / 2; checked: root.ai-enabled; toggled(v) => { root.ai-enabled = v; root.settings-changed(); } }
+                            }
+                        }
+                        Rectangle {
+                            height: 60px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Local People Clustering"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: root.people-count-text; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                IconBtn { icon: "trash"; label: "Delete all face data"; danger: true; show-border: true; y: (parent.height - self.height) / 2; clicked => { root.people-delete-all(); } }
+                            }
+                        }
+                        Rectangle {
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 14px; spacing: 8px;
+                                Text { text: "Offline Model Pack Importer"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                Text { text: root.ai-runtime-summary; font-size: 11.5px; color: Theme.accent; wrap: word-wrap; }
+                                Text { text: root.ai-status-text; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                                Text { text: "Allowlist: MIT / Apache-2.0 / BSD / CC0 only. Rejects RMBG-1.4, InsightFace, NC/ND weights."; font-size: 11px; color: Theme.warning; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: end;
+                                    ChipBtn { label: "Verify Runtime"; clicked => { root.ai-verify-runtime(); } }
+                                    IconBtn { icon: "trash"; tooltip: "Remove all installed packs"; danger: true; show-border: true; clicked => { root.ai-remove-all-packs(); } }
+                                    PrimaryBtn { icon: "folder"; label: "Import Local Pack…"; clicked => { root.ai-import-pack(); } }
+                                }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Tab 6: Keyboard Shortcuts
+                    if root.settings-tab == 6 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 8px;
+                        Rectangle {
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 16px; spacing: 6px;
+                                Text { text: "Viewer & Gallery"; font-size: 13px; font-weight: 600; color: Theme.accent; }
+                                Text { text: "← / → / Space     Previous / Next Photo\n+ / - / 0 / 1     Zoom In / Out / Fit / 100%\nR / F / I / G / E Rotate / Favorite / Inspector / Gallery / Edit\nF2 / F11 / Del    Rename / Fullscreen / Recycle Bin"; font-family: Theme.font-mono; font-size: 12px; color: Theme.text-primary; }
+                                Rectangle { height: 1px; background: Theme.border-subtle; }
+                                Text { text: "Editor Tools"; font-size: 13px; font-weight: 600; color: Theme.accent; }
+                                Text { text: "Ctrl+Z / Ctrl+Y   Undo / Redo\nCtrl+S            Save Copy (originals untouched)\nCtrl+C            Copy Image\nV/M/L/W/C/I/J/B   Move / Marquee / Lasso / Wand / Crop / Dropper / Heal / Brush\nS/Y/E/G/O/P/T/A/U Stamp / Hist / Eraser / Fill / Tone / Pen / Text / Path / Shape"; font-family: Theme.font-mono; font-size: 12px; color: Theme.text-primary; }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
                     // Tab 3: Privacy
                     if root.settings-tab == 3 : VerticalLayout {
                         vertical-stretch: 1;
-                        spacing: 14px;
+                        spacing: 12px;
+                        Rectangle {
+                            height: 62px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: root.offline-lock ? Theme.accent : Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Offline Lock (Strict Zero-Network)"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                    Text { text: "Disables even manual update checks and external release-notes links"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.offline-lock;
+                                    toggled(v) => { root.offline-lock = v; root.settings-changed(); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 58px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "High Contrast Theme"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Maximum legibility black/yellow/cyan accessibility mode"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.high-contrast;
+                                    toggled(v) => { root.high-contrast = v; root.settings-changed(); }
+                                }
+                            }
+                        }
 
                         Rectangle {
                             height: 62px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
@@ -2815,6 +3464,14 @@ export component MainWindow inherits Window {
                                 padding: 16px; spacing: 12px;
 
                                 Text { text: "GitHub Releases Updater"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+                                if root.show-url-preview : Rectangle {
+                                    border-radius: Theme.r-md; background: Theme.canvas-bg; border-width: 1px; border-color: Theme.accent;
+                                    VerticalLayout {
+                                        padding: 10px; spacing: 4px;
+                                        Text { text: "Confirm network URLs before connecting:"; font-size: 12px; font-weight: 600; color: Theme.accent; }
+                                        Text { text: root.url-preview-text; font-family: Theme.font-mono; font-size: 11px; color: Theme.text-primary; wrap: word-wrap; }
+                                    }
+                                }
                                 Text {
                                     text: root.update-status;
                                     font-size: 13px;
@@ -2874,9 +3531,17 @@ export component MainWindow inherits Window {
                                         label: "Cancel"; show-border: true;
                                         clicked => { root.update-cancel(); }
                                     }
-                                    if root.update-phase == 0 || root.update-phase == 2 || root.update-phase == 6 : PrimaryBtn {
+                                    if root.show-url-preview : IconBtn {
+                                        label: "Cancel"; show-border: true;
+                                        clicked => { root.show-url-preview = false; }
+                                    }
+                                    if root.show-url-preview : PrimaryBtn {
+                                        icon: "check"; label: "Confirm & Check";
+                                        clicked => { root.show-url-preview = false; root.update-confirm-check(); }
+                                    }
+                                    if !root.show-url-preview && (root.update-phase == 0 || root.update-phase == 2 || root.update-phase == 6) : PrimaryBtn {
                                         icon: "download"; label: "Check for Updates";
-                                        clicked => { root.update-check(); }
+                                        clicked => { root.update-request-preview(); }
                                     }
                                     if root.update-phase == 3 : PrimaryBtn {
                                         icon: "download"; label: "Download & Verify";
@@ -3127,5 +3792,59 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    // ─────────────────── Photoshop-Style Color Picker Dialog (TOP LEVEL!) ───────────────────
+    if root.show-color-picker : ColorPickerDialog {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 90;
+        editing-bg: root.cp-editing-bg;
+        current-color: root.cp-current-color;
+        new-color: root.cp-new-color;
+        sv-image: root.cp-sv-image;
+        hue-image: root.cp-hue-image;
+        hue: root.cp-hue;
+        sat: root.cp-sat;
+        bri: root.cp-bri;
+        r-val: root.cp-r;
+        g-val: root.cp-g;
+        b-val: root.cp-b;
+        c-val: root.cp-c;
+        m-val: root.cp-m;
+        y-val: root.cp-y;
+        k-val: root.cp-k;
+        hex-val <=> root.cp-hex;
+        swatches: root.cp-swatches;
+        sv-picked(sa, br) => { root.cp-sv-picked(sa, br); }
+        hue-picked(hu) => { root.cp-hue-picked(hu); }
+        hex-submitted(hx) => { root.cp-hex-submitted(hx); }
+        add-swatch => { root.cp-add-swatch(); }
+        pick-swatch(c) => { root.cp-pick-swatch(c); }
+        confirm => { root.cp-confirm(); }
+        cancel => { root.show-color-picker = false; }
+    }
+
+    // ─────────────────── Fullscreen Ken Burns Recap Player Overlay (TOP LEVEL!) ───────────────────
+    if root.show-recap : RecapPlayerOverlay {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 95;
+        title: root.recap-title;
+        counter: root.recap-counter;
+        audio-label: root.recap-audio-label;
+        export-status: root.recap-export-status;
+        frame-image: root.recap-frame-image;
+        has-frame: root.recap-has-frame;
+        playing: root.recap-playing;
+        progress: root.recap-progress;
+        toggle-play => { root.recap-toggle-play(); }
+        prev-slide => { root.recap-prev(); }
+        next-slide => { root.recap-next(); }
+        load-audio => { root.recap-load-audio(); }
+        export-recap => { root.recap-export(); }
+        close => { root.recap-close(); }
     }
 }

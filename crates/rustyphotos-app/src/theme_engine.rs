@@ -116,6 +116,95 @@ pub fn themes_dir() -> Option<PathBuf> {
     crate::state::app_data_dir().map(|d| d.join("themes"))
 }
 
+/// Parsed color overrides loaded safely from `%LOCALAPPDATA%\RustyPhotos\themes\<name>\theme.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CustomThemePalette {
+    /// Theme folder name.
+    pub name: String,
+    /// Optional accent RGB override (`0xRRGGBB`).
+    pub accent: Option<u32>,
+    /// Optional canvas background RGB override.
+    pub canvas_bg: Option<u32>,
+    /// Optional surface background RGB override.
+    pub surface_bg: Option<u32>,
+    /// Optional card background RGB override.
+    pub card_bg: Option<u32>,
+    /// Optional primary text RGB override.
+    pub text: Option<u32>,
+}
+
+fn strip_toml_comment(raw: &str) -> &str {
+    let mut in_quotes = false;
+    let mut quote_char = '"';
+    for (idx, ch) in raw.char_indices() {
+        if (ch == '"' || ch == '\'') && !in_quotes {
+            in_quotes = true;
+            quote_char = ch;
+        } else if in_quotes && ch == quote_char {
+            in_quotes = false;
+        } else if ch == '#' && !in_quotes {
+            return raw[..idx].trim();
+        }
+    }
+    raw.trim()
+}
+
+/// Parses a minimal safe `theme.toml` string for either `[dark]` or `[light]` section
+/// (zero external TOML crate required; ignores unknown keys and invalid hex colors).
+pub fn parse_theme_toml(name: &str, content: &str, dark: bool) -> CustomThemePalette {
+    let target_section = if dark { "[dark]" } else { "[light]" };
+    let mut active = false;
+    let mut pal = CustomThemePalette {
+        name: name.to_owned(),
+        ..CustomThemePalette::default()
+    };
+    for raw_line in content.lines() {
+        let line = strip_toml_comment(raw_line);
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            active = line.eq_ignore_ascii_case(target_section);
+            continue;
+        }
+        if !active {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim().trim_matches('"').trim_matches('\'');
+        let Some(rgb) = parse_hex_rgb(val) else {
+            continue;
+        };
+        match key {
+            "accent" => pal.accent = Some(rgb),
+            "canvas_bg" => pal.canvas_bg = Some(rgb),
+            "surface_bg" => pal.surface_bg = Some(rgb),
+            "card_bg" => pal.card_bg = Some(rgb),
+            "text" => pal.text = Some(rgb),
+            _ => {}
+        }
+    }
+    pal
+}
+
+/// Loads a user theme safely from `%LOCALAPPDATA%\RustyPhotos\themes\<name>\theme.toml`.
+/// Rejects path traversal attempts (`..`, `/`, `\`, `:`).
+pub fn load_custom_theme(name: &str, dark: bool) -> Option<CustomThemePalette> {
+    if name.is_empty()
+        || name.contains("..")
+        || name.contains(['/', '\\', ':'])
+        || name.starts_with('.')
+    {
+        return None;
+    }
+    let path = themes_dir()?.join(name).join("theme.toml");
+    let raw = fs::read_to_string(path).ok()?;
+    Some(parse_theme_toml(name, &raw, dark))
+}
+
 /// Lists valid user theme folder names sorted alphabetically (no traversal).
 #[allow(dead_code)]
 pub fn list_theme_folders() -> Vec<String> {
@@ -288,5 +377,26 @@ mod tests {
             let (_dark, cap, txt) = chrome_colors_for_preset(p, true);
             assert_ne!(cap, txt);
         }
+    }
+
+    #[test]
+    fn parses_theme_toml_preserving_quoted_hex() {
+        let toml = r##"
+[dark]
+# comment line
+accent = "#f26b21" # trailing comment
+canvas_bg = "#121214"
+text = "#f4f4f5"
+
+[light]
+accent = "#b7410e"
+"##;
+        let dark_pal = parse_theme_toml("my-rust", toml, true);
+        assert_eq!(dark_pal.accent, Some(0x00F2_6B21));
+        assert_eq!(dark_pal.canvas_bg, Some(0x0012_1214));
+        assert_eq!(dark_pal.text, Some(0x00F4_F4F5));
+        let light_pal = parse_theme_toml("my-rust", toml, false);
+        assert_eq!(light_pal.accent, Some(0x00B7_410E));
+        assert!(load_custom_theme("../escape", true).is_none());
     }
 }

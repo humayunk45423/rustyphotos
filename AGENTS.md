@@ -12,7 +12,7 @@ docs/FEATURES.md, docs/EDITOR.md, docs/ARCHITECTURE.md, docs/UI.md, docs/AI.md, 
 3. Performance budgets (docs/ARCHITECTURE.md) are tests. A regression fails CI.
 4. UI thread never blocks: no decode, IO, database or inference on it.
 5. License GPL-3.0-or-later. Every dependency, model, font, icon and music file is recorded in THIRD_PARTY.md and models/registry.toml. Non-commercial or unclear licenses are rejected.
-6. No Microsoft, Google or Adobe code, assets, icons, names or trademarks. Match behaviour and familiarity, design original artwork.
+6. No Microsoft, Google or Adobe code, brand logos, or trademarks. **Exception approved by user (2026-12-29, see DECISIONS.md ADR-1801):** MIT-licensed Fluent UI System Icons (`microsoft/fluentui-system-icons`) are permitted with full license attribution in `THIRD_PARTY.md` and `assets/licenses/FLUENT_ICONS_MIT.txt`.
 7. Never claim done without evidence: command output, benchmark numbers, screenshots.
 8. Unknown or fast-changing facts (crate versions, APIs, model licenses) are looked up, then cited in docs/research/.
 9. Stable Rust, `cargo fmt`, `clippy -D warnings`, `cargo deny`, tests green before merge.
