@@ -100,11 +100,25 @@ pub fn detect_windows_dark_mode() -> bool {
 /// Complete user-configurable settings saved strictly offline in `%LOCALAPPDATA%\RustyPhotos\state.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct LocalPrefs {
     /// Theme mode (`Auto` synced with Windows by default).
     pub theme_mode: ThemeMode,
-    /// Accent preset index (`0=Rust Orange`, `1=Windows Blue`, `2=Emerald`, `3=Violet`, `4=Graphite`).
+    /// Curated theme preset (`-1=Custom`, `0=Fluent Dark`, `1=Fluent Light`, `2=Midnight OLED`,
+    /// `3=Catppuccin Mocha`, `4=Nordic Frost`, `5=Forest Canopy`, `6=Warm Paper`, `7=Sunset Studio`).
+    pub theme_preset: i32,
+    /// Accent preset index (`0=Rust`, `1=Blue`, `2=Emerald`, `3=Violet`, `4=Rose`, `5=Amber`, `6=Teal`, `7=Graphite`).
     pub accent_preset: i32,
+    /// Glass / translucency mode (`0=Solid`, `1=Tinted Glass`, `2=Frosted Glass`).
+    pub glass_mode: i32,
+    /// Surface opacity percentage (`68..=100`).
+    pub glass_opacity: f32,
+    /// Control corner radius (`4`, `8`, `12`, `16`).
+    pub corner_radius: i32,
+    /// Toolbar density (`0=Standard 38px`, `1=Large 44px`).
+    pub toolbar_large: bool,
+    /// Global UI font scale (`0.9`, `1.0`, `1.1`, `1.2`).
+    pub font_scale: f32,
     /// Gallery card size preset (`0=Compact`, `1=Medium`, `2=Large`).
     pub gallery_card_size: i32,
     /// Show thumbnail filmstrip at bottom of Viewer mode.
@@ -127,7 +141,13 @@ impl Default for LocalPrefs {
     fn default() -> Self {
         Self {
             theme_mode: ThemeMode::Auto,
+            theme_preset: -1, // Follow Auto Windows mode by default
             accent_preset: 0, // Rust Orange matching the logo!
+            glass_mode: 1,    // Subtle Tinted Glass (Windows 11 Mica feel)
+            glass_opacity: 0.94,
+            corner_radius: 8,
+            toolbar_large: false,
+            font_scale: 1.0,
             gallery_card_size: 1,
             show_filmstrip: true,
             wheel_mode: 0,
@@ -136,6 +156,27 @@ impl Default for LocalPrefs {
             confirm_delete: true,
             cache_limit: 500,
             favorites: HashSet::new(),
+        }
+    }
+}
+
+/// Returns `(dark, caption_rgb, text_rgb)` matching the active preset/mode for Windows 11 DWM chrome.
+pub fn resolve_chrome_colors(prefs: &LocalPrefs, dark_resolved: bool) -> (bool, u32, u32) {
+    match prefs.theme_preset {
+        0 => (true, 0x0018_181B, 0x00F4_F4F5),  // Fluent Dark
+        1 => (false, 0x00FA_FAFA, 0x0018_181B), // Fluent Light
+        2 => (true, 0x0008_080A, 0x00F4_F4F5),  // Midnight OLED
+        3 => (true, 0x0018_1825, 0x00CD_D6F4),  // Catppuccin Mocha
+        4 => (true, 0x0024_2933, 0x00EC_EFF4),  // Nordic Frost
+        5 => (true, 0x000E_1613, 0x00E6_F4ED),  // Forest Canopy
+        6 => (false, 0x00F4_EDE1, 0x002B_2118), // Warm Paper
+        7 => (true, 0x0017_1211, 0x00FA_ECE6),  // Sunset Studio
+        _ => {
+            if dark_resolved {
+                (true, 0x0018_181B, 0x00F4_F4F5)
+            } else {
+                (false, 0x00FA_FAFA, 0x0018_181B)
+            }
         }
     }
 }

@@ -1,7 +1,15 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Release:** `v1.5.1` (`v1.0.0`–`v1.5.0` archived on Releases)
+**Current Release:** `v1.6.0` (`v1.0.0`–`v1.5.1` archived on Releases)
+
+## Shipped in `v1.6.0`
+- [x] **8 Theme Preset templates** (`Fluent Dark`/`Light`, `Midnight OLED`, `Catppuccin`, `Nordic Frost`, `Forest Canopy`, `Warm Paper`, `Sunset Studio`) + full **`Customize` tab** (8 accents, Glass/Mica/Acrylic, opacity slider, corners, toolbar size, font scale)
+- [x] **Native Windows 11 DWM titlebar sync** (`win32_dwm.rs`, zero new deps) — Light titlebar in Light mode + exact caption color + Mica/Acrylic backdrop
+- [x] **Real Windows 11 `Sort ▾` & `Group ▾` dropdown menus** in Gallery (replaced cycling buttons)
+- [x] **Inline updater inside `Settings → About & Updates`** (deleted separate popup modal)
+- [x] **Dynamic `info-sv.visible-width` Inspector** — zero clipping on `Location`, `Copy`, `SHA-256`, `BLAKE3`, hex dumps, or histogram
+- [x] **Larger toolbar buttons (`38–42px`) + `18–20px` icons + hover tooltips**
 
 ## Fixed in `v1.5.1`
 - [x] **Self-updater HTTP 403 bypass** via un-rate-limited `github.com/.../releases/latest` 302 redirect fallback (keeps strict HTTPS allowlist & mandatory SHA-256 verification) + `Content-Length` progress bar fallback

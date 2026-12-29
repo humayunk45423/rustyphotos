@@ -3,6 +3,22 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-29
+
+### Added
+- **8 curated Theme Preset templates** (inspired by `gelenmedya/rustyfiles` & prototyped in Google Stitch): **`Fluent Dark`**, **`Fluent Light`**, **`Midnight OLED`**, **`Catppuccin`**, **`Nordic Frost`**, **`Forest Canopy`**, **`Warm Paper`**, and **`Sunset Studio`** in a visual 4×2 mini-swatch grid inside `Settings → Appearance → Theme Presets`.
+- **Full `Customize` tab inside `Settings → Appearance`:** 8 WCAG-readable Accent swatches (`Rust`, `Blue`, `Emerald`, `Violet`, `Rose`, `Amber`, `Teal`, `Graphite`), **Glass Effect** (`Solid`, `Tinted (Mica)`, `Frosted (Acrylic)`), **Surface Glass Opacity slider** (`68–100%`), **Corner Style** (`4px` / `8px` / `12px` / `16px`), **Toolbar Size** (`Standard 38px` / `Large 42px`), and **Text Size** (`90%–120%`).
+- **Native Windows 11 DWM titlebar sync (`win32_dwm.rs`):** zero-dep `dwmapi.dll` integration sets `DWMWA_USE_IMMUTABLE_DARK_MODE`, exact `DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR`, rounded corner preference, and Mica/Acrylic `DWMWA_SYSTEMBACKDROP_TYPE` dynamically so **the titlebar is Light in Light mode and matches every theme preset**.
+- **Real Windows 11 `Sort ▾` & `Group ▾` dropdown menus** in Gallery with active checkmarks and divider before `Ascending`/`Descending` (replaces cycling buttons).
+- **Hover tooltips & larger toolbar icons** (`18–20px` crisp vector icons inside `38–42px` buttons with shortcut hints like `Rename (F2)`, `Rotate Right (R)`, `Favorite (F)`).
+
+### Changed
+- **Inline updater inside `Settings → About & Updates`:** removed the separate floating update popup completely — checking, release notes, download progress bar, SHA-256 verification, and `Install & Restart` all run seamlessly inside Settings' own screen.
+
+### Fixed
+- **Zero Inspector right-edge clipping:** dynamically bound `info-sv.visible-width - 20px` on both the Inspector content column and histogram so `Location`, `Copy`, `SHA-256`, `BLAKE3`, and hex dumps never clip under the scrollbar at any DPI or theme.
+- Replaced remaining `Theme.dark ?` checks with `Theme.effective-dark ?` so Light presets switch every inner bar and tab surface cleanly.
+
 ## [1.5.1] - 2026-12-29
 
 ### Fixed

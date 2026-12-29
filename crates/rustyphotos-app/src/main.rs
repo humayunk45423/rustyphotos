@@ -14,6 +14,7 @@ mod actions;
 mod state;
 mod thumbs;
 mod updater;
+mod win32_dwm;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -38,7 +39,7 @@ use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
     VecModel, Weak,
 };
-use state::{LocalPrefs, ThemeMode, app_data_dir};
+use state::{LocalPrefs, ThemeMode, app_data_dir, resolve_chrome_colors};
 use thumbs::{ThumbCache, clear_disk_cache};
 use updater::{CURRENT_VERSION, CheckOutcome, UpdateInfo};
 
@@ -164,10 +165,17 @@ fn set_status(weak: &Weak<MainWindow>, message: impl Into<String>) {
 }
 
 fn sync_settings_to_ui(ui: &MainWindow, prefs: &LocalPrefs, dark_resolved: bool) {
+    let (eff_dark, cap_rgb, txt_rgb) = resolve_chrome_colors(prefs, dark_resolved);
     ui.set_dark_mode(dark_resolved);
     ui.set_theme_label(SharedString::from(prefs.theme_mode.label()));
     ui.set_theme_mode_index(prefs.theme_mode.to_index());
-    ui.set_accent_preset(prefs.accent_preset.clamp(0, 4));
+    ui.set_theme_preset(prefs.theme_preset.clamp(-1, 7));
+    ui.set_accent_preset(prefs.accent_preset.clamp(0, 7));
+    ui.set_glass_mode(prefs.glass_mode.clamp(0, 2));
+    ui.set_glass_opacity(prefs.glass_opacity.clamp(0.68, 1.0));
+    ui.set_corner_radius(prefs.corner_radius.clamp(4, 16));
+    ui.set_toolbar_large(prefs.toolbar_large);
+    ui.set_font_scale(prefs.font_scale.clamp(0.9, 1.2));
     ui.set_gallery_card_size(prefs.gallery_card_size.clamp(0, 2));
     ui.set_show_filmstrip(prefs.show_filmstrip);
     ui.set_wheel_mode(prefs.wheel_mode.clamp(0, 1));
@@ -175,6 +183,13 @@ fn sync_settings_to_ui(ui: &MainWindow, prefs: &LocalPrefs, dark_resolved: bool)
     ui.set_loop_folder(prefs.loop_folder);
     ui.set_confirm_delete_enabled(prefs.confirm_delete);
     ui.set_cache_limit(prefs.cache_limit.max(64));
+    win32_dwm::apply_window_chrome(
+        eff_dark,
+        cap_rgb,
+        txt_rgb,
+        prefs.glass_mode,
+        prefs.corner_radius,
+    );
 }
 
 fn update_zoom_ui(ui: &MainWindow, zoom: f32) {
@@ -859,7 +874,13 @@ fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer:
             let Some(ui) = w.upgrade() else { return };
             let Ok(mut st) = s.lock() else { return };
             st.prefs.theme_mode = ThemeMode::from_index(ui.get_theme_mode_index());
-            st.prefs.accent_preset = ui.get_accent_preset().clamp(0, 4);
+            st.prefs.theme_preset = ui.get_theme_preset().clamp(-1, 7);
+            st.prefs.accent_preset = ui.get_accent_preset().clamp(0, 7);
+            st.prefs.glass_mode = ui.get_glass_mode().clamp(0, 2);
+            st.prefs.glass_opacity = ui.get_glass_opacity().clamp(0.68, 1.0);
+            st.prefs.corner_radius = ui.get_corner_radius().clamp(4, 16);
+            st.prefs.toolbar_large = ui.get_toolbar_large();
+            st.prefs.font_scale = ui.get_font_scale().clamp(0.9, 1.2);
             st.prefs.gallery_card_size = ui.get_gallery_card_size().clamp(0, 2);
             st.prefs.show_filmstrip = ui.get_show_filmstrip();
             st.prefs.wheel_mode = ui.get_wheel_mode().clamp(0, 1);
@@ -868,7 +889,8 @@ fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer:
             st.prefs.confirm_delete = ui.get_confirm_delete_enabled();
             st.prefs.cache_limit = ui.get_cache_limit().max(64);
             let dark = st.prefs.theme_mode.resolves_dark();
-            st.dark_resolved = dark;
+            let (eff_dark, _, _) = resolve_chrome_colors(&st.prefs, dark);
+            st.dark_resolved = eff_dark;
             let cache_cap = usize::try_from(st.prefs.cache_limit).unwrap_or(500);
             st.thumbs.set_capacity(cache_cap);
             sync_settings_to_ui(&ui, &st.prefs, dark);
@@ -1335,6 +1357,7 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
         if let Some(ui) = w.upgrade()
             && let Ok(mut st) = s.lock()
         {
+            st.prefs.theme_preset = -1;
             st.prefs.theme_mode = st.prefs.theme_mode.next();
             let dark = st.prefs.theme_mode.resolves_dark();
             st.dark_resolved = dark;
@@ -1832,6 +1855,7 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
     let initial_arg = std::env::args_os().nth(1).map(PathBuf::from);
     // Decode-first: begin reading & decoding (plus fast display downscale) before MainWindow::new().
@@ -1928,6 +1952,24 @@ fn main() -> Result<()> {
                     });
                 }
             });
+    }
+
+    // Sync native Windows 11 DWM titlebar color, corners & Mica/Acrylic once HWND is mapped.
+    for delay in [120_u64, 450, 950] {
+        let s_chrome = Arc::clone(&state);
+        Timer::single_shot(Duration::from_millis(delay), move || {
+            if let Ok(st) = s_chrome.lock() {
+                let (eff_dark, cap_rgb, txt_rgb) =
+                    resolve_chrome_colors(&st.prefs, st.dark_resolved);
+                win32_dwm::apply_window_chrome(
+                    eff_dark,
+                    cap_rgb,
+                    txt_rgb,
+                    st.prefs.glass_mode,
+                    st.prefs.corner_radius,
+                );
+            }
+        });
     }
 
     ui.run()?;

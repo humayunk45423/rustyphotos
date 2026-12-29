@@ -1,69 +1,141 @@
-// Modern Windows 11 Fluent 2 design system controls for RustyPhotos.
-// Rounded corners (8px controls / 12px surfaces), dynamic accent presets, crisp spacing.
+// Modern Windows 11 Fluent 2 design system for RustyPhotos v1.6.0.
+// Supports 8 curated Theme Presets, dynamic Accent Colors, Glassy Translucency,
+// customizable Corner Radius, Toolbar Density, Font Scale, crisp 20px icons,
+// hover Tooltips, native ToggleSwitch, SettingsNavItem, and Explorer Dropdown menus.
 
 import { VectorIcon } from "icons.slint";
 
 export global Theme {
     in-out property <bool> dark: true;
-    in-out property <int> accent-preset: 0; // 0=Rust Orange, 1=Windows Blue, 2=Emerald, 3=Violet, 4=Graphite
+    in-out property <int> theme-preset: -1;      // -1=Auto/Custom, 0..7 curated templates
+    in-out property <int> accent-preset: 0;      // 0=Rust, 1=Blue, 2=Emerald, 3=Violet, 4=Rose, 5=Amber, 6=Teal, 7=Graphite
+    in-out property <int> glass-mode: 1;         // 0=Solid, 1=Tinted Glass, 2=Frosted Glass
+    in-out property <float> glass-opacity: 0.94; // 0.68..1.0
+    in-out property <length> corner-r: 8px;      // 4px, 8px, 12px, 16px
+    in-out property <bool> toolbar-large: false;
+    in-out property <float> font-scale: 1.0;
 
-    out property <color> canvas-bg: dark ? #121214 : #f4f4f5;
-    out property <color> surface-bg: dark ? #18181b : #fafafa;
-    out property <color> card-bg: dark ? #222226 : #ffffff;
-    out property <color> hover-bg: dark ? #2a2a2f : #ececef;
-    out property <color> pressed-bg: dark ? #333339 : #e0e0e5;
-    out property <color> border-subtle: dark ? #323238 : #e0e0e6;
-    out property <color> border-strong: dark ? #484852 : #c8c8d0;
-    out property <color> text-primary: dark ? #f4f4f5 : #18181b;
-    out property <color> text-muted: dark ? #a1a1aa : #52525b;
+    out property <length> btn-h: toolbar-large ? 42px : 38px;
+    out property <length> icon-px: toolbar-large ? 20px : 18px;
+    out property <length> card-r: corner-r + 4px;
+    out property <bool> effective-dark: theme-preset == 1 || theme-preset == 6 ? false
+        : (theme-preset >= 0 ? true : dark);
 
-    out property <color> success: dark ? #22c55e : #15803d;
-    out property <color> success-soft: dark ? #143622 : #dcfce7;
-    out property <color> warning: dark ? #f59e0b : #b45309;
-    out property <color> danger-soft: dark ? #3b1d1f : #fdecec;
+    // Base palette driven by active Theme Preset (8 curated templates + Auto)
+    out property <color> base-canvas:
+        theme-preset == 2 ? #050507
+        : (theme-preset == 3 ? #181825
+        : (theme-preset == 4 ? #1f242d
+        : (theme-preset == 5 ? #0d1512
+        : (theme-preset == 6 ? #f0e8da
+        : (theme-preset == 7 ? #14100f
+        : (effective-dark ? #121214 : #f3f3f5))))));
 
-    out property <color> accent: accent-preset == 0
-        ? (dark ? #f66018 : #c94e14)
-        : (accent-preset == 1
-            ? (dark ? #4cc2ff : #0067c0)
-            : (accent-preset == 2
-                ? (dark ? #10b981 : #0f8a57)
-                : (accent-preset == 3
-                    ? (dark ? #a78bfa : #6d28d9)
-                    : (dark ? #c2c2cc : #3b3b44))));
+    out property <color> base-surface:
+        theme-preset == 2 ? #0c0c0f
+        : (theme-preset == 3 ? #1e1e2e
+        : (theme-preset == 4 ? #242933
+        : (theme-preset == 5 ? #121c18
+        : (theme-preset == 6 ? #f7f1e7
+        : (theme-preset == 7 ? #1c1614
+        : (effective-dark ? #18181b : #fafafa))))));
 
-    out property <color> accent-soft: accent-preset == 0
-        ? (dark ? #361d10 : #fcece2)
-        : (accent-preset == 1
-            ? (dark ? #163042 : #e6f2fc)
-            : (accent-preset == 2
-                ? (dark ? #123328 : #e4f7ee)
-                : (accent-preset == 3
-                    ? (dark ? #261d40 : #f0ebfc)
-                    : (dark ? #2c2c33 : #ececf0))));
+    out property <color> base-card:
+        theme-preset == 2 ? #141418
+        : (theme-preset == 3 ? #27273a
+        : (theme-preset == 4 ? #2e3440
+        : (theme-preset == 5 ? #192620
+        : (theme-preset == 6 ? #fdfaf4
+        : (theme-preset == 7 ? #261e1b
+        : (effective-dark ? #222226 : #ffffff))))));
 
-    out property <color> accent-text: (accent-preset == 0 && !dark) || (accent-preset == 1 && !dark) || (accent-preset == 2 && !dark) || (accent-preset == 3 && !dark) || (accent-preset == 4 && !dark)
-        ? #ffffff
-        : (accent-preset == 0 ? #1c0800 : #0b0b0e);
+    out property <color> base-hover:
+        theme-preset == 2 ? #1f1f26
+        : (theme-preset == 3 ? #313244
+        : (theme-preset == 4 ? #3b4252
+        : (theme-preset == 5 ? #21332b
+        : (theme-preset == 6 ? #ebe2d3
+        : (theme-preset == 7 ? #332824
+        : (effective-dark ? #2b2b31 : #eaecef))))));
 
-    out property <color> danger: #e5484d;
+    out property <color> base-border:
+        theme-preset == 2 ? #24242c
+        : (theme-preset == 3 ? #3d3f56
+        : (theme-preset == 4 ? #434c5e
+        : (theme-preset == 5 ? #294036
+        : (theme-preset == 6 ? #d8ccb8
+        : (theme-preset == 7 ? #3e312c
+        : (effective-dark ? #323238 : #dcdce2))))));
+
+    out property <float> surf-alpha: glass-mode == 0 ? 1.0
+        : (glass-mode == 2 ? Math.clamp(glass-opacity * 0.88, 0.62, 0.94)
+        : Math.clamp(glass-opacity, 0.72, 0.98));
+
+    out property <color> canvas-bg: base-canvas;
+    out property <color> surface-bg: base-surface.with-alpha(surf-alpha);
+    out property <color> card-bg: base-card.with-alpha(glass-mode == 2 ? Math.min(0.95, surf-alpha + 0.04) : 1.0);
+    out property <color> hover-bg: base-hover;
+    out property <color> pressed-bg: effective-dark ? base-hover.brighter(0.18) : base-hover.darker(0.08);
+    out property <color> border-subtle: base-border;
+    out property <color> border-strong: effective-dark ? base-border.brighter(0.32) : base-border.darker(0.18);
+
+    out property <color> text-primary:
+        theme-preset == 3 ? #cdd6f4
+        : (theme-preset == 4 ? #eceff4
+        : (theme-preset == 5 ? #e6f4ed
+        : (theme-preset == 6 ? #2b2118
+        : (theme-preset == 7 ? #faece6
+        : (effective-dark ? #f4f4f5 : #18181b)))));
+
+    out property <color> text-muted:
+        theme-preset == 3 ? #a6adc8
+        : (theme-preset == 4 ? #a8b4c8
+        : (theme-preset == 5 ? #93b5a6
+        : (theme-preset == 6 ? #6d5c4c
+        : (theme-preset == 7 ? #b89f96
+        : (effective-dark ? #a1a1aa : #52525b)))));
+
+    out property <color> success: effective-dark ? #22c55e : #15803d;
+    out property <color> success-soft: effective-dark ? #143622 : #dcfce7;
+    out property <color> warning: effective-dark ? #f59e0b : #b45309;
+    out property <color> danger: effective-dark ? #f87171 : #dc2626;
+    out property <color> danger-soft: effective-dark ? #3b1d1f : #fdecec;
     out property <color> heart-active: #ff5c8a;
+
+    // 8 Accent Presets (WCAG-readable on both Light & Dark!)
+    out property <color> accent:
+        accent-preset == 0 ? (effective-dark ? #f66018 : #c2410c)
+        : (accent-preset == 1 ? (effective-dark ? #4cc2ff : #0067c0)
+        : (accent-preset == 2 ? (effective-dark ? #34d399 : #0f766e)
+        : (accent-preset == 3 ? (effective-dark ? #cba6f7 : #6d28d9)
+        : (accent-preset == 4 ? (effective-dark ? #fb7185 : #be123c)
+        : (accent-preset == 5 ? (effective-dark ? #fbbf24 : #b45309)
+        : (accent-preset == 6 ? (effective-dark ? #2dd4bf : #0e7490)
+        : (effective-dark ? #d4d4d8 : #3f3f46)))))));
+
+    out property <color> accent-soft: accent.with-alpha(effective-dark ? 0.19 : 0.13);
+
+    out property <color> accent-text: effective-dark
+        ? (accent-preset == 0 ? #180700 : #0a0a0c)
+        : #ffffff;
 }
 
 export component IconBtn inherits Rectangle {
     in property <string> icon;
     in property <string> label: "";
+    in property <string> tooltip: "";
     in property <bool> active: false;
     in property <bool> filled-icon: false;
     in property <bool> danger: false;
     in property <bool> show-border: false;
+    in property <bool> tooltip-right: false;
     in property <color> icon-tint: transparent;
     callback clicked;
 
-    height: 36px;
+    height: Theme.btn-h;
     horizontal-stretch: 0;
-    min-width: label == "" ? 36px : 64px;
-    border-radius: 8px;
+    min-width: label == "" ? Theme.btn-h : 66px;
+    border-radius: Theme.corner-r;
     border-width: (active || show-border) ? 1px : 0px;
     border-color: active ? Theme.accent : Theme.border-subtle;
     background: active
@@ -71,18 +143,18 @@ export component IconBtn inherits Rectangle {
         : (touch.pressed ? Theme.pressed-bg
         : (touch.has-hover ? Theme.hover-bg : transparent));
 
-    animate background { duration: 83ms; easing: ease-out; }
+    animate background { duration: 85ms; easing: ease-out; }
 
     HorizontalLayout {
-        padding-left: label == "" ? 9px : 11px;
-        padding-right: label == "" ? 9px : 12px;
-        spacing: 6px;
+        padding-left: label == "" ? 9px : 12px;
+        padding-right: label == "" ? 9px : 13px;
+        spacing: 7px;
         alignment: center;
 
         if icon != "" : VectorIcon {
             kind: root.icon;
             filled: root.filled-icon;
-            icon-size: 16px;
+            icon-size: Theme.icon-px;
             y: (parent.height - self.height) / 2;
             icon-color: root.icon-tint != transparent
                 ? root.icon-tint
@@ -91,16 +163,36 @@ export component IconBtn inherits Rectangle {
         if label != "" : Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
-            font-size: 13px;
-            font-weight: active ? 600 : 400;
+            font-size: 13px * Theme.font-scale;
+            font-weight: active ? 600 : 500;
             color: danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary);
             vertical-alignment: center;
         }
     }
 
+    // Crisp hover tooltip pill (renders below toolbar buttons, auto-sizes to text width)
+    if touch.has-hover && root.tooltip != "" : Rectangle {
+        y: parent.height + 6px;
+        width: tt-text.preferred-width + 18px;
+        x: root.tooltip-right ? (parent.width - self.width) : (parent.width - self.width) / 2;
+        height: 26px;
+        border-radius: 6px;
+        background: Theme.card-bg;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        tt-text := Text {
+            x: 9px;
+            y: (parent.height - self.height) / 2;
+            text: root.tooltip;
+            font-size: 11px;
+            font-weight: 500;
+            color: Theme.text-primary;
+        }
+    }
+
     touch := TouchArea {
         accessible-role: button;
-        accessible-label: label == "" ? icon : label;
+        accessible-label: tooltip != "" ? tooltip : (label == "" ? icon : label);
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -112,33 +204,33 @@ export component PrimaryBtn inherits Rectangle {
     in property <bool> danger: false;
     callback clicked;
 
-    height: 36px;
+    height: Theme.btn-h;
     horizontal-stretch: 0;
-    min-width: 84px;
-    border-radius: 8px;
+    min-width: 88px;
+    border-radius: Theme.corner-r;
     background: danger
-        ? (touch.pressed ? #c4363b : (touch.has-hover ? #eb5a5e : Theme.danger))
+        ? (touch.pressed ? #b91c1c : (touch.has-hover ? #ef4444 : Theme.danger))
         : (touch.pressed ? Theme.accent.darker(0.16)
-        : (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent));
+        : (touch.has-hover ? Theme.accent.brighter(0.10) : Theme.accent));
 
-    animate background { duration: 83ms; easing: ease-out; }
+    animate background { duration: 85ms; easing: ease-out; }
 
     HorizontalLayout {
         padding-left: 14px;
-        padding-right: 15px;
+        padding-right: 16px;
         spacing: 7px;
         alignment: center;
 
         if icon != "" : VectorIcon {
             kind: root.icon;
-            icon-size: 16px;
+            icon-size: Theme.icon-px - 1px;
             y: (parent.height - self.height) / 2;
             icon-color: danger ? #ffffff : Theme.accent-text;
         }
         Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
-            font-size: 13px;
+            font-size: 13px * Theme.font-scale;
             font-weight: 600;
             color: danger ? #ffffff : Theme.accent-text;
             vertical-alignment: center;
@@ -159,13 +251,13 @@ export component ModeTab inherits Rectangle {
     in property <bool> selected: false;
     callback clicked;
 
-    height: 30px;
-    border-radius: 6px;
+    height: 32px;
+    border-radius: Math.max(4px, Theme.corner-r - 2px);
     background: selected
         ? Theme.card-bg
         : (touch.has-hover ? Theme.hover-bg : transparent);
     border-width: selected ? 1px : 0px;
-    border-color: Theme.border-subtle;
+    border-color: selected ? (Theme.effective-dark ? Theme.border-strong : Theme.border-subtle) : transparent;
 
     HorizontalLayout {
         padding-left: 10px;
@@ -175,14 +267,14 @@ export component ModeTab inherits Rectangle {
 
         if icon != "" : VectorIcon {
             kind: root.icon;
-            icon-size: 15px;
+            icon-size: 16px;
             y: (parent.height - self.height) / 2;
             icon-color: selected ? Theme.accent : Theme.text-muted;
         }
         Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
-            font-size: 13px;
+            font-size: 13px * Theme.font-scale;
             font-weight: selected ? 600 : 500;
             color: selected ? Theme.text-primary : Theme.text-muted;
             vertical-alignment: center;
@@ -191,6 +283,100 @@ export component ModeTab inherits Rectangle {
 
     touch := TouchArea {
         accessible-role: tab;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component DropdownBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> open: false;
+    callback clicked;
+
+    height: Theme.btn-h;
+    horizontal-stretch: 0;
+    border-radius: Theme.corner-r;
+    border-width: 1px;
+    border-color: open ? Theme.accent : Theme.border-subtle;
+    background: open
+        ? Theme.accent-soft
+        : (touch.has-hover ? Theme.hover-bg : Theme.card-bg);
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 10px;
+        spacing: 7px;
+        alignment: center;
+
+        if icon != "" : VectorIcon {
+            kind: root.icon;
+            icon-size: 16px;
+            y: (parent.height - self.height) / 2;
+            icon-color: open ? Theme.accent : Theme.text-primary;
+        }
+        Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px * Theme.font-scale;
+            font-weight: 500;
+            color: open ? Theme.accent : Theme.text-primary;
+            vertical-alignment: center;
+        }
+        VectorIcon {
+            kind: "chevron-down";
+            icon-size: 14px;
+            y: (parent.height - self.height) / 2;
+            icon-color: open ? Theme.accent : Theme.text-muted;
+        }
+    }
+
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MenuOption inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked: false;
+    callback clicked;
+
+    height: 32px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.hover-bg : (checked ? Theme.accent-soft : transparent);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 14px;
+            background: transparent;
+            if checked : VectorIcon {
+                kind: "check";
+                icon-size: 14px;
+                icon-color: Theme.accent;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px;
+            font-weight: checked ? 600 : 400;
+            color: checked ? Theme.accent : Theme.text-primary;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+
+    touch := TouchArea {
+        accessible-role: button;
         accessible-label: root.label;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -209,12 +395,12 @@ export component AdjSlider inherits VerticalLayout {
     spacing: 4px;
 
     HorizontalLayout {
-        alignment: space-between;
         Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
-            font-size: 13px;
+            font-size: 13px * Theme.font-scale;
             color: Theme.text-primary;
+            horizontal-stretch: 1;
         }
         Text {
             text: root.value-text;
@@ -234,7 +420,7 @@ export component AdjSlider inherits VerticalLayout {
 
         Rectangle {
             y: 9px; height: 4px; border-radius: 2px;
-            background: Theme.dark ? #3d3d45 : #d2d2da;
+            background: Theme.effective-dark ? #3d3d45 : #d2d2da;
         }
         Rectangle {
             y: 9px; height: 4px; border-radius: 2px;
@@ -246,7 +432,7 @@ export component AdjSlider inherits VerticalLayout {
             x: (parent.width - 14px) * parent.ratio;
             y: 4px; width: 14px; height: 14px;
             border-radius: 7px;
-            background: Theme.dark ? #f5f5f7 : #ffffff;
+            background: Theme.effective-dark ? #f4f4f5 : #ffffff;
             border-width: 2px;
             border-color: Theme.accent;
         }
@@ -297,7 +483,7 @@ export component ChipBtn inherits Rectangle {
 
     height: 32px;
     horizontal-stretch: 0;
-    border-radius: 8px;
+    border-radius: Theme.corner-r;
     border-width: 1px;
     border-color: selected ? Theme.accent : Theme.border-subtle;
     background: selected
@@ -311,7 +497,7 @@ export component ChipBtn inherits Rectangle {
         Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
-            font-size: 12px;
+            font-size: 12px * Theme.font-scale;
             font-weight: selected ? 600 : 500;
             color: selected ? Theme.accent : Theme.text-primary;
             horizontal-alignment: center;
@@ -334,7 +520,7 @@ export component ToggleSwitch inherits Rectangle {
     width: 44px;
     height: 24px;
     border-radius: 12px;
-    background: checked ? Theme.accent : (Theme.dark ? #333339 : #d4d4d8);
+    background: checked ? Theme.accent : (Theme.effective-dark ? #333339 : #d4d4d8);
     border-width: 1px;
     border-color: checked ? Theme.accent : Theme.border-strong;
 
@@ -346,7 +532,7 @@ export component ToggleSwitch inherits Rectangle {
         border-radius: 8px;
         y: (parent.height - self.height) / 2;
         x: checked ? parent.width - self.width - 4px : 4px;
-        background: checked ? Theme.accent-text : (Theme.dark ? #f4f4f5 : #ffffff);
+        background: checked ? Theme.accent-text : (Theme.effective-dark ? #f4f4f5 : #ffffff);
 
         animate x { duration: 120ms; easing: ease-out; }
     }
@@ -367,8 +553,8 @@ export component SettingsNavItem inherits Rectangle {
     in property <bool> selected: false;
     callback clicked;
 
-    height: 36px;
-    border-radius: 8px;
+    height: 38px;
+    border-radius: Theme.corner-r;
     background: selected
         ? Theme.card-bg
         : (touch.has-hover ? Theme.hover-bg : transparent);
@@ -377,7 +563,7 @@ export component SettingsNavItem inherits Rectangle {
 
     if selected : Rectangle {
         x: 0px;
-        y: 8px;
+        y: 9px;
         width: 3px;
         height: 20px;
         border-radius: 2px;
@@ -391,14 +577,14 @@ export component SettingsNavItem inherits Rectangle {
 
         VectorIcon {
             kind: root.icon;
-            icon-size: 16px;
+            icon-size: 17px;
             y: (parent.height - self.height) / 2;
             icon-color: selected ? Theme.accent : Theme.text-muted;
         }
         Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
-            font-size: 13px;
+            font-size: 13px * Theme.font-scale;
             font-weight: selected ? 600 : 400;
             color: selected ? Theme.text-primary : Theme.text-muted;
             vertical-alignment: center;
