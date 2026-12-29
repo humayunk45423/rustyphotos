@@ -1,5 +1,45 @@
 //! `RustyPhotos 1.8.0` real interactive Photoshop/Illustrator & v1.8.0 UI wiring.
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_lossless,
+    clippy::many_single_char_names,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::needless_range_loop,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::manual_range_contains,
+    clippy::index_refutable_slice,
+    clippy::too_many_arguments,
+    clippy::float_cmp,
+    clippy::suboptimal_flops,
+    clippy::uninlined_format_args,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::items_after_statements,
+    clippy::struct_excessive_bools,
+    clippy::unused_self,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::map_unwrap_or,
+    clippy::manual_is_variant_and,
+    clippy::manual_checked_ops,
+    clippy::needless_pass_by_value,
+    clippy::option_if_let_else,
+    clippy::use_self,
+    clippy::redundant_closure_for_method_calls
+)]
+#![cfg_attr(
+    test,
+    allow(clippy::expect_used, clippy::unwrap_used, clippy::useless_vec)
+)]
+
 use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
@@ -30,7 +70,9 @@ use crate::privacy::{check_network_allowed, updater_endpoints_preview};
 use crate::recap::{blend_frames, detect_beats_wav, export_recap, render_ken_burns_frame};
 use crate::state::app_data_dir;
 use crate::updater::GITHUB_REPO;
-use crate::{AppState, MainWindow, copy_rgba_to_clipboard, refresh_gallery, set_status, to_slint_img};
+use crate::{
+    AppState, MainWindow, copy_rgba_to_clipboard, refresh_gallery, set_status, to_slint_img,
+};
 
 /// Runtime state for the fullscreen Ken Burns Recap Player (`Part B`).
 #[derive(Default)]
@@ -103,14 +145,8 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         ],
         8 => &[(0, "Clone Stamp Tool", "S")],
         9 => &[(0, "History Brush Tool", "Y")],
-        10 => &[
-            (0, "Eraser Tool", "E"),
-            (1, "Magic Eraser Tool", "E"),
-        ],
-        11 => &[
-            (0, "Gradient Tool", "G"),
-            (1, "Paint Bucket Tool", "G"),
-        ],
+        10 => &[(0, "Eraser Tool", "E"), (1, "Magic Eraser Tool", "E")],
+        11 => &[(0, "Gradient Tool", "G"), (1, "Paint Bucket Tool", "G")],
         12 => &[
             (0, "Blur Tool", "—"),
             (1, "Sharpen Tool", "—"),
@@ -208,7 +244,10 @@ pub fn canvas_to_image_px(
     let draw_y = box_y + (box_h - draw_h) * 0.5;
     let nx = ((mx - draw_x) / draw_w).clamp(0.0, 1.0);
     let ny = ((my - draw_y) / draw_h).clamp(0.0, 1.0);
-    Some((nx * (img_w.saturating_sub(1) as f32), ny * (img_h.saturating_sub(1) as f32)))
+    Some((
+        nx * (img_w.saturating_sub(1) as f32),
+        ny * (img_h.saturating_sub(1) as f32),
+    ))
 }
 
 fn ensure_layer_stack(st: &mut AppState) -> bool {
@@ -278,13 +317,14 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         })
         .collect();
 
-    let (active_op, active_blend) = stack
-        .layers
-        .get(stack.active_index)
-        .map_or((1.0, "Normal"), |l| {
-            let bi = usize::try_from(blend_mode_to_index(l.blend_mode)).unwrap_or(0);
-            (l.opacity, *BLEND_MODE_NAMES.get(bi).unwrap_or(&"Normal"))
-        });
+    let (active_op, active_blend) =
+        stack
+            .layers
+            .get(stack.active_index)
+            .map_or((1.0, "Normal"), |l| {
+                let bi = usize::try_from(blend_mode_to_index(l.blend_mode)).unwrap_or(0);
+                (l.opacity, *BLEND_MODE_NAMES.get(bi).unwrap_or(&"Normal"))
+            });
 
     if let Some(ui) = weak.upgrade() {
         ui.set_current_image(to_slint_img(w, h, &comp));
@@ -350,7 +390,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 2 => {
                     ui.set_app_mode(1);
                     let enabled = s.lock().ok().is_some_and(|st| st.prefs.people_enabled);
-                    set_status(&w, if enabled { "People DB ready (local only)" } else { "People clustering off by default (Settings → AI & Models)" });
+                    set_status(
+                        &w,
+                        if enabled {
+                            "People DB ready (local only)"
+                        } else {
+                            "People clustering off by default (Settings → AI & Models)"
+                        },
+                    );
                 }
                 3 => {
                     ui.set_app_mode(1);
@@ -384,7 +431,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ui.set_editor_sub_tool(0);
                 ui.set_editor_flyout_open(false);
             }
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+            {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
@@ -426,7 +475,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ui.set_editor_tool_name(SharedString::from(&chosen_name));
                 ui.set_editor_flyout_open(false);
             }
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+            {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
@@ -447,11 +498,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_cycle_tool(move |tool_id| {
             let variants = flyout_variants_for(tool_id);
-            if variants.is_empty() { return; }
+            if variants.is_empty() {
+                return;
+            }
             let next_idx = if let Some(ui) = w.upgrade() {
                 if ui.get_editor_tool() == tool_id {
                     let cur = ui.get_editor_sub_tool();
-                    let pos = variants.iter().position(|v| v.sub_index == cur).unwrap_or(0);
+                    let pos = variants
+                        .iter()
+                        .position(|v| v.sub_index == cur)
+                        .unwrap_or(0);
                     variants[(pos + 1) % variants.len()].sub_index
                 } else {
                     variants[0].sub_index
@@ -470,7 +526,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ui.set_editor_tool_name(SharedString::from(&chosen_name));
                 ui.set_editor_flyout_open(false);
             }
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+            {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
@@ -511,9 +569,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let text_draft = ui.get_editor_text_draft().to_string();
 
             let Ok(mut st) = s.lock() else { return };
-            if !ensure_layer_stack(&mut st) { return; }
-            let Some((iw, ih)) = st.layer_stack.as_ref().map(|ls| (ls.width, ls.height)) else { return };
-            let Some((px, py)) = canvas_to_image_px(mx, my, vw, vh, iw, ih, zoom, pan_x, pan_y) else { return };
+            if !ensure_layer_stack(&mut st) {
+                return;
+            }
+            let Some((iw, ih)) = st.layer_stack.as_ref().map(|ls| (ls.width, ls.height)) else {
+                return;
+            };
+            let Some((px, py)) = canvas_to_image_px(mx, my, vw, vh, iw, ih, zoom, pan_x, pan_y)
+            else {
+                return;
+            };
             let (ux, uy) = (px.round() as u32, py.round() as u32);
 
             // Fast Modifier: Hold Alt while painting/retouching -> temporary Eyedropper sample!
@@ -521,7 +586,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 if let Some(ls) = &mut st.layer_stack {
                     let c = ls.sample_color(ux, uy);
                     ls.fg_color = c;
-                    set_status(&w, format!("Alt+Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+                    set_status(
+                        &w,
+                        format!("Alt+Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]),
+                    );
                 }
                 push_layer_composite(&w, &st, qm);
                 return;
@@ -545,7 +613,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     st.editor_rt.last_px = (px, py);
                     match tool {
                         0 => {
-                            if let Some(ls) = &mut st.layer_stack { ls.push_undo("Move Layer"); }
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo("Move Layer");
+                            }
                         }
                         1 => {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
@@ -567,11 +637,20 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 if let Some(ls) = &mut st.layer_stack {
                                     let c = ls.sample_color(ux, uy);
                                     ls.fg_color = c;
-                                    set_status(&w, format!("Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+                                    set_status(
+                                        &w,
+                                        format!("Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]),
+                                    );
                                 }
                             } else if sub == 2 {
                                 st.editor_rt.count_marks.push((ux, uy));
-                                set_status(&w, format!("Count marker #{} placed", st.editor_rt.count_marks.len()));
+                                set_status(
+                                    &w,
+                                    format!(
+                                        "Count marker #{} placed",
+                                        st.editor_rt.count_marks.len()
+                                    ),
+                                );
                             }
                         }
                         6 => {
@@ -585,25 +664,50 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         7 => {
-                            let prev_pt = if shift { st.editor_rt.last_stroke_px } else { None };
+                            let prev_pt = if shift {
+                                st.editor_rt.last_stroke_px
+                            } else {
+                                None
+                            };
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo(if sub == 1 { "Pencil" } else if sub == 2 { "Color Replace" } else { "Brush" });
+                                ls.push_undo(if sub == 1 {
+                                    "Pencil"
+                                } else if sub == 2 {
+                                    "Color Replace"
+                                } else {
+                                    "Brush"
+                                });
                                 let fg = ls.fg_color;
                                 let hard = if sub == 1 { 0.99 } else { hardness };
                                 let (sx, sy) = prev_pt.unwrap_or((px, py));
-                                ls.stroke_segment(sx, sy, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
+                                ls.stroke_segment(
+                                    sx,
+                                    sy,
+                                    px,
+                                    py,
+                                    size * 0.5,
+                                    hard,
+                                    0.95,
+                                    fg,
+                                    false,
+                                    sub == 2,
+                                );
                             }
                             st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         8 => {
                             if let Some((sx, sy)) = st.editor_rt.clone_source {
-                                st.editor_rt.clone_offset = Some((sx as i32 - ux as i32, sy as i32 - uy as i32));
+                                st.editor_rt.clone_offset =
+                                    Some((sx as i32 - ux as i32, sy as i32 - uy as i32));
                                 if let Some(ls) = &mut st.layer_stack {
                                     ls.push_undo("Clone Stamp");
                                     ls.clone_dab(px, py, sx as f32, sy as f32, size * 0.5, 0.9);
                                 }
                             } else {
-                                set_status(&w, "Alt+Click (or press Set Source) first to pick clone source!");
+                                set_status(
+                                    &w,
+                                    "Alt+Click (or press Set Source) first to pick clone source!",
+                                );
                             }
                         }
                         9 => {
@@ -613,7 +717,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         10 => {
-                            let prev_pt = if shift { st.editor_rt.last_stroke_px } else { None };
+                            let prev_pt = if shift {
+                                st.editor_rt.last_stroke_px
+                            } else {
+                                None
+                            };
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo(if sub == 1 { "Magic Eraser" } else { "Eraser" });
                                 if sub == 1 {
@@ -621,13 +729,26 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     set_status(&w, format!("Magic erased {n} px"));
                                 } else {
                                     let (sx, sy) = prev_pt.unwrap_or((px, py));
-                                    ls.stroke_segment(sx, sy, px, py, size * 0.5, hardness, 0.9, [0, 0, 0, 0], true, false);
+                                    ls.stroke_segment(
+                                        sx,
+                                        sy,
+                                        px,
+                                        py,
+                                        size * 0.5,
+                                        hardness,
+                                        0.9,
+                                        [0, 0, 0, 0],
+                                        true,
+                                        false,
+                                    );
                                 }
                             }
                             st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         11 => {
-                            if sub == 1 && let Some(ls) = &mut st.layer_stack {
+                            if sub == 1
+                                && let Some(ls) = &mut st.layer_stack
+                            {
                                 ls.push_undo("Paint Bucket");
                                 let fg = ls.fg_color;
                                 let n = ls.flood_fill_or_erase(ux, uy, tol, fg, false);
@@ -638,24 +759,46 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         12 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo(if sub == 1 { "Sharpen" } else if sub == 2 { "Smudge" } else { "Blur" });
+                                ls.push_undo(if sub == 1 {
+                                    "Sharpen"
+                                } else if sub == 2 {
+                                    "Smudge"
+                                } else {
+                                    "Blur"
+                                });
                                 ls.focus_dab(px, py, px, py, size * 0.5, sub);
                             }
                         }
                         13 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo(if sub == 1 { "Burn" } else if sub == 2 { "Sponge" } else { "Dodge" });
+                                ls.push_undo(if sub == 1 {
+                                    "Burn"
+                                } else if sub == 2 {
+                                    "Sponge"
+                                } else {
+                                    "Dodge"
+                                });
                                 ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
                             }
                         }
                         14 => {
                             st.editor_rt.pen_pts.push((px, py));
-                            set_status(&w, format!("Pen anchor #{} placed (click Stroke or Fill)", st.editor_rt.pen_pts.len()));
+                            set_status(
+                                &w,
+                                format!(
+                                    "Pen anchor #{} placed (click Stroke or Fill)",
+                                    st.editor_rt.pen_pts.len()
+                                ),
+                            );
                         }
                         15 => {
                             if let Some(ls) = &mut st.layer_stack {
                                 let fg = ls.fg_color;
-                                let txt = if text_draft.trim().is_empty() { "RustyPhotos" } else { text_draft.as_str() };
+                                let txt = if text_draft.trim().is_empty() {
+                                    "RustyPhotos"
+                                } else {
+                                    text_draft.as_str()
+                                };
                                 ls.add_layer(&format!("Text: {txt}"));
                                 ls.push_undo("Add Text");
                                 if ls.render_text_on_active(txt, px, py, size.max(24.0), fg) {
@@ -678,9 +821,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
                         19 => {
-                            let new_z = if alt { (zoom / 1.25).max(0.15) } else { (zoom * 1.25).min(8.0) };
+                            let new_z = if alt {
+                                (zoom / 1.25).max(0.15)
+                            } else {
+                                (zoom * 1.25).min(8.0)
+                            };
                             ui.set_zoom_factor(new_z);
-                            ui.set_zoom_label(SharedString::from(format!("{}%", (new_z * 100.0).round() as i32)));
+                            ui.set_zoom_label(SharedString::from(format!(
+                                "{}%",
+                                (new_z * 100.0).round() as i32
+                            )));
                             set_status(&w, format!("Zoom {}%", (new_z * 100.0).round() as i32));
                             return;
                         }
@@ -690,10 +840,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 }
                 1 => {
                     // Pointer MOVE (drag)
-                    if !st.editor_rt.dragging { return; }
+                    if !st.editor_rt.dragging {
+                        return;
+                    }
                     let (lx, ly) = st.editor_rt.last_px;
                     let (dx, dy) = (px - lx, py - ly);
-                    if dx.hypot(dy) < 1.0 { return; }
+                    if dx.hypot(dy) < 1.0 {
+                        return;
+                    }
                     st.editor_rt.last_px = (px, py);
 
                     match tool {
@@ -704,7 +858,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         1 | 17 => {
                             let (sx, sy) = st.editor_rt.start_px;
-                            st.editor_rt.drag_rect = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                            st.editor_rt.drag_rect =
+                                Some((sx.round() as u32, sy.round() as u32, ux, uy));
                         }
                         2 => {
                             // Pure Photoshop freehand Lasso hairline — NO diagonal blue line back to start!
@@ -712,26 +867,42 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         4 => {
                             let (sx, sy) = st.editor_rt.start_px;
-                            st.editor_rt.crop_frame = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                            st.editor_rt.crop_frame =
+                                Some((sx.round() as u32, sy.round() as u32, ux, uy));
                         }
                         5 if sub == 1 => {
                             let (sx, sy) = st.editor_rt.start_px;
-                            st.editor_rt.drag_line = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                            st.editor_rt.drag_line =
+                                Some((sx.round() as u32, sy.round() as u32, ux, uy));
                             let d = (px - sx).hypot(py - sy);
                             let ang = (py - sy).atan2(px - sx).to_degrees();
                             set_status(&w, format!("Ruler: {d:.1} px · Angle: {ang:.1}°"));
                         }
                         6 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                if sub == 1 { ls.reduce_red_eye(ux, uy, (size * 0.5) as u32); }
-                                else { ls.spot_heal(ux, uy, (size * 0.5) as u32); }
+                                if sub == 1 {
+                                    ls.reduce_red_eye(ux, uy, (size * 0.5) as u32);
+                                } else {
+                                    ls.spot_heal(ux, uy, (size * 0.5) as u32);
+                                }
                             }
                         }
                         7 => {
                             if let Some(ls) = &mut st.layer_stack {
                                 let fg = ls.fg_color;
                                 let hard = if sub == 1 { 0.99 } else { hardness };
-                                ls.stroke_segment(lx, ly, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
+                                ls.stroke_segment(
+                                    lx,
+                                    ly,
+                                    px,
+                                    py,
+                                    size * 0.5,
+                                    hard,
+                                    0.95,
+                                    fg,
+                                    false,
+                                    sub == 2,
+                                );
                             }
                             st.editor_rt.last_stroke_px = Some((px, py));
                         }
@@ -739,7 +910,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             if let Some((ox, oy)) = st.editor_rt.clone_offset
                                 && let Some(ls) = &mut st.layer_stack
                             {
-                                ls.clone_dab(px, py, px + ox as f32, py + oy as f32, size * 0.5, 0.9);
+                                ls.clone_dab(
+                                    px,
+                                    py,
+                                    px + ox as f32,
+                                    py + oy as f32,
+                                    size * 0.5,
+                                    0.9,
+                                );
                             }
                         }
                         9 => {
@@ -749,13 +927,25 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         10 if sub == 0 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.stroke_segment(lx, ly, px, py, size * 0.5, hardness, 0.9, [0, 0, 0, 0], true, false);
+                                ls.stroke_segment(
+                                    lx,
+                                    ly,
+                                    px,
+                                    py,
+                                    size * 0.5,
+                                    hardness,
+                                    0.9,
+                                    [0, 0, 0, 0],
+                                    true,
+                                    false,
+                                );
                             }
                             st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         11 if sub == 0 => {
                             let (sx, sy) = st.editor_rt.start_px;
-                            st.editor_rt.drag_line = Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                            st.editor_rt.drag_line =
+                                Some((sx.round() as u32, sy.round() as u32, ux, uy));
                         }
                         12 => {
                             if let Some(ls) = &mut st.layer_stack {
@@ -773,7 +963,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 }
                 2 => {
                     // Pointer UP (commit drag geometry!)
-                    if !st.editor_rt.dragging { return; }
+                    if !st.editor_rt.dragging {
+                        return;
+                    }
                     st.editor_rt.dragging = false;
                     let (sx, sy) = st.editor_rt.start_px;
                     let (sxu, syu) = (sx.round() as u32, sy.round() as u32);
@@ -833,7 +1025,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_pen_action(move |act| {
             let Ok(mut st) = s.lock() else { return };
-            if !ensure_layer_stack(&mut st) { return; }
+            if !ensure_layer_stack(&mut st) {
+                return;
+            }
             let pts = st.editor_rt.pen_pts.clone();
             if act == 2 {
                 st.editor_rt.pen_pts.clear();
@@ -854,29 +1048,43 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     set_status(&w, "Filled vector Pen path");
                 }
             }
-            push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+            push_layer_composite(
+                &w,
+                &st,
+                w.upgrade().is_some_and(|u| u.get_editor_quick_mask()),
+            );
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_crop_action(move |act| {
             let Ok(mut st) = s.lock() else { return };
-            if act == 0 && let Some((x0, y0, x1, y1)) = st.editor_rt.crop_frame.take() {
-                if let Some(ls) = &mut st.layer_stack && ls.crop_all_layers(x0, y0, x1, y1) {
+            if act == 0
+                && let Some((x0, y0, x1, y1)) = st.editor_rt.crop_frame.take()
+            {
+                if let Some(ls) = &mut st.layer_stack
+                    && ls.crop_all_layers(x0, y0, x1, y1)
+                {
                     set_status(&w, format!("Cropped canvas to {}×{}", ls.width, ls.height));
                 }
             } else {
                 st.editor_rt.crop_frame = None;
                 set_status(&w, "Crop cancelled");
             }
-            push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+            push_layer_composite(
+                &w,
+                &st,
+                w.upgrade().is_some_and(|u| u.get_editor_quick_mask()),
+            );
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_select_action(move |act| {
             let Ok(mut st) = s.lock() else { return };
-            if !ensure_layer_stack(&mut st) { return; }
+            if !ensure_layer_stack(&mut st) {
+                return;
+            }
             let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
             match act {
                 0 => {
@@ -895,7 +1103,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     let copied = st.layer_stack.as_ref().and_then(LayerStack::copy_selection);
                     if let Some(clip) = copied {
                         let _ = copy_rgba_to_clipboard(clip.width, clip.height, &clip.rgba);
-                        set_status(&w, format!("Copied {}×{} selection (Ctrl+V / Ctrl+Shift+V)", clip.width, clip.height));
+                        set_status(
+                            &w,
+                            format!(
+                                "Copied {}×{} selection (Ctrl+V / Ctrl+Shift+V)",
+                                clip.width, clip.height
+                            ),
+                        );
                         st.editor_rt.clipboard = Some(clip);
                     } else {
                         set_status(&w, "Nothing selected to copy");
@@ -905,7 +1119,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     let cut = st.layer_stack.as_mut().and_then(LayerStack::cut_selection);
                     if let Some(clip) = cut {
                         let _ = copy_rgba_to_clipboard(clip.width, clip.height, &clip.rgba);
-                        set_status(&w, format!("Cut {}×{} selection (Ctrl+Shift+V to Paste in Place)", clip.width, clip.height));
+                        set_status(
+                            &w,
+                            format!(
+                                "Cut {}×{} selection (Ctrl+Shift+V to Paste in Place)",
+                                clip.width, clip.height
+                            ),
+                        );
                         st.editor_rt.clipboard = Some(clip);
                     } else {
                         set_status(&w, "Nothing selected to cut");
@@ -924,13 +1144,25 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             ui.set_editor_sub_tool(0);
                         }
                         st.editor_rt.brush_cursor = None;
-                        set_status(&w, if in_place {
-                            format!("Pasted {}×{} in place — Move tool active", clip.width, clip.height)
-                        } else {
-                            format!("Pasted {}×{} on new layer — drag to move", clip.width, clip.height)
-                        });
+                        set_status(
+                            &w,
+                            if in_place {
+                                format!(
+                                    "Pasted {}×{} in place — Move tool active",
+                                    clip.width, clip.height
+                                )
+                            } else {
+                                format!(
+                                    "Pasted {}×{} on new layer — drag to move",
+                                    clip.width, clip.height
+                                )
+                            },
+                        );
                     } else {
-                        set_status(&w, "Selection clipboard empty — Copy (Ctrl+C) or Cut (Ctrl+X) first");
+                        set_status(
+                            &w,
+                            "Selection clipboard empty — Copy (Ctrl+C) or Cut (Ctrl+X) first",
+                        );
                     }
                 }
                 6 => {
@@ -972,7 +1204,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_toggle_quick_mask(move || {
             if let Ok(st) = s.lock() {
-                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+                push_layer_composite(
+                    &w,
+                    &st,
+                    w.upgrade().is_some_and(|u| u.get_editor_quick_mask()),
+                );
             }
         });
     }
@@ -984,8 +1220,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             ensure_layer_stack(&mut st);
             if st.editor_rt.cp_swatches.is_empty() {
                 st.editor_rt.cp_swatches = vec![
-                    [242, 107, 33], [0, 0, 0], [255, 255, 255], [239, 68, 68],
-                    [34, 197, 94], [59, 130, 246], [234, 179, 8], [168, 85, 247],
+                    [242, 107, 33],
+                    [0, 0, 0],
+                    [255, 255, 255],
+                    [239, 68, 68],
+                    [34, 197, 94],
+                    [59, 130, 246],
+                    [234, 179, 8],
+                    [168, 85, 247],
                 ];
             }
             let c = st.layer_stack.as_ref().map_or([242, 107, 33, 255], |ls| {
@@ -1031,7 +1273,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_cp_hex_submitted(move |raw| {
             if let Some(rgb_u32) = crate::theme_engine::parse_hex_rgb(raw.as_str()) {
-                let rgb = [((rgb_u32 >> 16) & 0xFF) as u8, ((rgb_u32 >> 8) & 0xFF) as u8, (rgb_u32 & 0xFF) as u8];
+                let rgb = [
+                    ((rgb_u32 >> 16) & 0xFF) as u8,
+                    ((rgb_u32 >> 8) & 0xFF) as u8,
+                    (rgb_u32 & 0xFF) as u8,
+                ];
                 let (h, sa, v) = crate::color_math::rgb_to_hsv(rgb);
                 if let Ok(mut st) = s.lock() {
                     st.editor_rt.cp_hue = h;
@@ -1048,8 +1294,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_cp_add_swatch(move || {
             let Ok(mut st) = s.lock() else { return };
-            let rgb = crate::color_math::hsv_to_rgb(st.editor_rt.cp_hue, st.editor_rt.cp_sat, st.editor_rt.cp_bri);
-            if st.editor_rt.cp_swatches.len() >= 14 { st.editor_rt.cp_swatches.remove(0); }
+            let rgb = crate::color_math::hsv_to_rgb(
+                st.editor_rt.cp_hue,
+                st.editor_rt.cp_sat,
+                st.editor_rt.cp_bri,
+            );
+            if st.editor_rt.cp_swatches.len() >= 14 {
+                st.editor_rt.cp_swatches.remove(0);
+            }
             st.editor_rt.cp_swatches.push(rgb);
             if let Some(ui) = w.upgrade() {
                 sync_cp_ui(&ui, &st.editor_rt, false);
@@ -1074,24 +1326,53 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_cp_confirm(move || {
             let Ok(mut st) = s.lock() else { return };
-            let rgb = crate::color_math::hsv_to_rgb(st.editor_rt.cp_hue, st.editor_rt.cp_sat, st.editor_rt.cp_bri);
+            let rgb = crate::color_math::hsv_to_rgb(
+                st.editor_rt.cp_hue,
+                st.editor_rt.cp_sat,
+                st.editor_rt.cp_bri,
+            );
             let editing_bg = st.editor_rt.cp_editing_bg;
-            if ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
-                if editing_bg { ls.bg_color = [rgb[0], rgb[1], rgb[2], 255]; }
-                else { ls.fg_color = [rgb[0], rgb[1], rgb[2], 255]; }
+            if ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
+                if editing_bg {
+                    ls.bg_color = [rgb[0], rgb[1], rgb[2], 255];
+                } else {
+                    ls.fg_color = [rgb[0], rgb[1], rgb[2], 255];
+                }
             }
             if let Some(ui) = w.upgrade() {
                 ui.set_show_color_picker(false);
                 push_layer_composite(&w, &st, ui.get_editor_quick_mask());
             }
-            set_status(&w, format!("Set {} color to #{:02X}{:02X}{:02X}", if editing_bg { "background" } else { "foreground" }, rgb[0], rgb[1], rgb[2]));
+            set_status(
+                &w,
+                format!(
+                    "Set {} color to #{:02X}{:02X}{:02X}",
+                    if editing_bg {
+                        "background"
+                    } else {
+                        "foreground"
+                    },
+                    rgb[0],
+                    rgb[1],
+                    rgb[2]
+                ),
+            );
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_undo(move || {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && let Some(lbl) = ls.undo() {
-                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+                && let Some(lbl) = ls.undo()
+            {
+                push_layer_composite(
+                    &w,
+                    &st,
+                    w.upgrade().is_some_and(|u| u.get_editor_quick_mask()),
+                );
                 set_status(&w, format!("Undid: {lbl}"));
             }
         });
@@ -1099,8 +1380,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_redo(move || {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && let Some(lbl) = ls.redo() {
-                push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+                && let Some(lbl) = ls.redo()
+            {
+                push_layer_composite(
+                    &w,
+                    &st,
+                    w.upgrade().is_some_and(|u| u.get_editor_quick_mask()),
+                );
                 set_status(&w, format!("Redid: {lbl}"));
             }
         });
@@ -1108,7 +1396,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_add_layer(move || {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 let n = ls.layers.len() + 1;
                 ls.add_layer(&format!("Layer {n}"));
                 push_layer_composite(&w, &st, false);
@@ -1119,7 +1410,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_dup(move || {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 ls.duplicate_active_layer();
                 push_layer_composite(&w, &st, false);
             }
@@ -1128,7 +1422,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_del(move || {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && ls.delete_active_layer() {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+                && ls.delete_active_layer()
+            {
                 push_layer_composite(&w, &st, false);
             }
         });
@@ -1136,7 +1433,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_flatten(move || {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
                 ls.flatten_layers();
                 push_layer_composite(&w, &st, false);
                 set_status(&w, "Flattened all visible layers");
@@ -1146,7 +1445,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_move(move |d| {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack && ls.move_active_layer(d) {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+                && ls.move_active_layer(d)
+            {
                 push_layer_composite(&w, &st, false);
             }
         });
@@ -1154,9 +1456,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_select(move |idx| {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
                 let i = usize::try_from(idx.max(0)).unwrap_or(0);
-                if i < ls.layers.len() { ls.active_index = i; }
+                if i < ls.layers.len() {
+                    ls.active_index = i;
+                }
                 push_layer_composite(&w, &st, false);
             }
         });
@@ -1164,9 +1470,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_toggle_vis(move |idx| {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
                 let i = usize::try_from(idx.max(0)).unwrap_or(0);
-                if let Some(l) = ls.layers.get_mut(i) { l.visible = !l.visible; }
+                if let Some(l) = ls.layers.get_mut(i) {
+                    l.visible = !l.visible;
+                }
                 push_layer_composite(&w, &st, false);
             }
         });
@@ -1174,8 +1484,12 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_opacity_changed(move |v| {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
-                if let Some(l) = ls.layers.get_mut(ls.active_index) { l.opacity = v.clamp(0.0, 1.0); }
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
+                if let Some(l) = ls.layers.get_mut(ls.active_index) {
+                    l.opacity = v.clamp(0.0, 1.0);
+                }
                 push_layer_composite(&w, &st, false);
             }
         });
@@ -1183,7 +1497,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_layer_cycle_blend(move || {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
                 if let Some(l) = ls.layers.get_mut(ls.active_index) {
                     let next = (blend_mode_to_index(l.blend_mode) + 1) % 27;
                     l.blend_mode = blend_mode_from_index(next);
@@ -1195,7 +1511,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_draw_shape(move |shape_idx| {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 let fg = ls.fg_color;
                 ls.add_layer("Shape Layer");
                 ls.push_undo("Draw Shape");
@@ -1213,10 +1532,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_apply_gradient(move || {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 let (fg, bg) = (ls.fg_color, ls.bg_color);
                 ls.add_layer("Gradient Fill");
-                if let Some(l) = ls.layers.get_mut(ls.active_index) { l.opacity = 0.45; }
+                if let Some(l) = ls.layers.get_mut(ls.active_index) {
+                    l.opacity = 0.45;
+                }
                 ls.push_undo("Gradient Fill");
                 ls.fill_linear_gradient(fg, bg, true);
                 push_layer_composite(&w, &st, false);
@@ -1232,7 +1556,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 3 => PathfinderOp::Exclude,
                 _ => PathfinderOp::Union,
             };
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
                 if ls.apply_pathfinder_top_two(p_op) {
                     push_layer_composite(&w, &st, false);
                     set_status(&w, format!("Applied Pathfinder {p_op:?} to top 2 layers"));
@@ -1245,7 +1571,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_clear_selection(move || {
-            if let Ok(mut st) = s.lock() && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
                 ls.selection = None;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
@@ -1258,7 +1586,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         // Arrow keys in Edit mode nudge active layer content (NEVER cycle next/prev photo!).
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_nudge(move |dx, dy| {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 ls.push_undo("Nudge Layer");
                 ls.translate_active_layer(dx, dy);
                 let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
@@ -1271,13 +1602,27 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         // Fast modifier: Alt+Backspace fills Foreground; Ctrl+Backspace fills Background!
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_fill_color(move |is_fg| {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 let col = if is_fg { ls.fg_color } else { ls.bg_color };
-                ls.push_undo(if is_fg { "Fill Foreground" } else { "Fill Background" });
+                ls.push_undo(if is_fg {
+                    "Fill Foreground"
+                } else {
+                    "Fill Background"
+                });
                 ls.fill_with_color(col);
                 let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
                 push_layer_composite(&w, &st, qm);
-                set_status(&w, if is_fg { "Filled with Foreground color" } else { "Filled with Background color" });
+                set_status(
+                    &w,
+                    if is_fg {
+                        "Filled with Foreground color"
+                    } else {
+                        "Filled with Background color"
+                    },
+                );
             }
         });
     }
@@ -1285,8 +1630,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         // Dedicated Edit Topbar Revert button — resets LayerStack cleanly to untouched original.
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_revert(move || {
-            if let Ok(mut st) = s.lock() && let Some(disp) = &st.display_bitmap {
-                st.layer_stack = Some(LayerStack::from_background(disp.width, disp.height, disp.rgba.clone()));
+            if let Ok(mut st) = s.lock()
+                && let Some(disp) = &st.display_bitmap
+            {
+                st.layer_stack = Some(LayerStack::from_background(
+                    disp.width,
+                    disp.height,
+                    disp.rgba.clone(),
+                ));
                 st.editor_rt = EditorRuntime::default();
                 push_layer_composite(&w, &st, false);
                 set_status(&w, "Reverted Edit canvas to untouched original");
@@ -1306,7 +1657,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_swap_colors(move || {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 std::mem::swap(&mut ls.fg_color, &mut ls.bg_color);
                 push_layer_composite(&w, &st, false);
             }
@@ -1315,7 +1669,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_reset_colors(move || {
-            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+            if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &mut st.layer_stack
+            {
                 ls.fg_color = [242, 107, 33, 255];
                 ls.bg_color = [255, 255, 255, 255];
                 push_layer_composite(&w, &st, false);
@@ -1325,28 +1682,83 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_save_rpx(move || {
-            let Some(dest) = rfd::FileDialog::new().set_file_name("project.rpx").pick_folder() else { return };
-            let res = if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &st.layer_stack { ls.save_rpx(&dest) } else { return };
-            set_status(&w, match res { Ok(()) => "Saved .rpx bundle".to_owned(), Err(e) => format!("RPX failed: {e}") });
+            let Some(dest) = rfd::FileDialog::new()
+                .set_file_name("project.rpx")
+                .pick_folder()
+            else {
+                return;
+            };
+            let res = if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &st.layer_stack
+            {
+                ls.save_rpx(&dest)
+            } else {
+                return;
+            };
+            set_status(
+                &w,
+                match res {
+                    Ok(()) => "Saved .rpx bundle".to_owned(),
+                    Err(e) => format!("RPX failed: {e}"),
+                },
+            );
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_export_svg(move || {
-            let Some(dest) = rfd::FileDialog::new().add_filter("SVG", &["svg"]).set_file_name("layers.svg").save_file() else { return };
-            let res = if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &st.layer_stack { ls.export_svg(&dest) } else { return };
-            set_status(&w, match res { Ok(()) => "Exported SVG vector layers".to_owned(), Err(e) => format!("SVG failed: {e}") });
+            let Some(dest) = rfd::FileDialog::new()
+                .add_filter("SVG", &["svg"])
+                .set_file_name("layers.svg")
+                .save_file()
+            else {
+                return;
+            };
+            let res = if let Ok(mut st) = s.lock()
+                && ensure_layer_stack(&mut st)
+                && let Some(ls) = &st.layer_stack
+            {
+                ls.export_svg(&dest)
+            } else {
+                return;
+            };
+            set_status(
+                &w,
+                match res {
+                    Ok(()) => "Exported SVG vector layers".to_owned(),
+                    Err(e) => format!("SVG failed: {e}"),
+                },
+            );
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_export_pdf(move || {
-            let Some(dest) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name("export.pdf").save_file() else { return };
+            let Some(dest) = rfd::FileDialog::new()
+                .add_filter("PDF", &["pdf"])
+                .set_file_name("export.pdf")
+                .save_file()
+            else {
+                return;
+            };
             let data = s.lock().ok().and_then(|mut st| {
-                if ensure_layer_stack(&mut st) { st.layer_stack.as_ref().map(|ls| (ls.width, ls.height, ls.composite_rgba())) } else { None }
+                if ensure_layer_stack(&mut st) {
+                    st.layer_stack
+                        .as_ref()
+                        .map(|ls| (ls.width, ls.height, ls.composite_rgba()))
+                } else {
+                    None
+                }
             });
             if let Some((iw, ih, rgba)) = data {
-                set_status(&w, match export_image_pdf(&dest, iw, ih, &rgba) { Ok(()) => "Exported composite PDF".to_owned(), Err(e) => format!("PDF failed: {e}") });
+                set_status(
+                    &w,
+                    match export_image_pdf(&dest, iw, ih, &rgba) {
+                        Ok(()) => "Exported composite PDF".to_owned(),
+                        Err(e) => format!("PDF failed: {e}"),
+                    },
+                );
             }
         });
     }
@@ -1355,39 +1767,83 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_create_select_template(move |idx| {
-            if let Ok(mut st) = s.lock() { st.create_tpl_idx = idx.max(0) as usize; st.create_custom_tpl = None; }
+            if let Ok(mut st) = s.lock() {
+                st.create_tpl_idx = idx.max(0) as usize;
+                st.create_custom_tpl = None;
+            }
             render_create_preview(&w, &s);
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_create_add_photos(move || {
-            let Some(files) = rfd::FileDialog::new().add_filter("Images", &["jpg","jpeg","png","webp","bmp","tif","tiff"]).pick_files() else { return };
-            let loaded: Vec<_> = files.into_iter().take(9).filter_map(|p| rustyphotos_codec::decode_thumbnail(&p, 640).ok()).collect();
+            let Some(files) = rfd::FileDialog::new()
+                .add_filter(
+                    "Images",
+                    &["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"],
+                )
+                .pick_files()
+            else {
+                return;
+            };
+            let loaded: Vec<_> = files
+                .into_iter()
+                .take(9)
+                .filter_map(|p| rustyphotos_codec::decode_thumbnail(&p, 640).ok())
+                .collect();
             let count = loaded.len();
-            if let Ok(mut st) = s.lock() { st.create_photos = loaded; }
-            if let Some(ui) = w.upgrade() { ui.set_create_status_note(SharedString::from(format!("Loaded {count} local photo(s)."))); }
+            if let Ok(mut st) = s.lock() {
+                st.create_photos = loaded;
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_create_status_note(SharedString::from(format!(
+                    "Loaded {count} local photo(s)."
+                )));
+            }
             render_create_preview(&w, &s);
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_create_export_png(move || {
-            let Some(dest) = rfd::FileDialog::new().add_filter("PNG", &["png"]).add_filter("JPEG", &["jpg","jpeg"]).set_file_name("rustyphotos-creation.png").save_file() else { return };
-            let rendered = s.lock().ok().map(|st| render_template(&active_create_template(&st), &st.create_photos, 1.0));
+            let Some(dest) = rfd::FileDialog::new()
+                .add_filter("PNG", &["png"])
+                .add_filter("JPEG", &["jpg", "jpeg"])
+                .set_file_name("rustyphotos-creation.png")
+                .save_file()
+            else {
+                return;
+            };
+            let rendered = s
+                .lock()
+                .ok()
+                .map(|st| render_template(&active_create_template(&st), &st.create_photos, 1.0));
             if let Some((cw, ch, rgba)) = rendered {
-                set_status(&w, match save_rgba_copy(&dest, cw, ch, &rgba) { Ok(()) => "Exported Create Studio image".to_owned(), Err(e) => format!("Export failed: {e}") });
+                set_status(
+                    &w,
+                    match save_rgba_copy(&dest, cw, ch, &rgba) {
+                        Ok(()) => "Exported Create Studio image".to_owned(),
+                        Err(e) => format!("Export failed: {e}"),
+                    },
+                );
             }
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_create_import_template(move || {
-            let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { return };
+            let Some(p) = rfd::FileDialog::new()
+                .add_filter("JSON", &["json"])
+                .pick_file()
+            else {
+                return;
+            };
             match import_template_json(&p) {
                 Ok(tpl) => {
                     let name = tpl.name.clone();
-                    if let Ok(mut st) = s.lock() { st.create_custom_tpl = Some(tpl); }
+                    if let Ok(mut st) = s.lock() {
+                        st.create_custom_tpl = Some(tpl);
+                    }
                     render_create_preview(&w, &s);
                     set_status(&w, format!("Imported template: {name}"));
                 }
@@ -1398,10 +1854,22 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_create_export_template(move || {
-            let Some(dest) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("template.json").save_file() else { return };
+            let Some(dest) = rfd::FileDialog::new()
+                .add_filter("JSON", &["json"])
+                .set_file_name("template.json")
+                .save_file()
+            else {
+                return;
+            };
             let tpl = s.lock().ok().map(|st| active_create_template(&st));
             if let Some(t) = tpl {
-                set_status(&w, match export_template_json(&t, &dest) { Ok(()) => "Saved JSON template".to_owned(), Err(e) => format!("Save failed: {e}") });
+                set_status(
+                    &w,
+                    match export_template_json(&t, &dest) {
+                        Ok(()) => "Saved JSON template".to_owned(),
+                        Err(e) => format!("Save failed: {e}"),
+                    },
+                );
             }
         });
     }
@@ -1410,48 +1878,97 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_forensic_overlay(move |kind| {
-            let input = s.lock().ok().and_then(|st| st.display_bitmap.as_ref().map(|d| (d.width, d.height, d.rgba.clone())));
+            let input = s.lock().ok().and_then(|st| {
+                st.display_bitmap
+                    .as_ref()
+                    .map(|d| (d.width, d.height, d.rgba.clone()))
+            });
             let Some((iw, ih, rgba)) = input else { return };
-            let label = match kind { 1 => "ELA", 2 => "Noise", 3 => "Bit-plane", 4 => "Clone", _ => "Original" };
+            let label = match kind {
+                1 => "ELA",
+                2 => "Noise",
+                3 => "Bit-plane",
+                4 => "Clone",
+                _ => "Original",
+            };
             if kind == 0 {
                 if let Some(ui) = w.upgrade() {
                     ui.set_current_image(to_slint_img(iw, ih, &rgba));
                     ui.set_forensic_overlay_label(SharedString::from(label));
-                    ui.set_forensic_case_status(SharedString::from("Viewing original read-only image"));
+                    ui.set_forensic_case_status(SharedString::from(
+                        "Viewing original read-only image",
+                    ));
                 }
                 return;
             }
             let w_bg = w.clone();
-            let _ = thread::Builder::new().name("rustyphotos-forensic-vis".to_owned()).spawn(move || {
-                let (out_rgba, note) = match kind {
-                    1 => match compute_ela_rgba(iw, ih, &rgba, 16.0) { Ok(b) => (b, "ELA Q90 indicator (not proof)".to_owned()), Err(e) => (rgba, format!("ELA failed: {e}")) },
-                    2 => (compute_noise_map_rgba(iw, ih, &rgba), "Noise residual indicator (not proof)".to_owned()),
-                    3 => (extract_channel_bitplane(&rgba, 0, 0), "Red LSB (bit 0) plane indicator".to_owned()),
-                    4 => { let (b, g) = compute_clone_heatmap_rgba(iw, ih, &rgba); (b, format!("Clone indicator: {g} matching 8×8 group(s) (not proof)")) },
-                    _ => (rgba, "Original".to_owned()),
-                };
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = w_bg.upgrade() {
-                        ui.set_current_image(to_slint_img(iw, ih, &out_rgba));
-                        ui.set_forensic_overlay_label(SharedString::from(label));
-                        ui.set_forensic_case_status(SharedString::from(note));
-                    }
+            let _ = thread::Builder::new()
+                .name("rustyphotos-forensic-vis".to_owned())
+                .spawn(move || {
+                    let (out_rgba, note) = match kind {
+                        1 => match compute_ela_rgba(iw, ih, &rgba, 16.0) {
+                            Ok(b) => (b, "ELA Q90 indicator (not proof)".to_owned()),
+                            Err(e) => (rgba, format!("ELA failed: {e}")),
+                        },
+                        2 => (
+                            compute_noise_map_rgba(iw, ih, &rgba),
+                            "Noise residual indicator (not proof)".to_owned(),
+                        ),
+                        3 => (
+                            extract_channel_bitplane(&rgba, 0, 0),
+                            "Red LSB (bit 0) plane indicator".to_owned(),
+                        ),
+                        4 => {
+                            let (b, g) = compute_clone_heatmap_rgba(iw, ih, &rgba);
+                            (
+                                b,
+                                format!("Clone indicator: {g} matching 8×8 group(s) (not proof)"),
+                            )
+                        }
+                        _ => (rgba, "Original".to_owned()),
+                    };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w_bg.upgrade() {
+                            ui.set_current_image(to_slint_img(iw, ih, &out_rgba));
+                            ui.set_forensic_overlay_label(SharedString::from(label));
+                            ui.set_forensic_case_status(SharedString::from(note));
+                        }
+                    });
                 });
-            });
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_forensic_export_pdf(move || {
-            let Some(dest) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name("forensic-report.pdf").save_file() else { return };
+            let Some(dest) = rfd::FileDialog::new()
+                .add_filter("PDF", &["pdf"])
+                .set_file_name("forensic-report.pdf")
+                .save_file()
+            else {
+                return;
+            };
             let info = s.lock().ok().and_then(|st| {
                 let rep = st.forensic_report.as_ref()?;
-                let name = st.active_path.as_ref()?.file_name()?.to_string_lossy().into_owned();
+                let name = st
+                    .active_path
+                    .as_ref()?
+                    .file_name()?
+                    .to_string_lossy()
+                    .into_owned();
                 Some((name.clone(), rep.sha256.clone(), rep.to_plain_text(&name)))
             });
             if let Some((name, sha, text)) = info {
-                match export_text_report_pdf(&dest, &format!("RustyPhotos v1.8.0 Forensic — {name}"), &text) {
-                    Ok(()) => { if let Some(l) = case_log_path() { let _ = append_case_log(&l, &name, &sha, "export_report_pdf"); } set_status(&w, "Exported forensic PDF report"); }
+                match export_text_report_pdf(
+                    &dest,
+                    &format!("RustyPhotos v1.8.0 Forensic — {name}"),
+                    &text,
+                ) {
+                    Ok(()) => {
+                        if let Some(l) = case_log_path() {
+                            let _ = append_case_log(&l, &name, &sha, "export_report_pdf");
+                        }
+                        set_status(&w, "Exported forensic PDF report");
+                    }
                     Err(e) => set_status(&w, format!("PDF failed: {e}")),
                 }
             }
@@ -1466,51 +1983,97 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 let name = st.active_path.as_ref()?.file_name()?.to_string_lossy().into_owned();
                 Some((name.clone(), rep.sha256.clone(), serde_json::json!({ "app_version": crate::updater::CURRENT_VERSION, "file_name": name, "sha256": rep.sha256, "blake3": rep.blake3, "bytes": rep.byte_size, "magic": rep.detected_magic, "entropy": rep.shannon_entropy, "trailing": rep.trailing_bytes, "markers": rep.markers_found })))
             });
-            if let Some((name, sha, val)) = info {
-                if let Ok(j) = serde_json::to_string_pretty(&val) && fs::write(&dest, j).is_ok() {
-                    if let Some(l) = case_log_path() { let _ = append_case_log(&l, &name, &sha, "export_report_json"); }
-                    set_status(&w, "Exported forensic JSON report");
+            if let Some((name, sha, val)) = info
+                && let Ok(j) = serde_json::to_string_pretty(&val)
+                && fs::write(&dest, j).is_ok()
+            {
+                if let Some(l) = case_log_path() {
+                    let _ = append_case_log(&l, &name, &sha, "export_report_json");
                 }
+                set_status(&w, "Exported forensic JSON report");
             }
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_forensic_batch_hash(move || {
-            let paths: Vec<PathBuf> = s.lock().ok().map(|st| st.folder_items.iter().map(|e| e.path.clone()).collect()).unwrap_or_default();
-            if paths.is_empty() { return; }
-            let Some(dest) = rfd::FileDialog::new().add_filter("SHA-256", &["txt"]).set_file_name("SHA256SUMS-folder.txt").save_file() else { return };
+            let paths: Vec<PathBuf> = s
+                .lock()
+                .ok()
+                .map(|st| st.folder_items.iter().map(|e| e.path.clone()).collect())
+                .unwrap_or_default();
+            if paths.is_empty() {
+                return;
+            }
+            let Some(dest) = rfd::FileDialog::new()
+                .add_filter("SHA-256", &["txt"])
+                .set_file_name("SHA256SUMS-folder.txt")
+                .save_file()
+            else {
+                return;
+            };
             let w_bg = w.clone();
-            let _ = thread::Builder::new().name("rustyphotos-batch-hash".to_owned()).spawn(move || {
-                let mut out = String::new();
-                for p in &paths {
-                    if let Ok(bytes) = fs::read(p) {
-                        let mut h = String::with_capacity(64);
-                        for b in Sha256::digest(&bytes) { let _ = write!(h, "{b:02x}"); }
-                        let _ = writeln!(out, "{h} *{}", p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+            let _ = thread::Builder::new()
+                .name("rustyphotos-batch-hash".to_owned())
+                .spawn(move || {
+                    let mut out = String::new();
+                    for p in &paths {
+                        if let Ok(bytes) = fs::read(p) {
+                            let mut h = String::with_capacity(64);
+                            for b in Sha256::digest(&bytes) {
+                                let _ = write!(h, "{b:02x}");
+                            }
+                            let _ = writeln!(
+                                out,
+                                "{h} *{}",
+                                p.file_name()
+                                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+                            );
+                        }
                     }
-                }
-                let ok = fs::write(&dest, out).is_ok();
-                let cnt = paths.len();
-                let _ = slint::invoke_from_event_loop(move || set_status(&w_bg, if ok { format!("Batch hashed {cnt} files") } else { "Failed writing manifest".to_owned() }));
-            });
+                    let ok = fs::write(&dest, out).is_ok();
+                    let cnt = paths.len();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        set_status(
+                            &w_bg,
+                            if ok {
+                                format!("Batch hashed {cnt} files")
+                            } else {
+                                "Failed writing manifest".to_owned()
+                            },
+                        );
+                    });
+                });
         });
     }
     {
         let w = weak.clone();
         ui.on_forensic_verify_log(move || {
             let Some(log) = case_log_path() else { return };
-            let msg = if !log.exists() { "Case log clean (no entries yet)" } else if verify_case_log(&log) { "Case log SHA-256 chain VERIFIED" } else { "WARNING: Case log tampered!" };
-            if let Some(ui) = w.upgrade() { ui.set_forensic_case_status(SharedString::from(msg)); }
+            let msg = if !log.exists() {
+                "Case log clean (no entries yet)"
+            } else if verify_case_log(&log) {
+                "Case log SHA-256 chain VERIFIED"
+            } else {
+                "WARNING: Case log tampered!"
+            };
+            if let Some(ui) = w.upgrade() {
+                ui.set_forensic_case_status(SharedString::from(msg));
+            }
             set_status(&w, msg);
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_ai_import_pack(move || {
-            let Some(dir) = rfd::FileDialog::new().pick_folder() else { return };
+            let Some(dir) = rfd::FileDialog::new().pick_folder() else {
+                return;
+            };
             let msg = match install_verified_pack(&dir) {
-                Ok(m) => format!("Verified & installed '{}' ({}, SHA-256 OK).", m.id, m.license),
+                Ok(m) => format!(
+                    "Verified & installed '{}' ({}, SHA-256 OK).",
+                    m.id, m.license
+                ),
                 Err(e) => e,
             };
             let rt = inspect_runtime_status();
@@ -1530,7 +2093,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             if let Some(ui) = w.upgrade() {
                 ui.set_ai_runtime_summary(SharedString::from(&rt.summary));
                 let detail = if rt.installed_packs.is_empty() {
-                    "No verified packs installed yet. Viewer & Gallery run 100% pure Rust.".to_owned()
+                    "No verified packs installed yet. Viewer & Gallery run 100% pure Rust."
+                        .to_owned()
                 } else {
                     let names: Vec<String> = rt
                         .installed_packs
@@ -1641,7 +2205,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_memories_cancel(move || {
-            if let Ok(st) = s.lock() && let Some(tok) = &st.memories_cancel {
+            if let Ok(st) = s.lock()
+                && let Some(tok) = &st.memories_cancel
+            {
                 tok.cancel();
             }
             if let Some(ui) = w.upgrade() {
@@ -1672,7 +2238,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 st.memories_hidden.reset_all();
             }
             if let Some(ui) = w.upgrade() {
-                ui.set_memories_status(SharedString::from("Hidden memories restored — click Build Memories to rebuild."));
+                ui.set_memories_status(SharedString::from(
+                    "Hidden memories restored — click Build Memories to rebuild.",
+                ));
             }
             set_status(&w, "Restored all hidden memories");
         });
@@ -1686,14 +2254,18 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let Some((title, paths)) = s.lock().ok().and_then(|st| {
                 let c = st.memory_cards.get(usize::try_from(idx.max(0)).ok()?)?;
                 Some((c.title.clone(), c.photo_paths.clone()))
-            }) else { return };
+            }) else {
+                return;
+            };
             let mut slides = Vec::with_capacity(paths.len().min(24));
             for p in paths.iter().take(24) {
                 if let Ok((sw, sh, rgba)) = decode_thumbnail(p, 1280) {
                     slides.push((sw, sh, rgba));
                 }
             }
-            if slides.is_empty() { return; }
+            if slides.is_empty() {
+                return;
+            }
             if let Ok(mut st) = s.lock() {
                 st.recap_rt = RecapRuntime {
                     title: title.clone(),
@@ -1717,24 +2289,29 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             }
             push_recap_frame(&w, &s);
             let (wt, st_t) = (w.clone(), Arc::clone(&s));
-            t.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
-                let advance = {
-                    let Ok(mut st) = st_t.lock() else { return };
-                    if !st.recap_rt.playing || st.recap_rt.slides.is_empty() {
-                        return;
+            t.start(
+                TimerMode::Repeated,
+                std::time::Duration::from_millis(50),
+                move || {
+                    let advance = {
+                        let Ok(mut st) = st_t.lock() else { return };
+                        if !st.recap_rt.playing || st.recap_rt.slides.is_empty() {
+                            return;
+                        }
+                        let dur = st.recap_rt.slide_duration_sec.max(1.2);
+                        st.recap_rt.slide_progress += 0.05 / dur;
+                        if st.recap_rt.slide_progress >= 1.0 {
+                            st.recap_rt.slide_progress = 0.0;
+                            st.recap_rt.slide_idx =
+                                (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
+                        }
+                        true
+                    };
+                    if advance {
+                        push_recap_frame(&wt, &st_t);
                     }
-                    let dur = st.recap_rt.slide_duration_sec.max(1.2);
-                    st.recap_rt.slide_progress += 0.05 / dur;
-                    if st.recap_rt.slide_progress >= 1.0 {
-                        st.recap_rt.slide_progress = 0.0;
-                        st.recap_rt.slide_idx = (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
-                    }
-                    true
-                };
-                if advance {
-                    push_recap_frame(&wt, &st_t);
-                }
-            });
+                },
+            );
         });
     }
     {
@@ -1743,14 +2320,20 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let playing = if let Ok(mut st) = s.lock() {
                 st.recap_rt.playing = !st.recap_rt.playing;
                 st.recap_rt.playing
-            } else { false };
-            if let Some(ui) = w.upgrade() { ui.set_recap_playing(playing); }
+            } else {
+                false
+            };
+            if let Some(ui) = w.upgrade() {
+                ui.set_recap_playing(playing);
+            }
         });
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_recap_prev(move || {
-            if let Ok(mut st) = s.lock() && !st.recap_rt.slides.is_empty() {
+            if let Ok(mut st) = s.lock()
+                && !st.recap_rt.slides.is_empty()
+            {
                 let n = st.recap_rt.slides.len();
                 st.recap_rt.slide_idx = (st.recap_rt.slide_idx + n - 1) % n;
                 st.recap_rt.slide_progress = 0.0;
@@ -1761,7 +2344,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_recap_next(move || {
-            if let Ok(mut st) = s.lock() && !st.recap_rt.slides.is_empty() {
+            if let Ok(mut st) = s.lock()
+                && !st.recap_rt.slides.is_empty()
+            {
                 st.recap_rt.slide_idx = (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
                 st.recap_rt.slide_progress = 0.0;
             }
@@ -1771,19 +2356,32 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_recap_load_audio(move || {
-            let Some(p) = rfd::FileDialog::new().add_filter("PCM Audio", &["wav"]).pick_file() else { return };
+            let Some(p) = rfd::FileDialog::new()
+                .add_filter("PCM Audio", &["wav"])
+                .pick_file()
+            else {
+                return;
+            };
             match detect_beats_wav(&p, 1.5, 4.5) {
                 Ok(track) => {
                     let count = track.cut_times_sec.len();
-                    let avg = if count > 0 { (track.duration_sec / count as f32).clamp(1.5, 4.5) } else { 3.0 };
-                    let fname = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    let avg = if count > 0 {
+                        (track.duration_sec / count as f32).clamp(1.5, 4.5)
+                    } else {
+                        3.0
+                    };
+                    let fname = p
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                     if let Ok(mut st) = s.lock() {
                         st.recap_rt.audio_path = Some(p);
                         st.recap_rt.beat_cuts = track.cut_times_sec;
                         st.recap_rt.slide_duration_sec = avg;
                     }
                     if let Some(ui) = w.upgrade() {
-                        ui.set_recap_audio_label(SharedString::from(format!("{fname} ({count} beats · {avg:.1}s/slide)")));
+                        ui.set_recap_audio_label(SharedString::from(format!(
+                            "{fname} ({count} beats · {avg:.1}s/slide)"
+                        )));
                     }
                 }
                 Err(e) => {
@@ -1797,7 +2395,12 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_recap_export(move || {
-            let Some(dest) = rfd::FileDialog::new().set_file_name("rustyphotos-recap").pick_folder() else { return };
+            let Some(dest) = rfd::FileDialog::new()
+                .set_file_name("rustyphotos-recap")
+                .pick_folder()
+            else {
+                return;
+            };
             let (title, paths, audio, beats, cancel) = {
                 let Ok(mut st) = s.lock() else { return };
                 let tok = CancelToken::new();
@@ -1814,17 +2417,26 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ui.set_recap_export_status(SharedString::from("Exporting recap offline…"));
             }
             let w_bg = w.clone();
-            let _ = thread::Builder::new().name("rustyphotos-recap-export".to_owned()).spawn(move || {
-                let msg = match export_recap(&title, &paths, audio.as_deref(), &beats, &dest, &cancel) {
-                    Ok(m) | Err(m) => m,
-                };
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = w_bg.upgrade() {
-                        ui.set_recap_export_status(SharedString::from(&msg));
-                    }
-                    set_status(&w_bg, msg);
+            let _ = thread::Builder::new()
+                .name("rustyphotos-recap-export".to_owned())
+                .spawn(move || {
+                    let msg = match export_recap(
+                        &title,
+                        &paths,
+                        audio.as_deref(),
+                        &beats,
+                        &dest,
+                        &cancel,
+                    ) {
+                        Ok(m) | Err(m) => m,
+                    };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w_bg.upgrade() {
+                            ui.set_recap_export_status(SharedString::from(&msg));
+                        }
+                        set_status(&w_bg, msg);
+                    });
                 });
-            });
         });
     }
     {
@@ -1847,8 +2459,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_people_delete_all(move || {
-            if let Ok(mut st) = s.lock() { let _ = st.people_db.delete_all_face_data(); st.people_db = PeopleDb::default(); }
-            if let Some(ui) = w.upgrade() { ui.set_people_count_text(SharedString::from("All face data permanently deleted (0 records).")); }
+            if let Ok(mut st) = s.lock() {
+                let _ = st.people_db.delete_all_face_data();
+                st.people_db = PeopleDb::default();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_people_count_text(SharedString::from(
+                    "All face data permanently deleted (0 records).",
+                ));
+            }
             set_status(&w, "Deleted all local face data");
         });
     }
@@ -1858,7 +2477,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let offline = s.lock().ok().is_some_and(|st| st.prefs.offline_lock);
             let Some(ui) = w.upgrade() else { return };
             if let Err(msg) = check_network_allowed(offline, "Check for Updates") {
-                ui.set_show_url_preview(false); ui.set_update_phase(6); ui.set_update_status(SharedString::from(msg)); return;
+                ui.set_show_url_preview(false);
+                ui.set_update_phase(6);
+                ui.set_update_status(SharedString::from(msg));
+                return;
             }
             ui.set_url_preview_text(SharedString::from(updater_endpoints_preview(GITHUB_REPO)));
             ui.set_show_url_preview(true);
@@ -1869,10 +2491,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         ui.on_update_confirm_check(move || {
             let offline = s.lock().ok().is_some_and(|st| st.prefs.offline_lock);
             if let Err(msg) = check_network_allowed(offline, "Check for Updates") {
-                if let Some(ui) = w.upgrade() { ui.set_update_phase(6); ui.set_update_status(SharedString::from(msg)); }
+                if let Some(ui) = w.upgrade() {
+                    ui.set_update_phase(6);
+                    ui.set_update_status(SharedString::from(msg));
+                }
                 return;
             }
-            if let Some(ui) = w.upgrade() { ui.invoke_update_check(); }
+            if let Some(ui) = w.upgrade() {
+                ui.invoke_update_check();
+            }
         });
     }
 }
@@ -1895,20 +2522,36 @@ fn sync_cp_ui(ui: &MainWindow, rt: &EditorRuntime, regen_sv: bool) {
     ui.set_cp_m(m);
     ui.set_cp_y(y);
     ui.set_cp_k(k);
-    ui.set_cp_hex(SharedString::from(format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])));
-    let sw_cols: Vec<Color> = rt.cp_swatches.iter().map(|s| Color::from_rgb_u8(s[0], s[1], s[2])).collect();
+    ui.set_cp_hex(SharedString::from(format!(
+        "{:02x}{:02x}{:02x}",
+        rgb[0], rgb[1], rgb[2]
+    )));
+    let sw_cols: Vec<Color> = rt
+        .cp_swatches
+        .iter()
+        .map(|s| Color::from_rgb_u8(s[0], s[1], s[2]))
+        .collect();
     ui.set_cp_swatches(ModelRc::from(Rc::new(VecModel::from(sw_cols))));
 }
 
 fn active_create_template(st: &AppState) -> crate::create_studio::CreateTemplate {
-    if let Some(c) = &st.create_custom_tpl { return c.clone(); }
+    if let Some(c) = &st.create_custom_tpl {
+        return c.clone();
+    }
     let all = builtin_templates();
-    all.get(st.create_tpl_idx).cloned().unwrap_or_else(|| all[0].clone())
+    all.get(st.create_tpl_idx)
+        .cloned()
+        .unwrap_or_else(|| all[0].clone())
 }
 
 fn render_create_preview(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
-    let rendered = state.lock().ok().map(|st| render_template(&active_create_template(&st), &st.create_photos, 0.35));
-    if let Some((w, h, rgba)) = rendered && let Some(ui) = weak.upgrade() {
+    let rendered = state
+        .lock()
+        .ok()
+        .map(|st| render_template(&active_create_template(&st), &st.create_photos, 0.35));
+    if let Some((w, h, rgba)) = rendered
+        && let Some(ui) = weak.upgrade()
+    {
         ui.set_create_preview_image(to_slint_img(w, h, &rgba));
         ui.set_create_has_preview(true);
     }
@@ -1922,7 +2565,15 @@ fn refresh_memory_cards_ui(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<App
             st.memory_cards
                 .iter()
                 .enumerate()
-                .map(|(i, c)| (i, c.kind.badge().to_owned(), c.title.clone(), c.subtitle.clone(), c.cover_path.clone()))
+                .map(|(i, c)| {
+                    (
+                        i,
+                        c.kind.badge().to_owned(),
+                        c.title.clone(),
+                        c.subtitle.clone(),
+                        c.cover_path.clone(),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -1954,7 +2605,8 @@ fn push_recap_frame(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>
         let rt = &st.recap_rt;
         let (sw, sh, rgba) = rt.slides.get(rt.slide_idx)?;
         let (dw, dh) = (960_u32, 540_u32);
-        let mut frame = render_ken_burns_frame(*sw, *sh, rgba, dw, dh, rt.slide_progress, rt.slide_idx);
+        let mut frame =
+            render_ken_burns_frame(*sw, *sh, rgba, dw, dh, rt.slide_progress, rt.slide_idx);
         // Smooth crossfade on first 14% of each slide
         if rt.slide_progress < 0.14 && rt.slides.len() > 1 {
             let prev_idx = (rt.slide_idx + rt.slides.len() - 1) % rt.slides.len();
@@ -1965,7 +2617,9 @@ fn push_recap_frame(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>
         let counter = format!("{} / {}", rt.slide_idx + 1, rt.slides.len());
         Some((dw, dh, frame, counter, rt.slide_progress))
     });
-    if let Some((w, h, rgba, counter, prog)) = frame_info && let Some(ui) = weak.upgrade() {
+    if let Some((w, h, rgba, counter, prog)) = frame_info
+        && let Some(ui) = weak.upgrade()
+    {
         ui.set_recap_frame_image(to_slint_img(w, h, &rgba));
         ui.set_recap_has_frame(true);
         ui.set_recap_counter(SharedString::from(counter));

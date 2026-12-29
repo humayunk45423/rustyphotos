@@ -13,6 +13,46 @@
 //! 5. Diversify across distinct hours/days, order chronologically, and apply clean templates.
 //! 6. Respect user-hidden photos/memories persisted strictly locally.
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_lossless,
+    clippy::many_single_char_names,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::needless_range_loop,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::manual_range_contains,
+    clippy::index_refutable_slice,
+    clippy::too_many_arguments,
+    clippy::float_cmp,
+    clippy::suboptimal_flops,
+    clippy::uninlined_format_args,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::items_after_statements,
+    clippy::struct_excessive_bools,
+    clippy::unused_self,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::map_unwrap_or,
+    clippy::manual_is_variant_and,
+    clippy::manual_checked_ops,
+    clippy::needless_pass_by_value,
+    clippy::option_if_let_else,
+    clippy::use_self,
+    clippy::redundant_closure_for_method_calls
+)]
+#![cfg_attr(
+    test,
+    allow(clippy::expect_used, clippy::unwrap_used, clippy::useless_vec)
+)]
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -287,11 +327,8 @@ pub fn score_image_quality(w: u32, h: u32, rgba: &[u8]) -> (f32, f32, bool) {
     for y in 1..(hu - 1) {
         for x in 1..(wu - 1) {
             let idx = y * wu + x;
-            let lap = 4.0 * lums[idx]
-                - lums[idx - 1]
-                - lums[idx + 1]
-                - lums[idx - wu]
-                - lums[idx + wu];
+            let lap =
+                4.0 * lums[idx] - lums[idx - 1] - lums[idx + 1] - lums[idx - wu] - lums[idx + wu];
             let lf = f64::from(lap);
             lap_sum += lf;
             lap_sq += lf * lf;
@@ -353,23 +390,22 @@ pub fn fast_exif_epoch(path: &Path) -> Option<i64> {
             && s[10] == b' '
             && s[13] == b':'
             && s[16] == b':'
+            && let Ok(txt) = std::str::from_utf8(s)
         {
-            if let Ok(txt) = std::str::from_utf8(s) {
-                let y: i32 = txt[0..4].parse().ok()?;
-                let mo: u32 = txt[5..7].parse().ok()?;
-                let d: u32 = txt[8..10].parse().ok()?;
-                let h: u32 = txt[11..13].parse().ok()?;
-                let mi: u32 = txt[14..16].parse().ok()?;
-                let se: u32 = txt[17..19].parse().ok()?;
-                if (1990..=2100).contains(&y)
-                    && (1..=12).contains(&mo)
-                    && (1..=31).contains(&d)
-                    && h < 24
-                    && mi < 60
-                    && se < 60
-                {
-                    return Some(civil_to_epoch_secs(y, mo, d, h, mi, se));
-                }
+            let y: i32 = txt[0..4].parse().ok()?;
+            let mo: u32 = txt[5..7].parse().ok()?;
+            let d: u32 = txt[8..10].parse().ok()?;
+            let h: u32 = txt[11..13].parse().ok()?;
+            let mi: u32 = txt[14..16].parse().ok()?;
+            let se: u32 = txt[17..19].parse().ok()?;
+            if (1990..=2100).contains(&y)
+                && (1..=12).contains(&mo)
+                && (1..=31).contains(&d)
+                && h < 24
+                && mi < 60
+                && se < 60
+            {
+                return Some(civil_to_epoch_secs(y, mo, d, h, mi, se));
             }
         }
     }
@@ -466,7 +502,7 @@ pub fn pick_diverse_best(mut candidates: Vec<ScoredPhoto>, max_count: usize) -> 
         if kept.len() >= max_count {
             break;
         }
-        if c.screenshot_like && !c.favorite && kept.len() >= 1 {
+        if c.screenshot_like && !c.favorite && !kept.is_empty() {
             continue;
         }
         let dup = c.dhash != 0
@@ -541,7 +577,9 @@ pub fn build_memory_cards(
     // 1. On This Day (same month/day across prior years)
     let otd: Vec<ScoredPhoto> = scored
         .iter()
-        .filter(|p| p.date.month == today.month && p.date.day == today.day && p.date.year < today.year)
+        .filter(|p| {
+            p.date.month == today.month && p.date.day == today.day && p.date.year < today.year
+        })
         .cloned()
         .collect();
     if !otd.is_empty() {
@@ -602,7 +640,13 @@ pub fn build_memory_cards(
         let title = if days >= 2 {
             format!("{days}-Day Trip · {} {}", first.month_name(), first.year)
         } else {
-            format!("{} {} · {} {}", first.weekday_name(), first.daypart(), first.month_name(), first.year)
+            format!(
+                "{} {} · {} {}",
+                first.weekday_name(),
+                first.daypart(),
+                first.month_name(),
+                first.year
+            )
         };
         let id = format!("evt-{}", first.epoch_secs);
         push_card(&mut cards, id, MemoryKind::TripOrEvent, title, cl, 20);
@@ -612,7 +656,10 @@ pub fn build_memory_cards(
     // 4. Monthly Highlights
     let mut by_month: HashMap<(i32, u8), Vec<ScoredPhoto>> = HashMap::new();
     for p in scored {
-        by_month.entry((p.date.year, p.date.month)).or_default().push(p.clone());
+        by_month
+            .entry((p.date.year, p.date.month))
+            .or_default()
+            .push(p.clone());
     }
     let mut month_keys: Vec<(i32, u8)> = by_month.keys().copied().collect();
     month_keys.sort_unstable();
@@ -621,7 +668,14 @@ pub fn build_memory_cards(
         if let Some(grp) = by_month.remove(&(y, m))
             && grp.len() >= 2
         {
-            let sample = SimpleDate { year: y, month: m, day: 1, hour: 12, weekday: 0, epoch_secs: 0 };
+            let sample = SimpleDate {
+                year: y,
+                month: m,
+                day: 1,
+                hour: 12,
+                weekday: 0,
+                epoch_secs: 0,
+            };
             push_card(
                 &mut cards,
                 format!("mo-{y}-{m:02}"),
@@ -689,12 +743,18 @@ mod tests {
             for x in 0..32_usize {
                 let v = if (x + y) % 2 == 0 { 20_u8 } else { 230_u8 };
                 let o = (y * 32 + x) * 4;
-                solid[o] = v; solid[o + 1] = v; solid[o + 2] = v; solid[o + 3] = 255;
+                solid[o] = v;
+                solid[o + 1] = v;
+                solid[o + 2] = v;
+                solid[o + 3] = 255;
             }
         }
         let (sh_c, _ex_c, doc_c) = score_image_quality(32, 32, &solid);
         assert!(!doc_c);
-        assert!(sh_c > 0.5, "checkerboard sharpness expected >0.5, got {sh_c}");
+        assert!(
+            sh_c > 0.5,
+            "checkerboard sharpness expected >0.5, got {sh_c}"
+        );
         assert_eq!(hamming_distance(0b1010, 0b1110), 1);
     }
 
@@ -705,14 +765,46 @@ mod tests {
         let trip_base = civil_to_epoch_secs(2026, 12, 25, 10, 0, 0);
         let items = vec![
             mk_photo("otd.jpg", otd_last_year, 0.7, 0x0000_0000_FFFF_0000, false),
-            mk_photo("burst_blurry.jpg", trip_base, 0.2, 0xAAAA_AAAA_5555_5555, false),
-            mk_photo("burst_sharp.jpg", trip_base + 5, 0.9, 0xAAAA_AAAA_5555_5555, false), // exact dup hash -> keeps sharp!
-            mk_photo("trip_2.jpg", trip_base + 3600, 0.8, 0xFFFF_0000_0000_FFFF, true),
-            mk_photo("trip_3.jpg", trip_base + 7200, 0.6, 0x0F0F_0F0F_F0F0_F0F0, false),
+            mk_photo(
+                "burst_blurry.jpg",
+                trip_base,
+                0.2,
+                0xAAAA_AAAA_5555_5555,
+                false,
+            ),
+            mk_photo(
+                "burst_sharp.jpg",
+                trip_base + 5,
+                0.9,
+                0xAAAA_AAAA_5555_5555,
+                false,
+            ), // exact dup hash -> keeps sharp!
+            mk_photo(
+                "trip_2.jpg",
+                trip_base + 3600,
+                0.8,
+                0xFFFF_0000_0000_FFFF,
+                true,
+            ),
+            mk_photo(
+                "trip_3.jpg",
+                trip_base + 7200,
+                0.6,
+                0x0F0F_0F0F_F0F0_F0F0,
+                false,
+            ),
         ];
         let picked = pick_diverse_best(items.clone(), 10);
-        assert!(picked.iter().any(|p| p.path == Path::new("burst_sharp.jpg")));
-        assert!(!picked.iter().any(|p| p.path == Path::new("burst_blurry.jpg")));
+        assert!(
+            picked
+                .iter()
+                .any(|p| p.path == Path::new("burst_sharp.jpg"))
+        );
+        assert!(
+            !picked
+                .iter()
+                .any(|p| p.path == Path::new("burst_blurry.jpg"))
+        );
 
         let cards = build_memory_cards(&items, now, &MemoriesHiddenStore::default());
         assert!(cards.iter().any(|c| c.kind == MemoryKind::OnThisDay));

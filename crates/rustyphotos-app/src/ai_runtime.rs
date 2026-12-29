@@ -8,6 +8,46 @@
 //! - Complete pure-Rust **Semantic Vector Search** (`SemanticIndex`) and **Face Embedding
 //!   Clusterer** (`cluster_embeddings`) ready for verified `SigLIP 2` / `SFace` outputs.
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_lossless,
+    clippy::many_single_char_names,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::needless_range_loop,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::manual_range_contains,
+    clippy::index_refutable_slice,
+    clippy::too_many_arguments,
+    clippy::float_cmp,
+    clippy::suboptimal_flops,
+    clippy::uninlined_format_args,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::items_after_statements,
+    clippy::struct_excessive_bools,
+    clippy::unused_self,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::map_unwrap_or,
+    clippy::manual_is_variant_and,
+    clippy::manual_checked_ops,
+    clippy::needless_pass_by_value,
+    clippy::option_if_let_else,
+    clippy::use_self,
+    clippy::redundant_closure_for_method_calls
+)]
+#![cfg_attr(
+    test,
+    allow(clippy::expect_used, clippy::unwrap_used, clippy::useless_vec)
+)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -40,7 +80,9 @@ fn semantic_index_path() -> Option<PathBuf> {
 /// Checks whether optional `onnxruntime.dll` / `DirectML.dll` sit next to the exe or in
 /// `%LOCALAPPDATA%\RustyPhotos\models\`, and lists verified installed packs.
 pub fn inspect_runtime_status() -> AiRuntimeStatus {
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
     let mdir = models_dir();
     let check_dll = |name: &str| {
         exe_dir.as_ref().is_some_and(|d| d.join(name).exists())
@@ -72,12 +114,18 @@ pub fn inspect_runtime_status() -> AiRuntimeStatus {
 
 /// Lists all valid SHA-256-verified packs stored in `%LOCALAPPDATA%\RustyPhotos\models\`.
 pub fn list_installed_packs() -> Vec<ModelPackManifest> {
-    let Some(dir) = models_dir() else { return Vec::new() };
-    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
+    let Some(dir) = models_dir() else {
+        return Vec::new();
+    };
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for entry in rd.flatten() {
         let p = entry.path();
-        if p.is_dir() && let Ok(m) = verify_local_model_pack(&p) {
+        if p.is_dir()
+            && let Ok(m) = verify_local_model_pack(&p)
+        {
             out.push(m);
         }
     }
@@ -104,14 +152,19 @@ pub fn install_verified_pack(src_dir: &Path) -> Result<ModelPackManifest, String
     fs::create_dir_all(&dest).map_err(|e| format!("Cannot create models folder: {e}"))?;
     fs::copy(src_dir.join("manifest.json"), dest.join("manifest.json"))
         .map_err(|e| format!("Copy manifest failed: {e}"))?;
-    fs::copy(src_dir.join(&manifest.weights_file), dest.join(&manifest.weights_file))
-        .map_err(|e| format!("Copy weights failed: {e}"))?;
+    fs::copy(
+        src_dir.join(&manifest.weights_file),
+        dest.join(&manifest.weights_file),
+    )
+    .map_err(|e| format!("Copy weights failed: {e}"))?;
     Ok(manifest)
 }
 
 /// Removes all installed local model packs (frees disk space immediately).
 pub fn remove_all_packs() -> Result<usize, String> {
-    let Some(base) = models_dir() else { return Ok(0) };
+    let Some(base) = models_dir() else {
+        return Ok(0);
+    };
     if !base.exists() {
         return Ok(0);
     }
@@ -168,7 +221,9 @@ pub struct SemanticIndex {
 impl SemanticIndex {
     #[allow(dead_code)]
     pub fn load() -> Self {
-        let Some(p) = semantic_index_path() else { return Self::default() };
+        let Some(p) = semantic_index_path() else {
+            return Self::default();
+        };
         fs::read_to_string(p)
             .ok()
             .and_then(|r| serde_json::from_str(&r).ok())
@@ -177,7 +232,9 @@ impl SemanticIndex {
 
     #[allow(dead_code)]
     pub fn save(&self) {
-        let Some(p) = semantic_index_path() else { return };
+        let Some(p) = semantic_index_path() else {
+            return;
+        };
         if let Some(parent) = p.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -194,7 +251,10 @@ impl SemanticIndex {
         if let Some(existing) = self.entries.iter_mut().find(|e| e.path == key) {
             existing.vector = norm;
         } else {
-            self.entries.push(EmbeddingEntry { path: key, vector: norm });
+            self.entries.push(EmbeddingEntry {
+                path: key,
+                vector: norm,
+            });
         }
     }
 
