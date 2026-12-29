@@ -148,6 +148,19 @@ fn to_slint_img(w: u32, h: u32, rgba: &[u8]) -> Image {
     Image::from_rgba8(buf)
 }
 
+/// Inserts zero-width spaces after `\` and `_` so long Windows paths wrap cleanly
+/// inside the Inspector drawer without altering the raw clipboard path.
+fn format_display_path(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 24);
+    for ch in raw.chars() {
+        out.push(ch);
+        if matches!(ch, '\\' | '/' | '_') {
+            out.push('\u{200B}');
+        }
+    }
+    out
+}
+
 /// Shows a quiet inline status message in the bottom bar (never a jarring black overlay).
 fn set_status(weak: &Weak<MainWindow>, message: impl Into<String>) {
     let msg = message.into();
@@ -763,8 +776,10 @@ fn request_load(
         ui.set_loading(true);
         ui.set_confirm_delete(false);
         ui.set_error_message(SharedString::from(""));
+        let path_str = path.to_string_lossy();
         ui.set_file_name(SharedString::from(&name));
-        ui.set_file_path(SharedString::from(path.to_string_lossy().as_ref()));
+        ui.set_file_path(SharedString::from(path_str.as_ref()));
+        ui.set_file_path_display(SharedString::from(format_display_path(path_str.as_ref())));
         ui.set_window_title(SharedString::from(format!("{name} — RustyPhotos")));
         ui.set_folder_position(SharedString::from(pos_str));
         ui.set_can_navigate(can_nav);
@@ -1297,6 +1312,17 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
                 st.filter.group_by = ui.get_gallery_group_by();
                 st.filter.format_filter = ui.get_gallery_format_filter();
                 st.filter.size_filter = ui.get_gallery_size_filter();
+                st.filter.custom_exts = ui.get_custom_filter_exts().to_string();
+                st.filter.min_kb = ui
+                    .get_custom_filter_min_kb()
+                    .trim()
+                    .parse::<u64>()
+                    .unwrap_or(0);
+                st.filter.max_kb = ui
+                    .get_custom_filter_max_kb()
+                    .trim()
+                    .parse::<u64>()
+                    .unwrap_or(0);
                 refresh_gallery(&w, &mut st, 0);
             }
         });
@@ -1310,12 +1336,18 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
             ui.set_gallery_format_filter(0);
             ui.set_gallery_size_filter(0);
             ui.set_gallery_group_by(0);
+            ui.set_custom_filter_exts(SharedString::from(""));
+            ui.set_custom_filter_min_kb(SharedString::from(""));
+            ui.set_custom_filter_max_kb(SharedString::from(""));
             if let Ok(mut st) = s.lock() {
                 st.filter.query.clear();
                 st.filter.favorites_only = false;
                 st.filter.format_filter = 0;
                 st.filter.size_filter = 0;
                 st.filter.group_by = 0;
+                st.filter.custom_exts.clear();
+                st.filter.min_kb = 0;
+                st.filter.max_kb = 0;
                 refresh_gallery(&w, &mut st, 0);
             }
         });
@@ -1615,10 +1647,12 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.current_index =
                                 st.folder_items.iter().position(|e| e.path == new_path);
                             st.forensic_for_path = None;
+                            let np_str = new_path.to_string_lossy();
                             ui.set_file_name(SharedString::from(&display_name));
-                            ui.set_file_path(SharedString::from(
-                                new_path.to_string_lossy().as_ref(),
-                            ));
+                            ui.set_file_path(SharedString::from(np_str.as_ref()));
+                            ui.set_file_path_display(SharedString::from(format_display_path(
+                                np_str.as_ref(),
+                            )));
                             ui.set_window_title(SharedString::from(format!(
                                 "{display_name} — RustyPhotos"
                             )));
@@ -1914,8 +1948,10 @@ fn main() -> Result<()> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            let p_str = p.to_string_lossy();
             ui.set_file_name(SharedString::from(&name));
-            ui.set_file_path(SharedString::from(p.to_string_lossy().as_ref()));
+            ui.set_file_path(SharedString::from(p_str.as_ref()));
+            ui.set_file_path_display(SharedString::from(format_display_path(p_str.as_ref())));
             ui.set_window_title(SharedString::from(format!("{name} — RustyPhotos")));
             ui.set_loading(true);
             if let Ok(mut st) = state.lock() {

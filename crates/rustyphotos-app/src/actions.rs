@@ -40,6 +40,12 @@ pub struct GalleryFilter {
     pub format_filter: i32,
     /// Size bucket filter (`0=Any`, `1=<1MB`, `2=1–5MB`, `3=>5MB`).
     pub size_filter: i32,
+    /// Optional comma-separated custom extension filter (e.g. `"png, webp"`).
+    pub custom_exts: String,
+    /// Optional minimum file size in KB (`0` = no limit).
+    pub min_kb: u64,
+    /// Optional maximum file size in KB (`0` = no limit).
+    pub max_kb: u64,
     /// Explorer Sort By (`0=Name`, `1=Date Modified`, `2=Date Created`, `3=Size`, `4=Type`).
     pub sort_by: i32,
     /// Sort direction (`false=Ascending`, `true=Descending`).
@@ -146,6 +152,28 @@ pub fn matches_filter(
         2 if entry.size_bytes < MB || entry.size_bytes > 5 * MB => return false,
         3 if entry.size_bytes <= 5 * MB => return false,
         _ => {}
+    }
+    if !filter.custom_exts.trim().is_empty() {
+        let allowed: Vec<String> = filter
+            .custom_exts
+            .split([',', ';', ' '])
+            .map(|s| s.trim().trim_start_matches('.').to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .map(|s| match s.as_str() {
+                "JPG" | "JPE" | "JFIF" => "JPEG".to_owned(),
+                "TIF" => "TIFF".to_owned(),
+                _ => s,
+            })
+            .collect();
+        if !allowed.is_empty() && !allowed.iter().any(|x| x == &entry.ext_label) {
+            return false;
+        }
+    }
+    if filter.min_kb > 0 && entry.size_bytes < filter.min_kb.saturating_mul(1024) {
+        return false;
+    }
+    if filter.max_kb > 0 && entry.size_bytes > filter.max_kb.saturating_mul(1024) {
+        return false;
     }
     true
 }
@@ -338,6 +366,21 @@ mod tests {
         assert_eq!(group_label(&items[0], 3, false), "Small (< 1 MB)");
         assert_eq!(group_label(&items[0], 4, true), "Favorites");
         assert_eq!(group_label(&items[0], 1, false), "March 2024");
+    }
+
+    #[test]
+    fn custom_filter_matches_extensions_and_kb_bounds() {
+        let png = entry("shot.png", "PNG", 250 * 1024, 1_700_000_000);
+        let jpg = entry("big.jpg", "JPEG", 4 * 1024 * 1024, 1_700_000_000);
+        let f = GalleryFilter {
+            custom_exts: "png, webp".to_owned(),
+            min_kb: 100,
+            max_kb: 500,
+            ..GalleryFilter::default()
+        };
+        let favs = HashSet::new();
+        assert!(matches_filter(&png, &f, &favs));
+        assert!(!matches_filter(&jpg, &f, &favs));
     }
 
     #[test]

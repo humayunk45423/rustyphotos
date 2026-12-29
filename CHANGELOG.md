@@ -3,6 +3,16 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.6.1] - 2026-12-29
+
+### Added
+- **Redesigned bold Windows 11-style icon set & grouped pill docks:** All top-bar action icons enlarged to `20–22px` (`40–44px` buttons, `62px` command bar) inside two clean rounded pill docks (`Favorite | Rotate/Flip` and `Rename/Slideshow/Copy/Explorer | Delete`). Distinct silhouettes: photo-tile rotate arrows, two-tone mirrored flip wedges, `[|]` F2 rename textbox, widescreen slideshow frame, offset document copy sheets, folder+launch explorer icon, and wide-lid trash bin.
+- **Gallery `Filter ▾` floating dropdown + `Custom Filter…` modal:** Matches `Sort ▾` and `Group ▾` with checkmarks, dividers, file types (`JPEG`/`PNG`/`WebP`/`GIF`/`BMP/TIFF`), size buckets (`<1 MB`/`1–5 MB`/`>5 MB`), `Favorites only`, `Clear all filters`, and a `Custom Filter…` dialog (name contains, comma-separated extensions, min/max KB, favorites toggle).
+
+### Fixed
+- **Permanent Inspector right-edge fix (General + Advanced):** Hard-pinned inner content column and histogram to `376px` inside the `440px` drawer (`48px` right margin before scrollbar) and added zero-width soft break hints after `\`/`/`/`_` on `file-path-display` so long paths like `Gemini_Generated_Image_924d438231e85249.jpeg` wrap cleanly without clipping or corrupting `Copy Path`.
+- **Clean bounded inline updater notes:** Stripped raw Markdown (`##`, `**`, backticks) in `updater.rs` and placed release highlights inside a scrollable `162px` box inside `Settings → About & Updates`.
+
 ## [1.6.0] - 2026-12-29
 
 ### Added

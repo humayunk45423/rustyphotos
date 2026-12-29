@@ -302,14 +302,7 @@ pub fn check_for_updates() -> Result<CheckOutcome, String> {
         return Err("Installer size is outside safe limits.".to_owned());
     }
 
-    let notes_summary = payload
-        .body
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .take(6)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let notes_summary = clean_markdown_notes(payload.body.as_deref().unwrap_or(""));
 
     Ok(CheckOutcome::UpdateAvailable(UpdateInfo {
         version: latest_clean,
@@ -320,6 +313,25 @@ pub fn check_for_updates() -> Result<CheckOutcome, String> {
         installer_size: installer.size,
         checksums_url: checksums.browser_download_url.clone(),
     }))
+}
+
+/// Strips raw Markdown tokens (`##`, `**`, backticks) so inline Settings release notes stay clean.
+pub fn clean_markdown_notes(raw: &str) -> String {
+    raw.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("---"))
+        .map(|line| {
+            let stripped = line.trim_start_matches('#').trim();
+            let cleaned = stripped.replace("**", "").replace('`', "");
+            if let Some(rest) = cleaned.strip_prefix("- ") {
+                format!("• {rest}")
+            } else {
+                cleaned
+            }
+        })
+        .take(10)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Downloads the installer and verifies its exact SHA-256 against `SHA256SUMS.txt`.
@@ -495,6 +507,15 @@ mod tests {
             "http://github.com/humayunk45423/rustyphotos"
         ));
         assert!(!is_allowed_github_url("https://evil.example.com/setup.exe"));
+    }
+
+    #[test]
+    fn cleans_markdown_notes_for_inline_display() {
+        let raw = "## v1.6.1\n\n- **Big icons:** `20px` crisp strokes\n---\n### More\nPlain line";
+        assert_eq!(
+            clean_markdown_notes(raw),
+            "v1.6.1\n• Big icons: 20px crisp strokes\nMore\nPlain line"
+        );
     }
 
     #[test]
