@@ -7,24 +7,45 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use rustyphotos_codec::{
     BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, SelectionClipboard, ShapeKind,
     append_case_log, blend_mode_from_index, blend_mode_to_index, compute_clone_heatmap_rgba,
-    compute_ela_rgba, compute_noise_map_rgba, export_image_pdf, export_text_report_pdf,
-    extract_channel_bitplane, save_rgba_copy, verify_case_log,
+    compute_ela_rgba, compute_noise_map_rgba, decode_thumbnail, export_image_pdf,
+    export_text_report_pdf, extract_channel_bitplane, save_rgba_copy, verify_case_log,
 };
+use rustyphotos_contracts::CancelToken;
 use sha2::{Digest, Sha256};
-use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::ai_packs::{PeopleDb, verify_local_model_pack};
+use crate::ai_packs::PeopleDb;
+use crate::ai_runtime::{inspect_runtime_status, install_verified_pack, remove_all_packs};
 use crate::create_studio::{
     builtin_templates, export_template_json, import_template_json, render_template,
 };
-use crate::generated_ui::{FlyoutVariant, LayerRow};
+use crate::generated_ui::{FlyoutVariant, LayerRow, MemoryCardItem};
+use crate::memories::{build_memory_cards, score_folder_entries};
 use crate::privacy::{check_network_allowed, updater_endpoints_preview};
+use crate::recap::{blend_frames, detect_beats_wav, export_recap, render_ken_burns_frame};
 use crate::state::app_data_dir;
 use crate::updater::GITHUB_REPO;
 use crate::{AppState, MainWindow, copy_rgba_to_clipboard, refresh_gallery, set_status, to_slint_img};
+
+/// Runtime state for the fullscreen Ken Burns Recap Player (`Part B`).
+#[derive(Default)]
+pub struct RecapRuntime {
+    pub title: String,
+    pub photo_paths: Vec<PathBuf>,
+    pub slides: Vec<(u32, u32, Vec<u8>)>,
+    pub slide_idx: usize,
+    pub slide_progress: f32,
+    pub playing: bool,
+    pub audio_path: Option<PathBuf>,
+    pub beat_cuts: Vec<f32>,
+    pub slide_duration_sec: f32,
+    pub export_cancel: Option<CancelToken>,
+}
 
 /// Live interactive tool session state (strokes, drags, Clone source, Pen anchors, Crop frame, Count pins).
 #[derive(Default)]
@@ -327,13 +348,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     set_status(&w, "Albums — filter/favorite locally");
                 }
                 4 => {
-                    ui.set_app_mode(1);
-                    if let Ok(mut st) = s.lock() {
-                        st.filter.group_by = 1;
-                        ui.set_gallery_group_by(1);
-                        refresh_gallery(&w, &mut st, 0);
-                    }
-                    set_status(&w, "Memories — grouped by month locally");
+                    ui.set_app_mode(4);
+                    refresh_memory_cards_ui(&w, &s);
+                    set_status(&w, "Smart Memories — 100% offline (0 MB AI weights)");
                 }
                 5 => {
                     ui.set_app_mode(3);
@@ -1412,14 +1429,342 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         });
     }
     {
-        let w = weak.clone();
+        let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_ai_import_pack(move || {
             let Some(dir) = rfd::FileDialog::new().pick_folder() else { return };
-            let msg = match verify_local_model_pack(&dir) {
-                Ok(m) => format!("Verified '{}' ({}, SHA-256 OK).", m.id, m.license),
+            let msg = match install_verified_pack(&dir) {
+                Ok(m) => format!("Verified & installed '{}' ({}, SHA-256 OK).", m.id, m.license),
                 Err(e) => e,
             };
-            if let Some(ui) = w.upgrade() { ui.set_ai_status_text(SharedString::from(msg)); }
+            let rt = inspect_runtime_status();
+            if let Ok(mut st) = s.lock() {
+                st.ai_lifecycle.unload_if_idle(0);
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_ai_status_text(SharedString::from(msg));
+                ui.set_ai_runtime_summary(SharedString::from(rt.summary));
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_ai_verify_runtime(move || {
+            let rt = inspect_runtime_status();
+            if let Some(ui) = w.upgrade() {
+                ui.set_ai_runtime_summary(SharedString::from(&rt.summary));
+                let detail = if rt.installed_packs.is_empty() {
+                    "No verified packs installed yet. Viewer & Gallery run 100% pure Rust.".to_owned()
+                } else {
+                    let names: Vec<String> = rt
+                        .installed_packs
+                        .iter()
+                        .map(|m| format!("{} [{}]", m.id, m.task))
+                        .collect();
+                    format!("Verified local packs: {}", names.join(", "))
+                };
+                ui.set_ai_status_text(SharedString::from(detail));
+            }
+            set_status(&w, rt.summary);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_ai_remove_all_packs(move || {
+            let msg = match remove_all_packs() {
+                Ok(n) => format!("Removed {n} installed local model pack(s)."),
+                Err(e) => format!("Failed removing packs: {e}"),
+            };
+            if let Ok(mut st) = s.lock() {
+                st.ai_lifecycle.active_model_id = None;
+                st.ai_lifecycle.last_used = None;
+            }
+            let rt = inspect_runtime_status();
+            if let Some(ui) = w.upgrade() {
+                ui.set_ai_status_text(SharedString::from(&msg));
+                ui.set_ai_runtime_summary(SharedString::from(rt.summary));
+            }
+            set_status(&w, msg);
+        });
+    }
+
+    // ── Part A: Pure-Rust Smart Memories (background worker, strictly lazy!) ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_build(move || {
+            let (entries, favs, hidden, cancel) = {
+                let Ok(mut st) = s.lock() else { return };
+                if let Some(old) = st.memories_cancel.take() {
+                    old.cancel();
+                }
+                if st.folder_items.is_empty() {
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_memories_status(SharedString::from("Open a folder of photos first, then click Build Memories."));
+                    }
+                    return;
+                }
+                let tok = CancelToken::new();
+                st.memories_cancel = Some(tok.clone());
+                (st.folder_items.clone(), st.prefs.favorites.clone(), st.memories_hidden.clone(), tok)
+            };
+            if let Some(ui) = w.upgrade() {
+                ui.set_memories_scanning(true);
+                ui.set_memories_progress(0.0);
+                ui.set_memories_status(SharedString::from(format!("Scoring {} photos locally (sharpness, exposure, dHash)…", entries.len())));
+            }
+            let w_bg = w.clone();
+            let s_bg = Arc::clone(&s);
+            let _ = thread::Builder::new().name("rustyphotos-memories".to_owned()).spawn(move || {
+                let mut last_pct = 0_usize;
+                let scored = score_folder_entries(&entries, &favs, &hidden, &cancel, |done, total| {
+                    let pct = if total > 0 { (done * 100) / total } else { 100 };
+                    if pct >= last_pct + 4 || done == total {
+                        last_pct = pct;
+                        let frac = if total > 0 { done as f32 / total as f32 } else { 1.0 };
+                        let wb = w_bg.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = wb.upgrade() {
+                                ui.set_memories_progress(frac);
+                            }
+                        });
+                    }
+                });
+                if cancel.is_cancelled() {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w_bg.upgrade() {
+                            ui.set_memories_scanning(false);
+                            ui.set_memories_status(SharedString::from("Memory scan cancelled."));
+                        }
+                    });
+                    return;
+                }
+                let now_secs = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+                    .unwrap_or(0);
+                let cards = build_memory_cards(&scored, now_secs, &hidden);
+                let count = cards.len();
+                let total_scored = scored.len();
+                if let Ok(mut st) = s_bg.lock() {
+                    st.memory_cards = cards;
+                    st.memories_cancel = None;
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w_bg.upgrade() {
+                        ui.set_memories_scanning(false);
+                        ui.set_memories_progress(1.0);
+                        ui.set_memories_status(SharedString::from(format!(
+                            "Built {count} memories from {total_scored} photos (100% offline, 0 MB AI)."
+                        )));
+                    }
+                    refresh_memory_cards_ui(&w_bg, &s_bg);
+                });
+            });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_cancel(move || {
+            if let Ok(st) = s.lock() && let Some(tok) = &st.memories_cancel {
+                tok.cancel();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_memories_scanning(false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_hide(move |idx| {
+            if let Ok(mut st) = s.lock()
+                && let Ok(i) = usize::try_from(idx.max(0))
+                && i < st.memory_cards.len()
+            {
+                let id = st.memory_cards[i].id.clone();
+                st.memories_hidden.hidden_memory_ids.insert(id);
+                st.memories_hidden.save();
+                st.memory_cards.remove(i);
+            }
+            refresh_memory_cards_ui(&w, &s);
+            set_status(&w, "Memory hidden permanently (local store)");
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_memories_reset_hidden(move || {
+            if let Ok(mut st) = s.lock() {
+                st.memories_hidden.reset_all();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_memories_status(SharedString::from("Hidden memories restored — click Build Memories to rebuild."));
+            }
+            set_status(&w, "Restored all hidden memories");
+        });
+    }
+
+    // ── Part B: Animated Ken Burns Recap Player + Pure-Rust WAV Beat Sync + Export ──
+    let recap_timer = Rc::new(Timer::default());
+    {
+        let (w, s, t) = (weak.clone(), Arc::clone(state), Rc::clone(&recap_timer));
+        ui.on_memories_play_recap(move |idx| {
+            let Some((title, paths)) = s.lock().ok().and_then(|st| {
+                let c = st.memory_cards.get(usize::try_from(idx.max(0)).ok()?)?;
+                Some((c.title.clone(), c.photo_paths.clone()))
+            }) else { return };
+            let mut slides = Vec::with_capacity(paths.len().min(24));
+            for p in paths.iter().take(24) {
+                if let Ok((sw, sh, rgba)) = decode_thumbnail(p, 1280) {
+                    slides.push((sw, sh, rgba));
+                }
+            }
+            if slides.is_empty() { return; }
+            if let Ok(mut st) = s.lock() {
+                st.recap_rt = RecapRuntime {
+                    title: title.clone(),
+                    photo_paths: paths,
+                    slides,
+                    slide_idx: 0,
+                    slide_progress: 0.0,
+                    playing: true,
+                    audio_path: None,
+                    beat_cuts: Vec::new(),
+                    slide_duration_sec: 3.0,
+                    export_cancel: None,
+                };
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_recap_title(SharedString::from(title));
+                ui.set_recap_audio_label(SharedString::from("No audio (3.0s cadence)"));
+                ui.set_recap_export_status(SharedString::from(""));
+                ui.set_recap_playing(true);
+                ui.set_show_recap(true);
+            }
+            push_recap_frame(&w, &s);
+            let (wt, st_t) = (w.clone(), Arc::clone(&s));
+            t.start(TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
+                let advance = {
+                    let Ok(mut st) = st_t.lock() else { return };
+                    if !st.recap_rt.playing || st.recap_rt.slides.is_empty() {
+                        return;
+                    }
+                    let dur = st.recap_rt.slide_duration_sec.max(1.2);
+                    st.recap_rt.slide_progress += 0.05 / dur;
+                    if st.recap_rt.slide_progress >= 1.0 {
+                        st.recap_rt.slide_progress = 0.0;
+                        st.recap_rt.slide_idx = (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
+                    }
+                    true
+                };
+                if advance {
+                    push_recap_frame(&wt, &st_t);
+                }
+            });
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_toggle_play(move || {
+            let playing = if let Ok(mut st) = s.lock() {
+                st.recap_rt.playing = !st.recap_rt.playing;
+                st.recap_rt.playing
+            } else { false };
+            if let Some(ui) = w.upgrade() { ui.set_recap_playing(playing); }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_prev(move || {
+            if let Ok(mut st) = s.lock() && !st.recap_rt.slides.is_empty() {
+                let n = st.recap_rt.slides.len();
+                st.recap_rt.slide_idx = (st.recap_rt.slide_idx + n - 1) % n;
+                st.recap_rt.slide_progress = 0.0;
+            }
+            push_recap_frame(&w, &s);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_next(move || {
+            if let Ok(mut st) = s.lock() && !st.recap_rt.slides.is_empty() {
+                st.recap_rt.slide_idx = (st.recap_rt.slide_idx + 1) % st.recap_rt.slides.len();
+                st.recap_rt.slide_progress = 0.0;
+            }
+            push_recap_frame(&w, &s);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_load_audio(move || {
+            let Some(p) = rfd::FileDialog::new().add_filter("PCM Audio", &["wav"]).pick_file() else { return };
+            match detect_beats_wav(&p, 1.5, 4.5) {
+                Ok(track) => {
+                    let count = track.cut_times_sec.len();
+                    let avg = if count > 0 { (track.duration_sec / count as f32).clamp(1.5, 4.5) } else { 3.0 };
+                    let fname = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    if let Ok(mut st) = s.lock() {
+                        st.recap_rt.audio_path = Some(p);
+                        st.recap_rt.beat_cuts = track.cut_times_sec;
+                        st.recap_rt.slide_duration_sec = avg;
+                    }
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_recap_audio_label(SharedString::from(format!("{fname} ({count} beats · {avg:.1}s/slide)")));
+                    }
+                }
+                Err(e) => {
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_recap_export_status(SharedString::from(e));
+                    }
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_recap_export(move || {
+            let Some(dest) = rfd::FileDialog::new().set_file_name("rustyphotos-recap").pick_folder() else { return };
+            let (title, paths, audio, beats, cancel) = {
+                let Ok(mut st) = s.lock() else { return };
+                let tok = CancelToken::new();
+                st.recap_rt.export_cancel = Some(tok.clone());
+                (
+                    st.recap_rt.title.clone(),
+                    st.recap_rt.photo_paths.clone(),
+                    st.recap_rt.audio_path.clone(),
+                    st.recap_rt.beat_cuts.clone(),
+                    tok,
+                )
+            };
+            if let Some(ui) = w.upgrade() {
+                ui.set_recap_export_status(SharedString::from("Exporting recap offline…"));
+            }
+            let w_bg = w.clone();
+            let _ = thread::Builder::new().name("rustyphotos-recap-export".to_owned()).spawn(move || {
+                let msg = match export_recap(&title, &paths, audio.as_deref(), &beats, &dest, &cancel) {
+                    Ok(m) | Err(m) => m,
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w_bg.upgrade() {
+                        ui.set_recap_export_status(SharedString::from(&msg));
+                    }
+                    set_status(&w_bg, msg);
+                });
+            });
+        });
+    }
+    {
+        let (w, s, t) = (weak.clone(), Arc::clone(state), Rc::clone(&recap_timer));
+        ui.on_recap_close(move || {
+            t.stop();
+            if let Ok(mut st) = s.lock() {
+                st.recap_rt.playing = false;
+                if let Some(tok) = st.recap_rt.export_cancel.take() {
+                    tok.cancel();
+                }
+                st.recap_rt.slides.clear();
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_show_recap(false);
+                ui.set_recap_playing(false);
+            }
         });
     }
     {
@@ -1489,5 +1834,64 @@ fn render_create_preview(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSt
     if let Some((w, h, rgba)) = rendered && let Some(ui) = weak.upgrade() {
         ui.set_create_preview_image(to_slint_img(w, h, &rgba));
         ui.set_create_has_preview(true);
+    }
+}
+
+fn refresh_memory_cards_ui(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let raw: Vec<(usize, String, String, String, PathBuf)> = state
+        .lock()
+        .ok()
+        .map(|st| {
+            st.memory_cards
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, c.kind.badge().to_owned(), c.title.clone(), c.subtitle.clone(), c.cover_path.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let items: Vec<MemoryCardItem> = raw
+        .into_iter()
+        .map(|(i, badge, title, subtitle, cover_path)| {
+            let decoded = decode_thumbnail(&cover_path, 320).ok();
+            let (has_cover, cover) = match decoded {
+                Some((tw, th, rgba)) => (true, to_slint_img(tw, th, &rgba)),
+                None => (false, slint::Image::default()),
+            };
+            MemoryCardItem {
+                index: i32::try_from(i).unwrap_or(0),
+                badge: SharedString::from(badge),
+                title: SharedString::from(title),
+                subtitle: SharedString::from(subtitle),
+                cover,
+                has_cover,
+            }
+        })
+        .collect();
+    if let Some(ui) = weak.upgrade() {
+        ui.set_memory_cards(ModelRc::from(Rc::new(VecModel::from(items))));
+    }
+}
+
+fn push_recap_frame(weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let frame_info = state.lock().ok().and_then(|st| {
+        let rt = &st.recap_rt;
+        let (sw, sh, rgba) = rt.slides.get(rt.slide_idx)?;
+        let (dw, dh) = (960_u32, 540_u32);
+        let mut frame = render_ken_burns_frame(*sw, *sh, rgba, dw, dh, rt.slide_progress, rt.slide_idx);
+        // Smooth crossfade on first 14% of each slide
+        if rt.slide_progress < 0.14 && rt.slides.len() > 1 {
+            let prev_idx = (rt.slide_idx + rt.slides.len() - 1) % rt.slides.len();
+            let (pw, ph, prgba) = &rt.slides[prev_idx];
+            let prev = render_ken_burns_frame(*pw, *ph, prgba, dw, dh, 1.0, prev_idx);
+            frame = blend_frames(&prev, &frame, rt.slide_progress / 0.14);
+        }
+        let counter = format!("{} / {}", rt.slide_idx + 1, rt.slides.len());
+        Some((dw, dh, frame, counter, rt.slide_progress))
+    });
+    if let Some((w, h, rgba, counter, prog)) = frame_info && let Some(ui) = weak.upgrade() {
+        ui.set_recap_frame_image(to_slint_img(w, h, &rgba));
+        ui.set_recap_has_frame(true);
+        ui.set_recap_counter(SharedString::from(counter));
+        ui.set_recap_progress(prog);
     }
 }

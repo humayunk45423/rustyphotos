@@ -1,0 +1,138 @@
+// Fullscreen animated Ken Burns Recap Player overlay (Part B — offline playback & export).
+
+import { Theme } from "tokens.slint";
+import { IconBtn, PrimaryBtn, ChipBtn } from "controls.slint";
+
+export component RecapPlayerOverlay inherits Rectangle {
+    in property <string> title: "Memory Recap";
+    in property <string> counter: "1 / 1";
+    in property <string> audio-label: "No audio (3.0s cadence)";
+    in property <string> export-status: "";
+    in property <image> frame-image;
+    in property <bool> has-frame: false;
+    in property <bool> playing: true;
+    in property <float> progress: 0.0;
+    callback toggle-play;
+    callback prev-slide;
+    callback next-slide;
+    callback load-audio;
+    callback export-recap;
+    callback close;
+
+    background: #09090b;
+
+    // Swallow clicks so canvas beneath never activates
+    TouchArea {}
+
+    // Live animated Ken Burns frame
+    if root.has-frame : Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.frame-image;
+        image-fit: contain;
+    }
+
+    // Top title vignette bar
+    Rectangle {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: 68px;
+        background: #00000088;
+
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 18px;
+            spacing: 12px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.title;
+                    font-family: Theme.font-display;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: #ffffff;
+                }
+                Text {
+                    text: root.counter + " · " + root.audio-label;
+                    font-size: 12px;
+                    color: #d4d4d8;
+                }
+            }
+            IconBtn {
+                icon: "close";
+                tooltip: "Close Recap (Esc)";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.close(); }
+            }
+        }
+    }
+
+    // Bottom transport bar
+    Rectangle {
+        x: 0px;
+        y: parent.height - 78px;
+        width: parent.width;
+        height: 78px;
+        background: #0000009e;
+
+        VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 10px;
+            padding-bottom: 12px;
+            spacing: 8px;
+
+            // Progress track
+            Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: #ffffff30;
+                clip: true;
+                Rectangle {
+                    x: 0px; y: 0px;
+                    height: parent.height;
+                    width: parent.width * Math.clamp(root.progress, 0.0, 1.0);
+                    background: Theme.accent;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                IconBtn { icon: "prev"; tooltip: "Previous Slide"; y: (parent.height - self.height) / 2; clicked => { root.prev-slide(); } }
+                PrimaryBtn {
+                    icon: root.playing ? "pause" : "play";
+                    label: root.playing ? "Pause" : "Play";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.toggle-play(); }
+                }
+                IconBtn { icon: "next"; tooltip: "Next Slide"; y: (parent.height - self.height) / 2; clicked => { root.next-slide(); } }
+
+                if root.export-status != "" : Text {
+                    text: root.export-status;
+                    font-size: 11.5px;
+                    color: #a1a1aa;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if root.export-status == "" : Rectangle { horizontal-stretch: 1; }
+
+                ChipBtn {
+                    label: "Load Audio (.wav)";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.load-audio(); }
+                }
+                PrimaryBtn {
+                    icon: "export";
+                    label: "Export Recap";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.export-recap(); }
+                }
+            }
+        }
+    }
+}

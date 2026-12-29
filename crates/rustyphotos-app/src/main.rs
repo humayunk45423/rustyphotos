@@ -12,9 +12,12 @@
 
 mod actions;
 mod ai_packs;
+mod ai_runtime;
 mod color_math;
 mod create_studio;
+mod memories;
 mod privacy;
+mod recap;
 mod state;
 mod theme_engine;
 mod thumbs;
@@ -108,6 +111,11 @@ struct AppState {
     create_tpl_idx: usize,
     create_custom_tpl: Option<create_studio::CreateTemplate>,
     people_db: ai_packs::PeopleDb,
+    memory_cards: Vec<memories::MemoryCard>,
+    memories_hidden: memories::MemoriesHiddenStore,
+    memories_cancel: Option<CancelToken>,
+    recap_rt: v180_handlers::RecapRuntime,
+    ai_lifecycle: ai_runtime::AiLifecycle,
 }
 
 impl AppState {
@@ -145,6 +153,11 @@ impl AppState {
             create_tpl_idx: 0,
             create_custom_tpl: None,
             people_db: ai_packs::PeopleDb::load(),
+            memory_cards: Vec::new(),
+            memories_hidden: memories::MemoriesHiddenStore::load(),
+            memories_cancel: None,
+            recap_rt: v180_handlers::RecapRuntime::default(),
+            ai_lifecycle: ai_runtime::AiLifecycle::default(),
         }
     }
 

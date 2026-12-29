@@ -11,6 +11,8 @@ import { CreateStudioView } from "create_panel.slint";
 import { ForensicToolsCard } from "forensic_tools.slint";
 import { LayersPanel, LayerRow, HistoryPanel } from "layers_panel.slint";
 import { ColorPickerDialog } from "color_picker.slint";
+import { MemoriesView, MemoryCardItem } from "memories_panel.slint";
+import { RecapPlayerOverlay } from "recap_player.slint";
 
 export struct ThumbItem {
     index: int,
@@ -105,7 +107,21 @@ export component MainWindow inherits Window {
     in-out property <bool> people-enabled: false;
     in-out property <bool> autosave-enabled: true;
     in-out property <string> ai-status-text: "No offline model pack installed — fast local algorithms active.";
+    in-out property <string> ai-runtime-summary: "Lazy mode (0 MB loaded at boot) — Viewer & Gallery stay instant.";
     in-out property <string> people-count-text: "0 people stored locally (off by default).";
+    in-out property <[MemoryCardItem]> memory-cards: [];
+    in-out property <bool> memories-scanning: false;
+    in-out property <float> memories-progress: 0.0;
+    in-out property <string> memories-status: "Click Build Memories to curate Day, Week, Trip & Year stories offline.";
+    in-out property <bool> show-recap: false;
+    in-out property <string> recap-title: "Memory Recap";
+    in-out property <string> recap-counter: "1 / 1";
+    in-out property <string> recap-audio-label: "No audio (3.0s cadence)";
+    in-out property <string> recap-export-status: "";
+    in-out property <image> recap-frame-image;
+    in-out property <bool> recap-has-frame: false;
+    in-out property <bool> recap-playing: false;
+    in-out property <float> recap-progress: 0.0;
     in-out property <bool> show-url-preview: false;
     in-out property <string> url-preview-text: "";
     in-out property <int> gallery-nav: 0;
@@ -348,7 +364,20 @@ export component MainWindow inherits Window {
     callback forensic-batch-hash;
     callback forensic-verify-log;
     callback ai-import-pack;
+    callback ai-verify-runtime;
+    callback ai-remove-all-packs;
     callback people-delete-all;
+    callback memories-build;
+    callback memories-cancel;
+    callback memories-play-recap(int);
+    callback memories-hide(int);
+    callback memories-reset-hidden;
+    callback recap-toggle-play;
+    callback recap-prev;
+    callback recap-next;
+    callback recap-load-audio;
+    callback recap-export;
+    callback recap-close;
     callback update-request-preview;
     callback update-confirm-check;
     property <bool> effective-high-contrast: root.high-contrast;
@@ -438,6 +467,7 @@ export component MainWindow inherits Window {
                     root.show-sort-menu = false; root.show-group-menu = false; root.show-filter-menu = false; return accept;
                 }
                 if (root.show-color-picker) { root.show-color-picker = false; return accept; }
+                if (root.show-recap) { root.recap-close(); return accept; }
                 if (root.editor-flyout-open) { root.editor-flyout-open = false; return accept; }
                 if (root.show-custom-filter) { root.show-custom-filter = false; return accept; }
                 if (root.show-rename) { root.show-rename = false; return accept; }
@@ -676,10 +706,24 @@ export component MainWindow inherits Window {
                 height: parent.height;
                 min-width: 0px;
 
-                // ── Gallery Left Navigation Rail (Mode 1 & Create Mode 3) ──
-                if app-mode == 1 || app-mode == 3 : GalleryNavRail {
+                // ── Gallery Left Navigation Rail (Mode 1, Create Mode 3, Memories Mode 4) ──
+                if app-mode == 1 || app-mode == 3 || app-mode == 4 : GalleryNavRail {
                     active-nav: root.gallery-nav;
                     select-nav(idx) => { root.gallery-nav = idx; root.gallery-nav-selected(idx); }
+                }
+
+                // ── Mode 4: Pure-Rust Smart Memories Studio (Day / Week / Trip / Year) ──
+                if app-mode == 4 : MemoriesView {
+                    horizontal-stretch: 1;
+                    cards: root.memory-cards;
+                    scanning: root.memories-scanning;
+                    scan-progress: root.memories-progress;
+                    status-text: root.memories-status;
+                    build-memories => { root.memories-build(); }
+                    cancel-scan => { root.memories-cancel(); }
+                    play-recap(i) => { root.memories-play-recap(i); }
+                    hide-memory(i) => { root.memories-hide(i); }
+                    reset-hidden => { root.memories-reset-hidden(); }
                 }
 
                 // ── Mode 3: Create Studio (Collage, Meme, Social) ──
@@ -3060,10 +3104,14 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 padding: 14px; spacing: 8px;
                                 Text { text: "Offline Model Pack Importer"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                Text { text: root.ai-runtime-summary; font-size: 11.5px; color: Theme.accent; wrap: word-wrap; }
                                 Text { text: root.ai-status-text; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
                                 Text { text: "Allowlist: MIT / Apache-2.0 / BSD / CC0 only. Rejects RMBG-1.4, InsightFace, NC/ND weights."; font-size: 11px; color: Theme.warning; wrap: word-wrap; }
                                 HorizontalLayout {
+                                    spacing: 8px;
                                     alignment: end;
+                                    ChipBtn { label: "Verify Runtime"; clicked => { root.ai-verify-runtime(); } }
+                                    IconBtn { icon: "trash"; tooltip: "Remove all installed packs"; danger: true; show-border: true; clicked => { root.ai-remove-all-packs(); } }
                                     PrimaryBtn { icon: "folder"; label: "Import Local Pack…"; clicked => { root.ai-import-pack(); } }
                                 }
                             }
@@ -3564,5 +3612,27 @@ export component MainWindow inherits Window {
         pick-swatch(c) => { root.cp-pick-swatch(c); }
         confirm => { root.cp-confirm(); }
         cancel => { root.show-color-picker = false; }
+    }
+
+    // ─────────────────── Fullscreen Ken Burns Recap Player Overlay (TOP LEVEL!) ───────────────────
+    if root.show-recap : RecapPlayerOverlay {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 95;
+        title: root.recap-title;
+        counter: root.recap-counter;
+        audio-label: root.recap-audio-label;
+        export-status: root.recap-export-status;
+        frame-image: root.recap-frame-image;
+        has-frame: root.recap-has-frame;
+        playing: root.recap-playing;
+        progress: root.recap-progress;
+        toggle-play => { root.recap-toggle-play(); }
+        prev-slide => { root.recap-prev(); }
+        next-slide => { root.recap-next(); }
+        load-audio => { root.recap-load-audio(); }
+        export-recap => { root.recap-export(); }
+        close => { root.recap-close(); }
     }
 }
