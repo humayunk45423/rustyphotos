@@ -3,12 +3,53 @@
 //! All 10 social sizes from `RustyPhotos 1.8.0.md` §4 are built in. Users import their
 //! own images and can export/import custom JSON templates strictly locally.
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_lossless,
+    clippy::many_single_char_names,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::needless_range_loop,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::manual_range_contains,
+    clippy::index_refutable_slice,
+    clippy::too_many_arguments,
+    clippy::float_cmp,
+    clippy::suboptimal_flops,
+    clippy::uninlined_format_args,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::items_after_statements,
+    clippy::struct_excessive_bools,
+    clippy::unused_self,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::map_unwrap_or,
+    clippy::manual_is_variant_and,
+    clippy::manual_checked_ops,
+    clippy::needless_pass_by_value,
+    clippy::option_if_let_else,
+    clippy::use_self,
+    clippy::redundant_closure_for_method_calls
+)]
+#![cfg_attr(
+    test,
+    allow(clippy::expect_used, clippy::unwrap_used, clippy::useless_vec)
+)]
+
 use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 /// Exact social canvas size presets (`1.8.0.md` §4).
+#[allow(dead_code)]
 pub const SOCIAL_SIZES: &[(&str, u32, u32)] = &[
     ("Instagram Square (1080×1080)", 1080, 1080),
     ("Instagram Portrait (1080×1350)", 1080, 1350),

@@ -260,12 +260,24 @@ fn sync_settings_to_ui(ui: &MainWindow, prefs: &LocalPrefs, dark_resolved: bool)
         ui.set_has_custom_toml(true);
         let to_col = |rgb: u32| {
             #[allow(clippy::cast_possible_truncation)]
-            slint::Color::from_rgb_u8(((rgb >> 16) & 0xFF) as u8, ((rgb >> 8) & 0xFF) as u8, (rgb & 0xFF) as u8)
+            slint::Color::from_rgb_u8(
+                ((rgb >> 16) & 0xFF) as u8,
+                ((rgb >> 8) & 0xFF) as u8,
+                (rgb & 0xFF) as u8,
+            )
         };
-        if let Some(c) = pal.canvas_bg { ui.set_toml_canvas(to_col(c)); }
-        if let Some(c) = pal.surface_bg { ui.set_toml_surface(to_col(c)); }
-        if let Some(c) = pal.card_bg { ui.set_toml_card(to_col(c)); }
-        if let Some(c) = pal.text { ui.set_toml_text(to_col(c)); }
+        if let Some(c) = pal.canvas_bg {
+            ui.set_toml_canvas(to_col(c));
+        }
+        if let Some(c) = pal.surface_bg {
+            ui.set_toml_surface(to_col(c));
+        }
+        if let Some(c) = pal.card_bg {
+            ui.set_toml_card(to_col(c));
+        }
+        if let Some(c) = pal.text {
+            ui.set_toml_text(to_col(c));
+        }
     } else {
         ui.set_has_custom_toml(false);
     }
@@ -1322,12 +1334,15 @@ fn wire_updater(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
     let s = Arc::clone(state);
     ui.on_update_open_notes(move || {
-        let (offline, url) = s
-            .lock()
-            .ok()
-            .map(|st| (st.prefs.offline_lock, st.pending_update.as_ref().map(|u| u.release_url.clone())))
-            .unwrap_or((true, None));
-        if offline { return; }
+        let (offline, url) = s.lock().ok().map_or((true, None), |st| {
+            (
+                st.prefs.offline_lock,
+                st.pending_update.as_ref().map(|u| u.release_url.clone()),
+            )
+        });
+        if offline {
+            return;
+        }
         if let Some(u) = url
             && updater::is_allowed_github_url(&u)
         {
@@ -2134,7 +2149,10 @@ fn main() -> Result<()> {
                         Ok((decoded, display)) => {
                             apply_decoded_image(&weak, &state_bg, &path, decoded, display);
                             if let Ok(log_p) = std::env::var("RUSTYPHOTOS_BENCH_LOG") {
-                                let _ = std::fs::write(log_p, format!("FIRST_PIXEL_MS={}\n", early_t0.elapsed().as_millis()));
+                                let _ = std::fs::write(
+                                    log_p,
+                                    format!("FIRST_PIXEL_MS={}\n", early_t0.elapsed().as_millis()),
+                                );
                             }
                         }
                         Err(err) => {

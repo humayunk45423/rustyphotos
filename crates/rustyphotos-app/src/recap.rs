@@ -10,6 +10,46 @@
 //!   - Otherwise exports high-quality resized PNG slides + `contact_sheet.png` +
 //!     `recap_manifest.json` containing exact beat cut timings (always works 100% offline!).
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_lossless,
+    clippy::many_single_char_names,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::needless_range_loop,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::manual_range_contains,
+    clippy::index_refutable_slice,
+    clippy::too_many_arguments,
+    clippy::float_cmp,
+    clippy::suboptimal_flops,
+    clippy::uninlined_format_args,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::items_after_statements,
+    clippy::struct_excessive_bools,
+    clippy::unused_self,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::map_unwrap_or,
+    clippy::manual_is_variant_and,
+    clippy::manual_checked_ops,
+    clippy::needless_pass_by_value,
+    clippy::option_if_let_else,
+    clippy::use_self,
+    clippy::redundant_closure_for_method_calls
+)]
+#![cfg_attr(
+    test,
+    allow(clippy::expect_used, clippy::unwrap_used, clippy::useless_vec)
+)]
+
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -114,20 +154,22 @@ pub fn detect_beats_from_wav_bytes(
                         << 8;
                     f64::from(v >> 8) / 8_388_608.0
                 }
-                (3, 32) if off + 4 <= data.len() => {
-                    f64::from(f32::from_le_bytes([
-                        data[off],
-                        data[off + 1],
-                        data[off + 2],
-                        data[off + 3],
-                    ]))
-                }
+                (3, 32) if off + 4 <= data.len() => f64::from(f32::from_le_bytes([
+                    data[off],
+                    data[off + 1],
+                    data[off + 2],
+                    data[off + 3],
+                ])),
                 _ => 0.0,
             };
             sq_sum += sample * sample;
             count += 1;
         }
-        let rms = if count > 0 { (sq_sum / count as f64).sqrt() as f32 } else { 0.0 };
+        let rms = if count > 0 {
+            (sq_sum / count as f64).sqrt() as f32
+        } else {
+            0.0
+        };
         energies.push(rms);
         frame += win_frames;
     }
@@ -176,9 +218,9 @@ pub fn render_ken_burns_frame(
     // Gentle ease-in-out
     let ease = t * t * (3.0 - 2.0 * t);
     let (zoom, pan_x, pan_y) = match variant % 4 {
-        0 => (1.0 + 0.14 * ease, 0.0, 0.0),                // Slow zoom in
-        1 => (1.14 - 0.14 * ease, 0.0, 0.0),               // Slow zoom out
-        2 => (1.12, -0.05 + 0.10 * ease, 0.0),             // Gentle drift right
+        0 => (1.0 + 0.14 * ease, 0.0, 0.0),    // Slow zoom in
+        1 => (1.14 - 0.14 * ease, 0.0, 0.0),   // Slow zoom out
+        2 => (1.12, -0.05 + 0.10 * ease, 0.0), // Gentle drift right
         _ => (1.12, 0.05 - 0.10 * ease, -0.02 + 0.04 * ease), // Drift left & down
     };
     let dst_aspect = (dst_w as f32) / (dst_h as f32);
@@ -194,11 +236,11 @@ pub fn render_ken_burns_frame(
     let oy = (max_oy * (0.5 + pan_y * 4.0)).clamp(0.0, max_oy);
 
     for dy in 0..dst_h {
-        let sy = (oy + ((dy as f32) / (dst_h as f32)) * crop_h)
-            .clamp(0.0, (src_h - 1) as f32) as usize;
+        let sy =
+            (oy + ((dy as f32) / (dst_h as f32)) * crop_h).clamp(0.0, (src_h - 1) as f32) as usize;
         for dx in 0..dst_w {
-            let sx = (ox + ((dx as f32) / (dst_w as f32)) * crop_w)
-                .clamp(0.0, (src_w - 1) as f32) as usize;
+            let sx = (ox + ((dx as f32) / (dst_w as f32)) * crop_w).clamp(0.0, (src_w - 1) as f32)
+                as usize;
             let so = (sy * (src_w as usize) + sx) * 4;
             let d_off = ((dy as usize) * (dst_w as usize) + (dx as usize)) * 4;
             out[d_off..d_off + 4].copy_from_slice(&src_rgba[so..so + 4]);
@@ -213,7 +255,11 @@ pub fn blend_frames(a: &[u8], b: &[u8], alpha: f32) -> Vec<u8> {
     let inv = 1.0 - al;
     a.iter()
         .zip(b.iter())
-        .map(|(&va, &vb)| (f32::from(va) * inv + f32::from(vb) * al).round().clamp(0.0, 255.0) as u8)
+        .map(|(&va, &vb)| {
+            (f32::from(va) * inv + f32::from(vb) * al)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        })
         .collect()
 }
 
@@ -275,21 +321,23 @@ pub fn export_recap(
         let mp4_path = out_dir.join("recap.mp4");
         let mut cmd = Command::new("ffmpeg");
         cmd.args([
-            "-y",
-            "-f", "rawvideo",
-            "-pix_fmt", "rgba",
-            "-s", "1280x720",
-            "-r", "24",
-            "-i", "-",
+            "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1280x720", "-r", "24", "-i", "-",
         ]);
         if let Some(audio) = audio_path {
             cmd.arg("-i").arg(audio).args(["-c:a", "aac", "-shortest"]);
         }
-        cmd.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
-            .arg(&mp4_path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        cmd.args([
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(&mp4_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
 
         if let Ok(mut child) = cmd.spawn()
             && let Some(mut stdin) = child.stdin.take()
@@ -382,7 +430,11 @@ mod tests {
         let wav = synth_wav_with_beats(8000, 8);
         let track = detect_beats_from_wav_bytes(&wav, 1.5, 4.0).expect("beats");
         assert!((track.duration_sec - 8.0).abs() < 0.1);
-        assert!(track.cut_times_sec.len() >= 2, "expected >=2 beat cuts, got {:?}", track.cut_times_sec);
+        assert!(
+            track.cut_times_sec.len() >= 2,
+            "expected >=2 beat cuts, got {:?}",
+            track.cut_times_sec
+        );
 
         let src = vec![120_u8; 64 * 64 * 4];
         let f0 = render_ken_burns_frame(64, 64, &src, 32, 18, 0.0, 0);

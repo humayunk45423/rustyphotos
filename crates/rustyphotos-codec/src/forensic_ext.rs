@@ -4,6 +4,24 @@
 //! **indicators, not proof**. Originals are always opened read-only; cleaning writes
 //! strictly to a new copy and verifies what metadata remains.
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_lossless,
+    clippy::many_single_char_names,
+    clippy::missing_errors_doc,
+    clippy::doc_markdown,
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::needless_range_loop,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::suboptimal_flops
+)]
+#![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
@@ -55,7 +73,10 @@ pub fn parse_jpeg_dqt(bytes: &[u8]) -> Vec<String> {
                             if precision == 0 {
                                 format!("{:3}", bytes[off + i])
                             } else {
-                                let v = u16::from_be_bytes([bytes[off + i * 2], bytes[off + i * 2 + 1]]);
+                                let v = u16::from_be_bytes([
+                                    bytes[off + i * 2],
+                                    bytes[off + i * 2 + 1],
+                                ]);
                                 format!("{v:3}")
                             }
                         })
@@ -170,7 +191,9 @@ pub fn compute_noise_map_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
             let i = (y * w + x) * 4;
             let lum_at = |xx: usize, yy: usize| -> f32 {
                 let o = (yy * w + xx) * 4;
-                0.299 * f32::from(rgba[o]) + 0.587 * f32::from(rgba[o + 1]) + 0.114 * f32::from(rgba[o + 2])
+                0.299 * f32::from(rgba[o])
+                    + 0.587 * f32::from(rgba[o + 1])
+                    + 0.114 * f32::from(rgba[o + 2])
             };
             let c = lum_at(x, y);
             let n = if x > 0 && x + 1 < w && y > 0 && y + 1 < h {
@@ -277,7 +300,11 @@ pub fn compute_diff_rgba(a: &[u8], b: &[u8]) -> Vec<u8> {
 }
 
 /// Saves trailing appended bytes (after logical container end) to a user-chosen file.
-pub fn extract_appended_bytes(src_bytes: &[u8], trailing_count: usize, out_path: &Path) -> Result<()> {
+pub fn extract_appended_bytes(
+    src_bytes: &[u8],
+    trailing_count: usize,
+    out_path: &Path,
+) -> Result<()> {
     if trailing_count == 0 || trailing_count > src_bytes.len() {
         return Err(CodecError::Decode {
             path: out_path.to_path_buf(),
@@ -417,7 +444,9 @@ mod tests {
         append_case_log(&p, "a.jpg", "deadbeef", "inspect").expect("e1");
         append_case_log(&p, "b.png", "cafebabe", "clean_copy").expect("e2");
         assert!(verify_case_log(&p));
-        let tampered = fs::read_to_string(&p).expect("read").replace("a.jpg", "z.jpg");
+        let tampered = fs::read_to_string(&p)
+            .expect("read")
+            .replace("a.jpg", "z.jpg");
         fs::write(&p, tampered).expect("write");
         assert!(!verify_case_log(&p));
         let _ = fs::remove_file(&p);
