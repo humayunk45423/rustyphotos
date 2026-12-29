@@ -42,6 +42,14 @@ mod imp {
         fn GetWindowTextLengthW(hwnd: Hwnd) -> i32;
         fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
         fn RedrawWindow(hwnd: Hwnd, rect: *const Rect, hrgn: isize, flags: u32) -> i32;
+        fn MessageBeep(utype: u32) -> i32;
+    }
+
+    pub fn beep_warning() {
+        // SAFETY: `MessageBeep` takes a plain integer flag and has no pointer arguments.
+        unsafe {
+            let _ = MessageBeep(0x0000_0030);
+        }
     }
 
     const RDW_FRAME: u32 = 0x0400;
@@ -169,4 +177,10 @@ pub fn apply_window_chrome(
     imp::apply(dark, caption_rgb, text_rgb, glass_mode, corner_px);
     #[cfg(not(target_os = "windows"))]
     let _ = (dark, caption_rgb, text_rgb, glass_mode, corner_px);
+}
+
+/// Plays the native Windows alert sound when clicking outside an active modal dialog.
+pub fn play_alert_beep() {
+    #[cfg(target_os = "windows")]
+    imp::beep_warning();
 }

@@ -78,8 +78,12 @@ export component ColorPickerDialog inherits Rectangle {
 
     background: #00000080;
 
-    // Click backdrop to cancel
-    TouchArea { clicked => { root.cancel(); } }
+    // Click or scroll backdrop never leaks to canvas behind; alert beep fires via cancel or swallow.
+    callback beep;
+    TouchArea {
+        scroll-event(_) => { return accept; }
+        clicked => { root.beep(); }
+    }
 
     Rectangle {
         width: 656px;

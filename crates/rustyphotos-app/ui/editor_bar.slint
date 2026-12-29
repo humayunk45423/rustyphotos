@@ -418,6 +418,7 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <float> brush-size: 28;
     in-out property <float> brush-opacity: 100;
     in-out property <float> wand-tolerance: 24;
+    in-out property <int> crop-preset: 0;
     in-out property <string> text-draft: "RustyPhotos";
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
@@ -431,6 +432,11 @@ export component EditorOptionsBar inherits Rectangle {
     callback pathfinder(int);
     callback pen-action(int);
     callback crop-action(int);
+    callback crop-preset-selected(int);
+    callback rotate-left;
+    callback rotate-right;
+    callback flip-h;
+    callback flip-v;
     callback select-action(int); // 0=Clear, 1=Invert, 2=Copy, 3=Cut, 4=Paste, 5=PasteInPlace, 6=Delete, 7=SelectAll
     callback place-text(string);
     callback export-svg;
@@ -506,9 +512,37 @@ export component EditorOptionsBar inherits Rectangle {
             ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
         if active-tool == 4 : HorizontalLayout {
-            spacing: 6px;
-            Text { text: "Drag crop area"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
-            PrimaryBtn { icon: "check"; label: "Apply Crop"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(0); } }
+            spacing: 4px;
+            ChipBtn { label: "Original"; selected: root.crop-preset == 0; y: (parent.height - self.height) / 2; clicked => { root.crop-preset-selected(0); } }
+            ChipBtn { label: "1:1"; selected: root.crop-preset == 1; y: (parent.height - self.height) / 2; clicked => { root.crop-preset-selected(1); } }
+            ChipBtn { label: "4:3"; selected: root.crop-preset == 2; y: (parent.height - self.height) / 2; clicked => { root.crop-preset-selected(2); } }
+            ChipBtn { label: "16:9"; selected: root.crop-preset == 3; y: (parent.height - self.height) / 2; clicked => { root.crop-preset-selected(3); } }
+            ChipBtn { label: "3:2"; selected: root.crop-preset == 4; y: (parent.height - self.height) / 2; clicked => { root.crop-preset-selected(4); } }
+            ChipBtn { label: "9:16"; selected: root.crop-preset == 5; y: (parent.height - self.height) / 2; clicked => { root.crop-preset-selected(5); } }
+            Rectangle { width: 1px; height: 20px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+            IconBtn { icon: "rotate-left"; tooltip: "Rotate Left"; y: (parent.height - self.height) / 2; clicked => { root.rotate-left(); } }
+            IconBtn { icon: "rotate-right"; tooltip: "Rotate Right"; y: (parent.height - self.height) / 2; clicked => { root.rotate-right(); } }
+            IconBtn { icon: "flip-h"; tooltip: "Flip Horizontal"; y: (parent.height - self.height) / 2; clicked => { root.flip-h(); } }
+            IconBtn { icon: "flip-v"; tooltip: "Flip Vertical"; y: (parent.height - self.height) / 2; clicked => { root.flip-v(); } }
+            Rectangle { width: 1px; height: 20px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+            Rectangle {
+                height: 28px;
+                width: apply-lbl.preferred-width + 24px;
+                border-radius: Theme.r-md;
+                background: apply-ta.pressed ? Theme.accent.darker(0.12) : Theme.accent;
+                y: (parent.height - self.height) / 2;
+                apply-lbl := Text {
+                    text: "Apply (Enter)";
+                    font-size: 12px; font-weight: 600;
+                    color: Theme.accent-text;
+                    horizontal-alignment: center; vertical-alignment: center;
+                    width: parent.width; height: parent.height;
+                }
+                apply-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.crop-action(0); }
+                }
+            }
             ChipBtn { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(1); } }
         }
         if active-tool == 5 : HorizontalLayout {

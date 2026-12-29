@@ -285,8 +285,17 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         clone_source: st.editor_rt.clone_source,
         brush_cursor: st.editor_rt.brush_cursor,
     };
-    let comp = stack.composite_with_overlays(&ov);
-    let (w, h) = (stack.width, stack.height);
+    let mut comp = stack.composite_with_overlays(&ov);
+    let (mut w, mut h) = (stack.width, stack.height);
+    // Live non-destructive Adjustments / Effects / Filter preview right inside Edit mode!
+    // Never mutates `st.layer_stack` — keeps Layers, Brush strokes & Crop intact.
+    let show_orig = weak.upgrade().is_some_and(|u| u.get_compare_original());
+    if !show_orig && !st.edits.is_identity() {
+        let (ew, eh, edited) = rustyphotos_codec::apply_edits(w, h, &comp, &st.edits);
+        w = ew;
+        h = eh;
+        comp = edited;
+    }
     let can_u = stack.can_undo();
     let can_r = stack.can_redo();
     let ai_used = stack.used_ai_or_inpaint;
@@ -1624,6 +1633,12 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     },
                 );
             }
+        });
+    }
+    {
+        // Play native Windows alert sound when user clicks outside an active modal dialog.
+        ui.on_modal_beep(move || {
+            crate::win32_dwm::play_alert_beep();
         });
     }
     {

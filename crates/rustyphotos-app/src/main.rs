@@ -1567,13 +1567,21 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_canvas_wheel(move |dir| {
-            let in_edit = w.upgrade().is_some_and(|u| u.get_app_mode() == 2);
+            let Some(ui) = w.upgrade() else { return };
+            // Never zoom/scroll background image while any modal dialog is open!
+            if ui.get_show_settings()
+                || ui.get_show_color_picker()
+                || ui.get_show_custom_filter()
+                || ui.get_show_rename()
+                || ui.get_show_recap()
+            {
+                return;
+            }
+            let in_edit = ui.get_app_mode() == 2;
             let wheel_mode = s.lock().ok().map_or(0, |st| st.prefs.wheel_mode);
             if !in_edit && wheel_mode == 1 {
                 step_image(&w, &s, if dir > 0 { -1 } else { 1 });
-            } else if let Some(ui) = w.upgrade()
-                && let Ok(mut st) = s.lock()
-            {
+            } else if let Ok(mut st) = s.lock() {
                 st.zoom = if dir > 0 {
                     (st.zoom * 1.25).min(8.0)
                 } else {
@@ -1951,7 +1959,11 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Ok(mut st) = s.lock()
             {
                 pull_edit_sliders(&ui, &mut st.edits);
-                render_current_view(&ui, &mut st);
+                if ui.get_app_mode() == 2 && st.layer_stack.is_some() {
+                    v180_handlers::push_active_layer_view(&w, &st);
+                } else {
+                    render_current_view(&ui, &mut st);
+                }
             }
         });
     }
@@ -1963,7 +1975,11 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 st.edits.filter = FilterPreset::from_index(idx);
                 ui.set_filter_preset(idx);
-                render_current_view(&ui, &mut st);
+                if ui.get_app_mode() == 2 && st.layer_stack.is_some() {
+                    v180_handlers::push_active_layer_view(&w, &st);
+                } else {
+                    render_current_view(&ui, &mut st);
+                }
             }
         });
     }
@@ -1975,7 +1991,11 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 st.edits.crop = CropPreset::from_index(idx);
                 ui.set_crop_preset(idx);
-                render_current_view(&ui, &mut st);
+                if ui.get_app_mode() == 2 && st.layer_stack.is_some() {
+                    v180_handlers::push_active_layer_view(&w, &st);
+                } else {
+                    render_current_view(&ui, &mut st);
+                }
             }
         });
     }
@@ -1990,7 +2010,11 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     ..EditParams::default()
                 };
                 sync_edit_sliders(&ui, &st.edits);
-                render_current_view(&ui, &mut st);
+                if ui.get_app_mode() == 2 && st.layer_stack.is_some() {
+                    v180_handlers::push_active_layer_view(&w, &st);
+                } else {
+                    render_current_view(&ui, &mut st);
+                }
                 set_status(&w, "All edits reset");
             }
         });
