@@ -21,6 +21,9 @@ pub const GITHUB_REPO: &str = "humayunk45423/rustyphotos";
 /// Latest release API endpoint.
 pub const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/humayunk45423/rustyphotos/releases/latest";
+/// Public web redirect endpoint (no REST API 60/hr rate limit!).
+pub const LATEST_REDIRECT_URL: &str =
+    "https://github.com/humayunk45423/rustyphotos/releases/latest";
 /// Current compiled application version.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -150,19 +153,98 @@ fn build_agent(timeout_secs: u64) -> ureq::Agent {
     ureq::Agent::new_with_config(config)
 }
 
+/// Extracts the tag segment from a `https://github.com/.../releases/tag/vX.Y.Z` URL.
+pub fn parse_tag_from_release_url(url: &str) -> Option<String> {
+    if !is_allowed_github_url(url) {
+        return None;
+    }
+    let after = url.split("/releases/tag/").nth(1)?;
+    let tag = after.split(['?', '#', '/']).next()?.trim();
+    let _ = parse_semver(tag)?;
+    Some(tag.to_owned())
+}
+
+fn check_via_redirect(user_agent: &str) -> Result<CheckOutcome, String> {
+    let config = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(20)))
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .build(),
+        )
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+    let response = agent
+        .get(LATEST_REDIRECT_URL)
+        .header("User-Agent", user_agent)
+        .call()
+        .map_err(|e| format!("Could not reach GitHub: {e}"))?;
+
+    let status = response.status().as_u16();
+    if !(300..400).contains(&status) {
+        return Err(format!("GitHub returned unexpected status: {status}"));
+    }
+    let location = response
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "GitHub redirect missing Location header.".to_owned())?;
+
+    let tag_name = parse_tag_from_release_url(location)
+        .ok_or_else(|| format!("Could not parse release tag from: {location}"))?;
+    let latest_clean = tag_name.strip_prefix('v').unwrap_or(&tag_name).to_owned();
+
+    if !is_newer_version(CURRENT_VERSION, &tag_name) {
+        return Ok(CheckOutcome::UpToDate {
+            latest_version: latest_clean,
+        });
+    }
+
+    let installer_name = format!("RustyPhotos-Setup-{latest_clean}-x64.exe");
+    let installer_url =
+        format!("https://github.com/{GITHUB_REPO}/releases/download/{tag_name}/{installer_name}");
+    let checksums_url =
+        format!("https://github.com/{GITHUB_REPO}/releases/download/{tag_name}/SHA256SUMS.txt");
+
+    if !is_allowed_github_url(&installer_url) || !is_allowed_github_url(&checksums_url) {
+        return Err("Refused update URL outside official GitHub domains.".to_owned());
+    }
+
+    Ok(CheckOutcome::UpdateAvailable(UpdateInfo {
+        version: latest_clean.clone(),
+        release_url: location.to_owned(),
+        notes_summary: format!(
+            "Release v{latest_clean} found via GitHub web redirect (SHA-256 verified before install)."
+        ),
+        installer_name,
+        installer_url,
+        installer_size: 0,
+        checksums_url,
+    }))
+}
+
 /// Queries GitHub Releases for the latest stable version (blocking; call off UI thread).
 ///
+/// Tries the REST API first for rich release notes, then automatically falls back to the
+/// un-rate-limited `github.com/.../releases/latest` redirect on HTTP 403 or API errors.
+///
 /// # Errors
-/// Returns a user-facing message on network, API, TLS, or parsing failure.
+/// Returns a user-facing message on network, TLS, or parsing failure.
 pub fn check_for_updates() -> Result<CheckOutcome, String> {
     let agent = build_agent(20);
     let user_agent = format!("RustyPhotos/{CURRENT_VERSION} (+https://github.com/{GITHUB_REPO})");
-    let mut response = agent
+    let api_result = agent
         .get(LATEST_RELEASE_URL)
         .header("User-Agent", &user_agent)
         .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| format!("Could not reach GitHub: {e}"))?;
+        .call();
+
+    let Ok(mut response) = api_result else {
+        return check_via_redirect(&user_agent);
+    };
 
     let body = response
         .body_mut()
@@ -289,6 +371,16 @@ where
         .header("User-Agent", &user_agent)
         .call()
         .map_err(|e| format!("Failed downloading installer: {e}"))?;
+    let total_size = if info.installer_size > 0 {
+        info.installer_size
+    } else {
+        inst_resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
     let mut reader = inst_resp.body_mut().as_reader();
     let mut file = File::create(&dest_path).map_err(|e| format!("Cannot create file: {e}"))?;
     let mut hasher = Sha256::new();
@@ -318,9 +410,9 @@ where
             .map_err(|e| format!("Disk write failed: {e}"))?;
         hasher.update(chunk);
 
-        if info.installer_size > 0 {
+        if total_size > 0 {
             #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-            let frac = (downloaded as f64 / info.installer_size as f64).clamp(0.0, 1.0) as f32;
+            let frac = (downloaded as f64 / total_size as f64).clamp(0.0, 1.0) as f32;
             on_progress(frac);
         }
     }
@@ -403,5 +495,26 @@ mod tests {
             "http://github.com/humayunk45423/rustyphotos"
         ));
         assert!(!is_allowed_github_url("https://evil.example.com/setup.exe"));
+    }
+
+    #[test]
+    fn parses_release_tag_from_redirect_location() {
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/humayunk45423/rustyphotos/releases/tag/v1.5.0"
+            )
+            .as_deref(),
+            Some("v1.5.0")
+        );
+        assert_eq!(
+            parse_tag_from_release_url("https://evil.example.com/releases/tag/v9.9.9"),
+            None
+        );
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/humayunk45423/rustyphotos/releases/tag/not-semver"
+            ),
+            None
+        );
     }
 }

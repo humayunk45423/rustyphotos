@@ -3,6 +3,12 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-29
+
+### Fixed
+- **Self-updater HTTP 403 fix:** When anonymous `api.github.com` hits GitHub's 60 req/hr rate limit (HTTP 403), `check_for_updates()` now automatically falls back to the un-rate-limited `https://github.com/humayunk45423/rustyphotos/releases/latest` redirect while preserving strict HTTPS domain checks and mandatory `SHA256SUMS.txt` verification.
+- Progress bar now falls back to the HTTP `Content-Length` header when downloading via the redirect path.
+
 ## [1.5.0] - 2026-12-29
 
 ### Added

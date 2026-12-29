@@ -1052,14 +1052,22 @@ fn wire_updater(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 )));
                             }
                             Ok(CheckOutcome::UpdateAvailable(info)) => {
-                                let size_mb = format_bytes(info.installer_size);
                                 ui.set_update_new_version(SharedString::from(&info.version));
                                 ui.set_update_notes(SharedString::from(&info.notes_summary));
                                 ui.set_update_phase(3);
-                                ui.set_update_status(SharedString::from(format!(
-                                    "Version v{} is available ({size_mb}). Verified via SHA-256.",
-                                    info.version
-                                )));
+                                let msg = if info.installer_size > 0 {
+                                    format!(
+                                        "Version v{} is available ({}). Verified via SHA-256.",
+                                        info.version,
+                                        format_bytes(info.installer_size)
+                                    )
+                                } else {
+                                    format!(
+                                        "Version v{} is available. Verified via SHA-256.",
+                                        info.version
+                                    )
+                                };
+                                ui.set_update_status(SharedString::from(msg));
                                 if let Ok(mut st) = s_bg.lock() {
                                     st.pending_update = Some(info);
                                     st.verified_installer = None;

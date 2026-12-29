@@ -1,7 +1,10 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Release:** `v1.5.0` (`v1.0.0`–`v1.4.0` archived on Releases)
+**Current Release:** `v1.5.1` (`v1.0.0`–`v1.5.0` archived on Releases)
+
+## Fixed in `v1.5.1`
+- [x] **Self-updater HTTP 403 bypass** via un-rate-limited `github.com/.../releases/latest` 302 redirect fallback (keeps strict HTTPS allowlist & mandatory SHA-256 verification) + `Content-Length` progress bar fallback
 
 ## Shipped in `v1.5.0`
 - [x] **Two-column Windows 11 `Settings` modal** (prototyped in Stitch): nav rail (`Appearance`, `Viewer`, `Performance`, `Privacy`, `About & Updates`), live theme/accent mini-preview card, native animated `ToggleSwitch` controls
