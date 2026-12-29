@@ -44,34 +44,34 @@ export component VectorIcon inherits Rectangle {
     }
     if kind == "rotate-left" : Rectangle {
         background: transparent;
-        // Crisp rounded photo tile at bottom-right + unmistakable CCW arrow at top-left
+        // Classic bold 270° counter-clockwise circular arrow (zero bag/padlock silhouette!)
         Path {
             width: parent.width; height: parent.height;
             viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-            fill: transparent; stroke: icon-color; stroke-width: 2.0px;
-            commands: "M 5 11 L 5 18 C 5 19.1 5.9 20 7 20 L 17 20 C 18.1 20 19 19.1 19 18 L 19 11 C 19 9.9 18.1 9 17 9 L 7 9 C 5.9 9 5 9.9 5 11 Z";
+            fill: transparent; stroke: icon-color; stroke-width: 2.1px;
+            commands: "M 5.4 9.2 A 7.2 7.2 0 1 1 5.6 15.6";
         }
         Path {
             width: parent.width; height: parent.height;
             viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-            fill: transparent; stroke: icon-color; stroke-width: 2.0px;
-            commands: "M 16.5 6.5 C 14.8 4.2 11.4 3.6 8.8 5.2 L 7.2 6.2 M 7 3.2 L 7.1 6.4 L 10.3 6.5";
+            fill: transparent; stroke: icon-color; stroke-width: 2.1px;
+            commands: "M 4.2 4.6 L 5.1 9.8 L 10.3 8.8";
         }
     }
     if kind == "rotate-right" : Rectangle {
         background: transparent;
-        // Crisp rounded photo tile + unmistakable CW arrow at top-right
+        // Classic bold 270° clockwise circular arrow (instant Windows Photos recognition!)
         Path {
             width: parent.width; height: parent.height;
             viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-            fill: transparent; stroke: icon-color; stroke-width: 2.0px;
-            commands: "M 5 11 L 5 18 C 5 19.1 5.9 20 7 20 L 17 20 C 18.1 20 19 19.1 19 18 L 19 11 C 19 9.9 18.1 9 17 9 L 7 9 C 5.9 9 5 9.9 5 11 Z";
+            fill: transparent; stroke: icon-color; stroke-width: 2.1px;
+            commands: "M 18.6 9.2 A 7.2 7.2 0 1 0 18.4 15.6";
         }
         Path {
             width: parent.width; height: parent.height;
             viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-            fill: transparent; stroke: icon-color; stroke-width: 2.0px;
-            commands: "M 7.5 6.5 C 9.2 4.2 12.6 3.6 15.2 5.2 L 16.8 6.2 M 17 3.2 L 16.9 6.4 L 13.7 6.5";
+            fill: transparent; stroke: icon-color; stroke-width: 2.1px;
+            commands: "M 19.8 4.6 L 18.9 9.8 L 13.7 8.8";
         }
     }
     if kind == "flip-h" : Rectangle {

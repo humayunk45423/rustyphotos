@@ -12,6 +12,7 @@
 
 mod actions;
 mod state;
+mod theme_engine;
 mod thumbs;
 mod updater;
 mod win32_dwm;
@@ -179,16 +180,40 @@ fn set_status(weak: &Weak<MainWindow>, message: impl Into<String>) {
 
 fn sync_settings_to_ui(ui: &MainWindow, prefs: &LocalPrefs, dark_resolved: bool) {
     let (eff_dark, cap_rgb, txt_rgb) = resolve_chrome_colors(prefs, dark_resolved);
+    let custom_active = prefs.accent_follow_windows || !prefs.accent_hex.trim().is_empty();
+    let accent_rgb = theme_engine::resolve_accent_rgb(
+        prefs.accent_preset,
+        prefs.accent_follow_windows,
+        &prefs.accent_hex,
+        eff_dark,
+    );
+    #[allow(clippy::cast_possible_truncation)]
+    let accent_col = slint::Color::from_rgb_u8(
+        ((accent_rgb >> 16) & 0xFF) as u8,
+        ((accent_rgb >> 8) & 0xFF) as u8,
+        (accent_rgb & 0xFF) as u8,
+    );
     ui.set_dark_mode(dark_resolved);
     ui.set_theme_label(SharedString::from(prefs.theme_mode.label()));
     ui.set_theme_mode_index(prefs.theme_mode.to_index());
-    ui.set_theme_preset(prefs.theme_preset.clamp(-1, 7));
+    ui.set_theme_preset(prefs.theme_preset.clamp(-1, 11));
     ui.set_accent_preset(prefs.accent_preset.clamp(0, 7));
-    ui.set_glass_mode(prefs.glass_mode.clamp(0, 2));
-    ui.set_glass_opacity(prefs.glass_opacity.clamp(0.68, 1.0));
-    ui.set_corner_radius(prefs.corner_radius.clamp(4, 16));
-    ui.set_toolbar_large(prefs.toolbar_large);
-    ui.set_font_scale(prefs.font_scale.clamp(0.9, 1.2));
+    ui.set_accent_follow_windows(prefs.accent_follow_windows);
+    ui.set_accent_hex(SharedString::from(&prefs.accent_hex));
+    ui.set_use_custom_accent(custom_active);
+    ui.set_custom_accent(accent_col);
+    ui.set_accent_on_tabs(prefs.accent_on_tabs);
+    ui.set_accent_on_toolbar(prefs.accent_on_toolbar);
+    ui.set_accent_on_chrome(prefs.accent_on_chrome);
+    ui.set_glass_mode(prefs.glass_mode.clamp(0, 3));
+    ui.set_glass_opacity(prefs.glass_opacity.clamp(0.55, 1.0));
+    ui.set_glass_tint(prefs.glass_tint.clamp(0.0, 1.0));
+    ui.set_border_strength(prefs.border_strength.clamp(0.5, 1.6));
+    ui.set_corner_radius(prefs.corner_radius.clamp(0, 16));
+    ui.set_toolbar_density(prefs.toolbar_density.clamp(0, 2));
+    ui.set_font_scale(prefs.font_scale.clamp(0.85, 1.2));
+    ui.set_animations_enabled(prefs.animations_enabled);
+    ui.set_compact_inspector(prefs.compact_inspector);
     ui.set_gallery_card_size(prefs.gallery_card_size.clamp(0, 2));
     ui.set_show_filmstrip(prefs.show_filmstrip);
     ui.set_wheel_mode(prefs.wheel_mode.clamp(0, 1));
@@ -889,13 +914,23 @@ fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer:
             let Some(ui) = w.upgrade() else { return };
             let Ok(mut st) = s.lock() else { return };
             st.prefs.theme_mode = ThemeMode::from_index(ui.get_theme_mode_index());
-            st.prefs.theme_preset = ui.get_theme_preset().clamp(-1, 7);
+            st.prefs.theme_preset = ui.get_theme_preset().clamp(-1, 11);
             st.prefs.accent_preset = ui.get_accent_preset().clamp(0, 7);
-            st.prefs.glass_mode = ui.get_glass_mode().clamp(0, 2);
-            st.prefs.glass_opacity = ui.get_glass_opacity().clamp(0.68, 1.0);
-            st.prefs.corner_radius = ui.get_corner_radius().clamp(4, 16);
-            st.prefs.toolbar_large = ui.get_toolbar_large();
-            st.prefs.font_scale = ui.get_font_scale().clamp(0.9, 1.2);
+            st.prefs.accent_follow_windows = ui.get_accent_follow_windows();
+            st.prefs.accent_hex = ui.get_accent_hex().to_string();
+            st.prefs.accent_on_tabs = ui.get_accent_on_tabs();
+            st.prefs.accent_on_toolbar = ui.get_accent_on_toolbar();
+            st.prefs.accent_on_chrome = ui.get_accent_on_chrome();
+            st.prefs.glass_mode = ui.get_glass_mode().clamp(0, 3);
+            st.prefs.glass_opacity = ui.get_glass_opacity().clamp(0.55, 1.0);
+            st.prefs.glass_tint = ui.get_glass_tint().clamp(0.0, 1.0);
+            st.prefs.border_strength = ui.get_border_strength().clamp(0.5, 1.6);
+            st.prefs.corner_radius = ui.get_corner_radius().clamp(0, 16);
+            st.prefs.toolbar_density = ui.get_toolbar_density().clamp(0, 2);
+            st.prefs.toolbar_large = st.prefs.toolbar_density == 2;
+            st.prefs.font_scale = ui.get_font_scale().clamp(0.85, 1.2);
+            st.prefs.animations_enabled = ui.get_animations_enabled();
+            st.prefs.compact_inspector = ui.get_compact_inspector();
             st.prefs.gallery_card_size = ui.get_gallery_card_size().clamp(0, 2);
             st.prefs.show_filmstrip = ui.get_show_filmstrip();
             st.prefs.wheel_mode = ui.get_wheel_mode().clamp(0, 1);
@@ -931,13 +966,23 @@ fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer:
             set_status(&w, format!("Cleared thumbnail cache ({removed} files)"));
         });
     }
-    let w = weak;
-    ui.on_open_data_folder(move || {
-        if let Some(dir) = app_data_dir() {
-            let _ = std::fs::create_dir_all(&dir);
-            if let Err(e) = open::that(&dir) {
-                set_status(&w, format!("Could not open folder: {e}"));
+    {
+        let w = weak.clone();
+        ui.on_open_data_folder(move || {
+            if let Some(dir) = app_data_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                if let Err(e) = open::that(&dir) {
+                    set_status(&w, format!("Could not open folder: {e}"));
+                }
             }
+        });
+    }
+    let w = weak;
+    ui.on_open_themes_folder(move || {
+        if let Some(dir) = theme_engine::ensure_themes_dir_with_example()
+            && let Err(e) = open::that(&dir)
+        {
+            set_status(&w, format!("Could not open themes folder: {e}"));
         }
     });
 }

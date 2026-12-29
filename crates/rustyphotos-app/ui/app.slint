@@ -33,18 +33,29 @@ export component MainWindow inherits Window {
     max-height: 16384px;
     background: Theme.canvas-bg;
 
-    // Theme & appearance
+    // Theme & appearance (1:1 rustyfiles-inspired Theme Studio)
     in-out property <bool> dark-mode: true;
     in-out property <string> theme-label: "Auto";
     in-out property <int> theme-mode-index: 0;      // 0=Auto, 1=Light, 2=Dark
-    in-out property <int> theme-preset: -1;         // -1=Auto/Custom, 0..7 curated templates
-    in-out property <int> accent-preset: 0;         // 0..7 accent colors
-    in-out property <int> glass-mode: 1;            // 0=Solid, 1=Tinted Glass, 2=Frosted Glass
-    in-out property <float> glass-opacity: 0.94;    // 0.68..1.0
-    in-out property <int> corner-radius: 8;         // 4, 8, 12, 16
-    in-out property <bool> toolbar-large: false;
-    in-out property <float> font-scale: 1.0;        // 0.9..1.2
-    in-out property <int> appearance-tab: 0;        // 0=Theme Presets, 1=Customize
+    in-out property <int> theme-preset: -1;         // -1=Auto, 0..11 curated templates
+    in-out property <int> accent-preset: 0;         // 0..7 accent swatches
+    in-out property <bool> accent-follow-windows: false;
+    in-out property <string> accent-hex: "";
+    in-out property <bool> use-custom-accent: false;
+    in-out property <color> custom-accent: #f66018;
+    in-out property <bool> accent-on-tabs: true;
+    in-out property <bool> accent-on-toolbar: false;
+    in-out property <bool> accent-on-chrome: false;
+    in-out property <int> glass-mode: 1;            // 0=Solid, 1=Mica, 2=Acrylic, 3=Glass
+    in-out property <float> glass-opacity: 0.94;    // 0.55..1.0
+    in-out property <float> glass-tint: 0.08;       // 0.0..1.0
+    in-out property <float> border-strength: 1.0;   // 0.5..1.6
+    in-out property <int> corner-radius: 8;         // 0, 4, 8, 12, 16
+    in-out property <int> toolbar-density: 1;       // 0=Compact, 1=Standard, 2=Large
+    in-out property <float> font-scale: 1.0;        // 0.85..1.20
+    in-out property <bool> animations-enabled: true;
+    in-out property <bool> compact-inspector: false;
+    in-out property <int> appearance-tab: 0;        // 0=Presets, 1=Colors & Glass, 2=Layout & Type
     in-out property <int> gallery-card-size: 1;     // 0=Compact, 1=Medium, 2=Large
     in-out property <bool> show-filmstrip: true;
     in-out property <int> wheel-mode: 0;            // 0=Zoom, 1=Next/Prev
@@ -80,7 +91,7 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.6.1";
+    in-out property <string> app-version: "1.7.0";
     in-out property <int> update-phase: 0; // 0=idle, 1=checking, 2=uptodate, 3=available, 4=downloading, 5=ready, 6=error
     in-out property <string> update-status: "Offline by default. Click below to check GitHub Releases.";
     in-out property <string> update-new-version: "";
@@ -211,6 +222,7 @@ export component MainWindow inherits Window {
     callback settings-changed;
     callback clear-cache;
     callback open-data-folder;
+    callback open-themes-folder;
     callback update-check;
     callback update-download;
     callback update-cancel;
@@ -224,11 +236,19 @@ export component MainWindow inherits Window {
     property <bool> effective-dark: root.dark-mode;
     property <int> effective-accent: root.accent-preset;
     property <int> effective-preset: root.theme-preset;
+    property <bool> effective-use-custom: root.use-custom-accent;
+    property <color> effective-custom-col: root.custom-accent;
+    property <bool> effective-acc-tabs: root.accent-on-tabs;
+    property <bool> effective-acc-tb: root.accent-on-toolbar;
+    property <bool> effective-acc-chrome: root.accent-on-chrome;
     property <int> effective-glass: root.glass-mode;
     property <float> effective-opacity: root.glass-opacity;
+    property <float> effective-tint: root.glass-tint;
+    property <float> effective-border: root.border-strength;
     property <int> effective-corner: root.corner-radius;
-    property <bool> effective-tb-large: root.toolbar-large;
+    property <int> effective-tb-density: root.toolbar-density;
     property <float> effective-font-scale: root.font-scale;
+    property <bool> effective-anim: root.animations-enabled;
     changed effective-dark => {
         Theme.dark = root.dark-mode;
         Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
@@ -238,20 +258,36 @@ export component MainWindow inherits Window {
         Theme.theme-preset = root.theme-preset;
         Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
     }
+    changed effective-use-custom => { Theme.use-custom-accent = root.use-custom-accent; }
+    changed effective-custom-col => { Theme.custom-accent = root.custom-accent; }
+    changed effective-acc-tabs => { Theme.accent-on-tabs = root.accent-on-tabs; }
+    changed effective-acc-tb => { Theme.accent-on-toolbar = root.accent-on-toolbar; }
+    changed effective-acc-chrome => { Theme.accent-on-chrome = root.accent-on-chrome; }
     changed effective-glass => { Theme.glass-mode = root.glass-mode; }
     changed effective-opacity => { Theme.glass-opacity = root.glass-opacity; }
+    changed effective-tint => { Theme.glass-tint = root.glass-tint; }
+    changed effective-border => { Theme.border-strength = root.border-strength; }
     changed effective-corner => { Theme.corner-r = root.corner-radius * 1px; }
-    changed effective-tb-large => { Theme.toolbar-large = root.toolbar-large; }
+    changed effective-tb-density => { Theme.toolbar-density = root.toolbar-density; }
     changed effective-font-scale => { Theme.font-scale = root.font-scale; }
+    changed effective-anim => { Theme.animations-enabled = root.animations-enabled; }
     init => {
         Theme.dark = root.dark-mode;
         Theme.theme-preset = root.theme-preset;
         Theme.accent-preset = root.accent-preset;
+        Theme.use-custom-accent = root.use-custom-accent;
+        Theme.custom-accent = root.custom-accent;
+        Theme.accent-on-tabs = root.accent-on-tabs;
+        Theme.accent-on-toolbar = root.accent-on-toolbar;
+        Theme.accent-on-chrome = root.accent-on-chrome;
         Theme.glass-mode = root.glass-mode;
         Theme.glass-opacity = root.glass-opacity;
+        Theme.glass-tint = root.glass-tint;
+        Theme.border-strength = root.border-strength;
         Theme.corner-r = root.corner-radius * 1px;
-        Theme.toolbar-large = root.toolbar-large;
+        Theme.toolbar-density = root.toolbar-density;
         Theme.font-scale = root.font-scale;
+        Theme.animations-enabled = root.animations-enabled;
         Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
     }
 
@@ -431,7 +467,7 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 0;
                                 height: 36px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 8px;
+                                border-radius: Theme.r-md;
                                 background: Theme.card-bg;
                                 border-width: 1px;
                                 border-color: search-input.has-focus ? Theme.accent : Theme.border-strong;
@@ -675,7 +711,7 @@ export component MainWindow inherits Window {
                                         y: Math.floor(idx / parent.cols) * (parent.card-h + 12px);
                                         width: parent.card-w;
                                         height: parent.card-h;
-                                        border-radius: 12px;
+                                        border-radius: Theme.r-xl;
                                         clip: true;
                                         border-width: item.is-current ? 2px : 1px;
                                         border-color: item.is-current ? Theme.accent : Theme.border-subtle;
@@ -753,7 +789,7 @@ export component MainWindow inherits Window {
                                         if gtouch.has-hover || item.is-current : Rectangle {
                                             x: 8px; y: 8px;
                                             width: 26px; height: 26px;
-                                            border-radius: 8px;
+                                            border-radius: Theme.r-md;
                                             background: rtouch.has-hover ? Theme.accent : (Theme.effective-dark ? #1e1e21d8 : #ffffffd8);
                                             border-width: 1px;
                                             border-color: Theme.border-subtle;
@@ -879,7 +915,7 @@ export component MainWindow inherits Window {
                         height: 372px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 16px;
+                        border-radius: Theme.r-xl;
                         background: Theme.surface-bg;
                         border-width: 1px;
                         border-color: Theme.border-subtle;
@@ -965,7 +1001,7 @@ export component MainWindow inherits Window {
                         width: 440px; height: 176px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 12px;
+                        border-radius: Theme.r-xl;
                         background: Theme.surface-bg;
                         border-width: 1px;
                         border-color: Theme.danger;
@@ -989,12 +1025,17 @@ export component MainWindow inherits Window {
 
                 // ── Non-Destructive Edit Dock (Mode 2) ──
                 if app-mode == 2 && has-image : Rectangle {
-                    width: 320px;
+                    width: 332px;
+                    clip: true;
                     background: Theme.surface-bg;
 
                     Rectangle { x: 0; width: 1px; background: Theme.border-subtle; }
 
                     VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
                         padding: 16px;
                         spacing: 12px;
 
@@ -1016,14 +1057,14 @@ export component MainWindow inherits Window {
 
                         // Editor Sub-Tabs
                         Rectangle {
-                            height: 36px;
-                            border-radius: 8px;
-                            background: Theme.effective-dark ? #161619 : #ececf0;
+                            height: Math.max(36px, Theme.btn-h);
+                            border-radius: Theme.r-lg;
+                            background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
                             HorizontalLayout {
-                                padding: 3px; spacing: 2px;
+                                padding: 3px; spacing: 3px;
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Adjust"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Filters"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
@@ -1035,8 +1076,10 @@ export component MainWindow inherits Window {
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
+                                width: 280px;
                                 spacing: 14px;
-                                padding-right: 8px;
+                                padding-bottom: 18px;
+                                alignment: start;
 
                                 if edit-tab == 0 : VerticalLayout {
                                     spacing: 12px;
@@ -1169,16 +1212,17 @@ export component MainWindow inherits Window {
 
                         HorizontalLayout {
                             spacing: 8px;
+                            padding-top: 2px;
                             cmp-btn := Rectangle {
-                                height: 36px;
+                                height: Theme.btn-h;
                                 horizontal-stretch: 1;
-                                border-radius: 8px;
+                                border-radius: Theme.r-md;
                                 border-width: 1px;
                                 border-color: root.compare-original ? Theme.accent : Theme.border-subtle;
                                 background: cmp-touch.pressed ? Theme.pressed-bg : (cmp-touch.has-hover ? Theme.hover-bg : Theme.card-bg);
                                 Text {
                                     text: root.compare-original ? "Original" : "Compare";
-                                    font-size: 13px; font-weight: 500;
+                                    font-size: 13px * Theme.font-scale; font-weight: 500;
                                     color: root.compare-original ? Theme.accent : Theme.text-primary;
                                     horizontal-alignment: center; vertical-alignment: center;
                                 }
@@ -1191,6 +1235,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             PrimaryBtn {
+                                horizontal-stretch: 1;
                                 icon: "save";
                                 label: "Save Copy";
                                 clicked => { root.edit-save-copy(); }
@@ -1236,7 +1281,7 @@ export component MainWindow inherits Window {
                                 width: 204px;
                                 height: 36px;
                                 horizontal-stretch: 0;
-                                border-radius: 8px;
+                                border-radius: Theme.r-md;
                                 background: Theme.effective-dark ? #161619 : #ececf0;
                                 border-width: 1px;
                                 border-color: Theme.border-subtle;
@@ -1289,7 +1334,7 @@ export component MainWindow inherits Window {
                                     if has-histogram : Rectangle {
                                         width: 376px;
                                         height: 96px;
-                                        border-radius: 10px; clip: true;
+                                        border-radius: Theme.r-lg; clip: true;
                                         border-width: 1px; border-color: Theme.border-subtle;
                                         background: Theme.effective-dark ? #1a1a1d : #eeeeee;
                                         Image {
@@ -1331,7 +1376,7 @@ export component MainWindow inherits Window {
                                             spacing: 4px;
                                             Text { text: "Caption"; font-size: 12px; color: Theme.text-muted; }
                                             Rectangle {
-                                                height: 34px; border-radius: 8px; background: Theme.card-bg;
+                                                height: 34px; border-radius: Theme.r-md; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 TextInput {
                                                     x: 10px; width: parent.width - 20px; height: parent.height;
@@ -1344,7 +1389,7 @@ export component MainWindow inherits Window {
                                             spacing: 4px;
                                             Text { text: "Tags (comma-separated)"; font-size: 12px; color: Theme.text-muted; }
                                             Rectangle {
-                                                height: 34px; border-radius: 8px; background: Theme.card-bg;
+                                                height: 34px; border-radius: Theme.r-md; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 TextInput {
                                                     x: 10px; width: parent.width - 20px; height: parent.height;
@@ -1357,7 +1402,7 @@ export component MainWindow inherits Window {
                                             spacing: 4px;
                                             Text { text: "Notes"; font-size: 12px; color: Theme.text-muted; }
                                             Rectangle {
-                                                height: 58px; border-radius: 8px; background: Theme.card-bg;
+                                                height: 58px; border-radius: Theme.r-md; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 TextInput {
                                                     x: 10px; y: 6px; width: parent.width - 20px; height: parent.height - 12px;
@@ -1427,7 +1472,7 @@ export component MainWindow inherits Window {
                                         spacing: 11px;
 
                                         if forensic-warning != "" : Rectangle {
-                                            border-radius: 10px;
+                                            border-radius: Theme.r-lg;
                                             background: Theme.effective-dark ? #3b1d1f : #fdecec;
                                             border-width: 1px; border-color: Theme.danger;
                                             VerticalLayout {
@@ -1447,7 +1492,7 @@ export component MainWindow inherits Window {
 
                                         // Magic Signature & Integrity Pills (Stitch v1.5.0)
                                         Rectangle {
-                                            border-radius: 10px;
+                                            border-radius: Theme.r-lg;
                                             background: Theme.card-bg;
                                             border-width: 1px;
                                             border-color: Theme.border-subtle;
@@ -1465,7 +1510,7 @@ export component MainWindow inherits Window {
                                                     }
                                                     Rectangle {
                                                         height: 24px;
-                                                        border-radius: 12px;
+                                                        border-radius: Theme.r-xl;
                                                         y: (parent.height - self.height) / 2;
                                                         background: root.forensic-trailing-clean ? Theme.success-soft : Theme.danger-soft;
                                                         border-width: 1px;
@@ -1532,7 +1577,7 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                             Rectangle {
-                                                border-radius: 10px; background: Theme.card-bg;
+                                                border-radius: Theme.r-lg; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
                                                     padding: 10px;
@@ -1557,7 +1602,7 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                             Rectangle {
-                                                border-radius: 10px; background: Theme.card-bg;
+                                                border-radius: Theme.r-lg; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
                                                     padding: 10px;
@@ -1574,7 +1619,7 @@ export component MainWindow inherits Window {
                                             spacing: 5px;
                                             Text { text: "Header Hex Dump (64 bytes)"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 10px; background: Theme.card-bg;
+                                                border-radius: Theme.r-lg; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
                                                     padding: 10px;
@@ -1591,7 +1636,7 @@ export component MainWindow inherits Window {
                                             spacing: 5px;
                                             Text { text: "Container Structure (Chunks / Segments)"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 10px; background: Theme.card-bg;
+                                                border-radius: Theme.r-lg; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
                                                     padding: 10px;
@@ -1608,7 +1653,7 @@ export component MainWindow inherits Window {
                                             spacing: 5px;
                                             Text { text: "Embedded Text / Comments"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 10px; background: Theme.card-bg;
+                                                border-radius: Theme.r-lg; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
                                                     padding: 10px;
@@ -1625,7 +1670,7 @@ export component MainWindow inherits Window {
                                             spacing: 5px;
                                             Text { text: "All Raw EXIF Tags"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
                                             Rectangle {
-                                                border-radius: 10px; background: Theme.card-bg;
+                                                border-radius: Theme.r-lg; background: Theme.card-bg;
                                                 border-width: 1px; border-color: Theme.border-subtle;
                                                 VerticalLayout {
                                                     padding: 10px;
@@ -1663,7 +1708,7 @@ export component MainWindow inherits Window {
                         width: 82px;
                         height: 56px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 8px;
+                        border-radius: Theme.r-md;
                         clip: true;
                         border-width: item.is-current ? 2px : 1px;
                         border-color: item.is-current ? Theme.accent : Theme.border-subtle;
@@ -1788,7 +1833,7 @@ export component MainWindow inherits Window {
                 y: 0px;
                 width: parent.width;
                 height: 62px;
-                background: Theme.surface-bg;
+                background: Theme.chrome-bg;
 
                 HorizontalLayout {
                     padding-left: 14px;
@@ -1824,7 +1869,7 @@ export component MainWindow inherits Window {
                             height: 40px;
                             horizontal-stretch: 0;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 10px;
+                            border-radius: Theme.r-lg;
                             background: Theme.effective-dark ? #161619 : #ececf0;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
@@ -1872,7 +1917,7 @@ export component MainWindow inherits Window {
                         Rectangle {
                             height: 44px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 10px;
+                            border-radius: Theme.r-lg;
                             background: Theme.effective-dark ? #161619 : #f0f0f4;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
@@ -1922,7 +1967,7 @@ export component MainWindow inherits Window {
                         Rectangle {
                             height: 44px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 10px;
+                            border-radius: Theme.r-lg;
                             background: Theme.effective-dark ? #161619 : #f0f0f4;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
@@ -2037,7 +2082,7 @@ export component MainWindow inherits Window {
             y: 118px;
             width: 196px;
             height: 256px;
-            border-radius: 10px;
+            border-radius: Theme.r-lg;
             background: Theme.base-card;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -2061,7 +2106,7 @@ export component MainWindow inherits Window {
             y: 118px;
             width: 196px;
             height: 184px;
-            border-radius: 10px;
+            border-radius: Theme.r-lg;
             background: Theme.base-card;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -2082,7 +2127,7 @@ export component MainWindow inherits Window {
             y: 118px;
             width: 224px;
             height: 512px;
-            border-radius: 10px;
+            border-radius: Theme.r-lg;
             background: Theme.base-card;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -2124,7 +2169,7 @@ export component MainWindow inherits Window {
         Rectangle {
             width: 860px;
             height: 600px;
-            border-radius: 16px;
+            border-radius: Theme.r-xl;
             clip: true;
             background: Theme.base-surface;
             border-width: 1px;
@@ -2233,260 +2278,347 @@ export component MainWindow inherits Window {
 
                     Rectangle { height: 1px; background: Theme.border-subtle; }
 
-                    // ── Tab 0: Appearance (Theme Presets | Customize) ──
+                    // ── Tab 0: Appearance — Full 1:1 rustyfiles-inspired Theme Studio ──
                     if root.settings-tab == 0 : VerticalLayout {
                         vertical-stretch: 1;
                         spacing: 12px;
 
-                        // Sub-tab switcher: Theme Presets | Customize
+                        // 3-way Theme Studio switcher: Presets | Colors & Glass | Layout & Type
                         Rectangle {
-                            width: 280px;
-                            height: 38px;
-                            border-radius: Theme.corner-r;
-                            background: Theme.canvas-bg;
+                            width: 420px;
+                            height: Math.max(38px, Theme.btn-h);
+                            border-radius: Theme.r-lg;
+                            background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding: 3px;
                                 spacing: 3px;
-                                ModeTab { horizontal-stretch: 1; icon: "palette"; label: "Theme Presets"; selected: root.appearance-tab == 0; clicked => { root.appearance-tab = 0; } }
-                                ModeTab { horizontal-stretch: 1; icon: "sliders"; label: "Customize"; selected: root.appearance-tab == 1; clicked => { root.appearance-tab = 1; } }
+                                ModeTab { horizontal-stretch: 1; icon: "palette"; label: "Presets"; selected: root.appearance-tab == 0; clicked => { root.appearance-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: "sliders"; label: "Colors & Glass"; selected: root.appearance-tab == 1; clicked => { root.appearance-tab = 1; } }
+                                ModeTab { horizontal-stretch: 1; icon: "grid"; label: "Layout & Type"; selected: root.appearance-tab == 2; clicked => { root.appearance-tab = 2; } }
                             }
                         }
 
-                        // Sub-tab 0: 8 Curated Visual Theme Preset Templates (4x2)
-                        if root.appearance-tab == 0 : VerticalLayout {
+                        // Sub-tab 0: 12 Curated Built-In Themes (4x3) + System Sync + User theme.toml Folder
+                        if root.appearance-tab == 0 : ScrollView {
                             vertical-stretch: 1;
-                            spacing: 12px;
+                            horizontal-scrollbar-policy: always-off;
 
-                            HorizontalLayout {
-                                spacing: 10px;
-                                for tp in [
-                                    { idx: 0, name: "Fluent Dark", bg: #121214, surf: #18181b, card: #222226, acc: #f66018, txt: #f4f4f5 },
-                                    { idx: 1, name: "Fluent Light", bg: #f3f3f5, surf: #fafafa, card: #ffffff, acc: #c2410c, txt: #18181b },
-                                    { idx: 2, name: "Midnight OLED", bg: #050507, surf: #0c0c0f, card: #141418, acc: #38bdf8, txt: #f4f4f5 },
-                                    { idx: 3, name: "Catppuccin", bg: #181825, surf: #1e1e2e, card: #27273a, acc: #cba6f7, txt: #cdd6f4 },
-                                ] : Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 112px;
-                                    border-radius: 10px;
-                                    clip: true;
-                                    background: tp.bg;
-                                    border-width: root.theme-preset == tp.idx ? 2px : 1px;
-                                    border-color: root.theme-preset == tp.idx ? Theme.accent : Theme.border-subtle;
+                            VerticalLayout {
+                                width: 586px;
+                                spacing: 11px;
+                                padding-bottom: 10px;
+                                alignment: start;
 
-                                    VerticalLayout {
-                                        Rectangle {
-                                            height: 22px; background: tp.surf;
-                                            HorizontalLayout {
-                                                padding-left: 8px; padding-right: 8px; spacing: 5px;
-                                                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: tp.acc; y: (parent.height - self.height) / 2; }
-                                                Rectangle { horizontal-stretch: 1; height: 4px; border-radius: 2px; background: tp.txt.with-alpha(0.35); y: (parent.height - self.height) / 2; }
-                                            }
-                                        }
-                                        Rectangle {
-                                            vertical-stretch: 1;
-                                            HorizontalLayout {
-                                                padding: 8px; spacing: 6px;
-                                                Rectangle { horizontal-stretch: 1; border-radius: 5px; background: tp.card; border-width: 1px; border-color: tp.acc; }
-                                                Rectangle { horizontal-stretch: 1; border-radius: 5px; background: tp.card; }
-                                            }
-                                        }
-                                        Rectangle {
-                                            height: 26px; background: tp.surf;
-                                            HorizontalLayout {
-                                                padding-left: 8px; padding-right: 8px;
-                                                Text { text: tp.name; font-size: 11.5px; font-weight: root.theme-preset == tp.idx ? 600 : 500; color: tp.txt; vertical-alignment: center; horizontal-stretch: 1; }
-                                                if root.theme-preset == tp.idx : VectorIcon { kind: "check"; icon-size: 13px; icon-color: tp.acc; y: (parent.height - self.height) / 2; }
-                                            }
-                                        }
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.theme-preset = tp.idx;
-                                            if (tp.idx == 0) { root.accent-preset = 0; root.theme-mode-index = 2; }
-                                            if (tp.idx == 1) { root.accent-preset = 0; root.theme-mode-index = 1; }
-                                            if (tp.idx == 2) { root.accent-preset = 1; root.theme-mode-index = 2; }
-                                            if (tp.idx == 3) { root.accent-preset = 3; root.theme-mode-index = 2; }
-                                            root.settings-changed();
-                                        }
-                                    }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 10px;
-                                for tp in [
-                                    { idx: 4, name: "Nordic Frost", bg: #1f242d, surf: #242933, card: #2e3440, acc: #2dd4bf, txt: #eceff4 },
-                                    { idx: 5, name: "Forest Canopy", bg: #0d1512, surf: #121c18, card: #192620, acc: #34d399, txt: #e6f4ed },
-                                    { idx: 6, name: "Warm Paper", bg: #f0e8da, surf: #f7f1e7, card: #fdfaf4, acc: #c2410c, txt: #2b2118 },
-                                    { idx: 7, name: "Sunset Studio", bg: #14100f, surf: #1c1614, card: #261e1b, acc: #fbbf24, txt: #faece6 },
-                                ] : Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 112px;
-                                    border-radius: 10px;
-                                    clip: true;
-                                    background: tp.bg;
-                                    border-width: root.theme-preset == tp.idx ? 2px : 1px;
-                                    border-color: root.theme-preset == tp.idx ? Theme.accent : Theme.border-subtle;
-
-                                    VerticalLayout {
-                                        Rectangle {
-                                            height: 22px; background: tp.surf;
-                                            HorizontalLayout {
-                                                padding-left: 8px; padding-right: 8px; spacing: 5px;
-                                                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: tp.acc; y: (parent.height - self.height) / 2; }
-                                                Rectangle { horizontal-stretch: 1; height: 4px; border-radius: 2px; background: tp.txt.with-alpha(0.35); y: (parent.height - self.height) / 2; }
-                                            }
-                                        }
-                                        Rectangle {
-                                            vertical-stretch: 1;
-                                            HorizontalLayout {
-                                                padding: 8px; spacing: 6px;
-                                                Rectangle { horizontal-stretch: 1; border-radius: 5px; background: tp.card; border-width: 1px; border-color: tp.acc; }
-                                                Rectangle { horizontal-stretch: 1; border-radius: 5px; background: tp.card; }
-                                            }
-                                        }
-                                        Rectangle {
-                                            height: 26px; background: tp.surf;
-                                            HorizontalLayout {
-                                                padding-left: 8px; padding-right: 8px;
-                                                Text { text: tp.name; font-size: 11.5px; font-weight: root.theme-preset == tp.idx ? 600 : 500; color: tp.txt; vertical-alignment: center; horizontal-stretch: 1; }
-                                                if root.theme-preset == tp.idx : VectorIcon { kind: "check"; icon-size: 13px; icon-color: tp.acc; y: (parent.height - self.height) / 2; }
-                                            }
-                                        }
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.theme-preset = tp.idx;
-                                            if (tp.idx == 4) { root.accent-preset = 6; root.theme-mode-index = 2; }
-                                            if (tp.idx == 5) { root.accent-preset = 2; root.theme-mode-index = 2; }
-                                            if (tp.idx == 6) { root.accent-preset = 0; root.theme-mode-index = 1; }
-                                            if (tp.idx == 7) { root.accent-preset = 5; root.theme-mode-index = 2; }
-                                            root.settings-changed();
-                                        }
-                                    }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "System Sync"; font-size: 13px; color: Theme.text-primary; width: 112px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Auto (Windows)"; selected: root.theme-preset == -1 && root.theme-mode-index == 0; clicked => { root.theme-preset = -1; root.theme-mode-index = 0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Light"; selected: root.theme-preset == -1 && root.theme-mode-index == 1; clicked => { root.theme-preset = -1; root.theme-mode-index = 1; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Dark"; selected: root.theme-preset == -1 && root.theme-mode-index == 2; clicked => { root.theme-preset = -1; root.theme-mode-index = 2; root.settings-changed(); } }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Glass Effect"; font-size: 13px; color: Theme.text-primary; width: 112px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Solid"; selected: root.glass-mode == 0; clicked => { root.glass-mode = 0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Tinted (Mica)"; selected: root.glass-mode == 1; clicked => { root.glass-mode = 1; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Frosted (Acrylic)"; selected: root.glass-mode == 2; clicked => { root.glass-mode = 2; root.settings-changed(); } }
-                            }
-
-                            Rectangle { vertical-stretch: 1; background: transparent; }
-                        }
-
-                        // Sub-tab 1: Full Theme Customizer (Accents, Glass Opacity, Corners, Toolbar Size, Font Scale)
-                        if root.appearance-tab == 1 : VerticalLayout {
-                            vertical-stretch: 1;
-                            spacing: 12px;
-
-                            HorizontalLayout {
-                                spacing: 6px;
-                                Text { text: "Accent Color"; font-size: 13px; color: Theme.text-primary; width: 116px; vertical-alignment: center; }
-                                for preset[pi] in [
-                                    { label: "Rust", col: #ea580c },
-                                    { label: "Blue", col: #0078d4 },
-                                    { label: "Green", col: #10b981 },
-                                    { label: "Violet", col: #8b5cf6 },
-                                    { label: "Rose", col: #f43f5e },
-                                    { label: "Amber", col: #f59e0b },
-                                    { label: "Teal", col: #14b8a6 },
-                                    { label: "Gray", col: #6b7280 },
-                                ] : Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 32px;
-                                    border-radius: 8px;
-                                    border-width: root.accent-preset == pi ? 2px : 1px;
-                                    border-color: root.accent-preset == pi ? Theme.accent : Theme.border-subtle;
-                                    background: root.accent-preset == pi ? Theme.accent-soft : Theme.card-bg;
-                                    Rectangle {
-                                        width: 14px; height: 14px; border-radius: 7px;
-                                        background: preset.col;
-                                        x: (parent.width - self.width) / 2;
-                                        y: (parent.height - self.height) / 2;
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.accent-preset = pi; root.settings-changed(); }
-                                    }
-                                }
-                            }
-
-                            AdjSlider {
-                                label: "Surface Glass Opacity";
-                                min-val: 0.68; max-val: 1.0;
-                                value: root.glass-opacity;
-                                value-text: Math.round(root.glass-opacity * 100.0) + "%";
-                                changed(v) => { root.glass-opacity = v; root.settings-changed(); }
-                                reset-requested => { root.glass-opacity = 0.94; root.settings-changed(); }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Corner Style"; font-size: 13px; color: Theme.text-primary; width: 116px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Crisp (4px)"; selected: root.corner-radius == 4; clicked => { root.corner-radius = 4; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Balanced (8px)"; selected: root.corner-radius == 8; clicked => { root.corner-radius = 8; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Rounded (12px)"; selected: root.corner-radius == 12; clicked => { root.corner-radius = 12; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Soft (16px)"; selected: root.corner-radius == 16; clicked => { root.corner-radius = 16; root.settings-changed(); } }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Toolbar Size"; font-size: 13px; color: Theme.text-primary; width: 116px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Standard (38px)"; selected: !root.toolbar-large; clicked => { root.toolbar-large = false; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Large (42px)"; selected: root.toolbar-large; clicked => { root.toolbar-large = true; root.settings-changed(); } }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Text Size"; font-size: 13px; color: Theme.text-primary; width: 116px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "90%"; selected: Math.abs(root.font-scale - 0.9) < 0.03; clicked => { root.font-scale = 0.9; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "100%"; selected: Math.abs(root.font-scale - 1.0) < 0.03; clicked => { root.font-scale = 1.0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "110%"; selected: Math.abs(root.font-scale - 1.1) < 0.03; clicked => { root.font-scale = 1.1; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "120%"; selected: Math.abs(root.font-scale - 1.2) < 0.03; clicked => { root.font-scale = 1.2; root.settings-changed(); } }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Gallery Cards"; font-size: 13px; color: Theme.text-primary; width: 116px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Compact"; selected: root.gallery-card-size == 0; clicked => { root.gallery-card-size = 0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Medium"; selected: root.gallery-card-size == 1; clicked => { root.gallery-card-size = 1; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Large"; selected: root.gallery-card-size == 2; clicked => { root.gallery-card-size = 2; root.settings-changed(); } }
-                            }
-
-                            Rectangle {
-                                height: 50px;
-                                border-radius: Theme.corner-r;
-                                background: Theme.card-bg;
-                                border-width: 1px;
-                                border-color: Theme.border-subtle;
                                 HorizontalLayout {
-                                    padding-left: 14px; padding-right: 14px; spacing: 12px;
-                                    Text { text: "Show Filmstrip Bar in Viewer"; font-size: 13px; font-weight: 500; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; }
-                                    ToggleSwitch {
-                                        y: (parent.height - self.height) / 2;
-                                        checked: root.show-filmstrip;
-                                        toggled(v) => { root.show-filmstrip = v; root.settings-changed(); }
+                                    spacing: 10px;
+                                    for tp in [
+                                        { idx: 0, name: "Fluent Dark", bg: #121214, surf: #18181b, card: #222226, acc: #f66018, txt: #f4f4f5 },
+                                        { idx: 1, name: "Fluent Light", bg: #f3f3f5, surf: #fafafa, card: #ffffff, acc: #c2410c, txt: #18181b },
+                                        { idx: 2, name: "OLED Black", bg: #000000, surf: #08080a, card: #101014, acc: #4cc2ff, txt: #ffffff },
+                                        { idx: 3, name: "Catppuccin", bg: #181825, surf: #1e1e2e, card: #27273a, acc: #cba6f7, txt: #cdd6f4 },
+                                    ] : Rectangle {
+                                        horizontal-stretch: 1; height: 96px; border-radius: Theme.r-lg; clip: true; background: tp.bg;
+                                        border-width: root.theme-preset == tp.idx ? 2px : 1px;
+                                        border-color: root.theme-preset == tp.idx ? Theme.accent : Theme.border-subtle;
+                                        VerticalLayout {
+                                            Rectangle { height: 18px; background: tp.surf; HorizontalLayout { padding-left: 7px; padding-right: 7px; spacing: 4px; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: tp.acc; y: (parent.height - self.height) / 2; } Rectangle { horizontal-stretch: 1; height: 3px; border-radius: 1.5px; background: tp.txt.with-alpha(0.35); y: (parent.height - self.height) / 2; } } }
+                                            Rectangle { vertical-stretch: 1; HorizontalLayout { padding: 7px; spacing: 5px; Rectangle { horizontal-stretch: 1; border-radius: Theme.r-xs; background: tp.card; border-width: 1px; border-color: tp.acc; } Rectangle { horizontal-stretch: 1; border-radius: Theme.r-xs; background: tp.card; } } }
+                                            Rectangle { height: 24px; background: tp.surf; HorizontalLayout { padding-left: 7px; padding-right: 7px; Text { text: tp.name; font-size: 11px; font-weight: root.theme-preset == tp.idx ? 600 : 500; color: tp.txt; vertical-alignment: center; horizontal-stretch: 1; } if root.theme-preset == tp.idx : VectorIcon { kind: "check"; icon-size: 12px; icon-color: tp.acc; y: (parent.height - self.height) / 2; } } }
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.theme-preset = tp.idx; root.accent-hex = ""; root.accent-follow-windows = false;
+                                                if (tp.idx == 0) { root.accent-preset = 0; root.theme-mode-index = 2; }
+                                                if (tp.idx == 1) { root.accent-preset = 0; root.theme-mode-index = 1; }
+                                                if (tp.idx == 2) { root.accent-preset = 1; root.theme-mode-index = 2; }
+                                                if (tp.idx == 3) { root.accent-preset = 3; root.theme-mode-index = 2; }
+                                                root.settings-changed();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    for tp in [
+                                        { idx: 4, name: "Nordic Frost", bg: #1f242d, surf: #242933, card: #2e3440, acc: #2dd4bf, txt: #eceff4 },
+                                        { idx: 5, name: "Forest Canopy", bg: #0d1512, surf: #121c18, card: #192620, acc: #34d399, txt: #e6f4ed },
+                                        { idx: 6, name: "Warm Paper", bg: #f0e8da, surf: #f7f1e7, card: #fdfaf4, acc: #c2410c, txt: #2b2118 },
+                                        { idx: 7, name: "Sunset Studio", bg: #14100f, surf: #1c1614, card: #261e1b, acc: #fbbf24, txt: #faece6 },
+                                    ] : Rectangle {
+                                        horizontal-stretch: 1; height: 96px; border-radius: Theme.r-lg; clip: true; background: tp.bg;
+                                        border-width: root.theme-preset == tp.idx ? 2px : 1px;
+                                        border-color: root.theme-preset == tp.idx ? Theme.accent : Theme.border-subtle;
+                                        VerticalLayout {
+                                            Rectangle { height: 18px; background: tp.surf; HorizontalLayout { padding-left: 7px; padding-right: 7px; spacing: 4px; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: tp.acc; y: (parent.height - self.height) / 2; } Rectangle { horizontal-stretch: 1; height: 3px; border-radius: 1.5px; background: tp.txt.with-alpha(0.35); y: (parent.height - self.height) / 2; } } }
+                                            Rectangle { vertical-stretch: 1; HorizontalLayout { padding: 7px; spacing: 5px; Rectangle { horizontal-stretch: 1; border-radius: Theme.r-xs; background: tp.card; border-width: 1px; border-color: tp.acc; } Rectangle { horizontal-stretch: 1; border-radius: Theme.r-xs; background: tp.card; } } }
+                                            Rectangle { height: 24px; background: tp.surf; HorizontalLayout { padding-left: 7px; padding-right: 7px; Text { text: tp.name; font-size: 11px; font-weight: root.theme-preset == tp.idx ? 600 : 500; color: tp.txt; vertical-alignment: center; horizontal-stretch: 1; } if root.theme-preset == tp.idx : VectorIcon { kind: "check"; icon-size: 12px; icon-color: tp.acc; y: (parent.height - self.height) / 2; } } }
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.theme-preset = tp.idx; root.accent-hex = ""; root.accent-follow-windows = false;
+                                                if (tp.idx == 4) { root.accent-preset = 6; root.theme-mode-index = 2; }
+                                                if (tp.idx == 5) { root.accent-preset = 2; root.theme-mode-index = 2; }
+                                                if (tp.idx == 6) { root.accent-preset = 0; root.theme-mode-index = 1; }
+                                                if (tp.idx == 7) { root.accent-preset = 5; root.theme-mode-index = 2; }
+                                                root.settings-changed();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    for tp in [
+                                        { idx: 8, name: "Dracula", bg: #1e1f29, surf: #282a36, card: #343746, acc: #bd93f9, txt: #f8f8f2 },
+                                        { idx: 9, name: "Tokyo Night", bg: #16161e, surf: #1a1b26, card: #24283b, acc: #7aa2f7, txt: #c0caf5 },
+                                        { idx: 10, name: "Rose Pine", bg: #191724, surf: #1f1d2e, card: #26233a, acc: #eb6f92, txt: #e0def4 },
+                                        { idx: 11, name: "Gruvbox", bg: #1d2021, surf: #282828, card: #32302f, acc: #fabd2f, txt: #ebdbb2 },
+                                    ] : Rectangle {
+                                        horizontal-stretch: 1; height: 96px; border-radius: Theme.r-lg; clip: true; background: tp.bg;
+                                        border-width: root.theme-preset == tp.idx ? 2px : 1px;
+                                        border-color: root.theme-preset == tp.idx ? Theme.accent : Theme.border-subtle;
+                                        VerticalLayout {
+                                            Rectangle { height: 18px; background: tp.surf; HorizontalLayout { padding-left: 7px; padding-right: 7px; spacing: 4px; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: tp.acc; y: (parent.height - self.height) / 2; } Rectangle { horizontal-stretch: 1; height: 3px; border-radius: 1.5px; background: tp.txt.with-alpha(0.35); y: (parent.height - self.height) / 2; } } }
+                                            Rectangle { vertical-stretch: 1; HorizontalLayout { padding: 7px; spacing: 5px; Rectangle { horizontal-stretch: 1; border-radius: Theme.r-xs; background: tp.card; border-width: 1px; border-color: tp.acc; } Rectangle { horizontal-stretch: 1; border-radius: Theme.r-xs; background: tp.card; } } }
+                                            Rectangle { height: 24px; background: tp.surf; HorizontalLayout { padding-left: 7px; padding-right: 7px; Text { text: tp.name; font-size: 11px; font-weight: root.theme-preset == tp.idx ? 600 : 500; color: tp.txt; vertical-alignment: center; horizontal-stretch: 1; } if root.theme-preset == tp.idx : VectorIcon { kind: "check"; icon-size: 12px; icon-color: tp.acc; y: (parent.height - self.height) / 2; } } }
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.theme-preset = tp.idx; root.accent-hex = ""; root.accent-follow-windows = false;
+                                                if (tp.idx == 8) { root.accent-preset = 3; root.theme-mode-index = 2; }
+                                                if (tp.idx == 9) { root.accent-preset = 1; root.theme-mode-index = 2; }
+                                                if (tp.idx == 10) { root.accent-preset = 4; root.theme-mode-index = 2; }
+                                                if (tp.idx == 11) { root.accent-preset = 5; root.theme-mode-index = 2; }
+                                                root.settings-changed();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "System Sync"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "Auto"; selected: root.theme-preset == -1 && root.theme-mode-index == 0; clicked => { root.theme-preset = -1; root.theme-mode-index = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Light"; selected: root.theme-preset == -1 && root.theme-mode-index == 1; clicked => { root.theme-preset = -1; root.theme-mode-index = 1; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Dark"; selected: root.theme-preset == -1 && root.theme-mode-index == 2; clicked => { root.theme-preset = -1; root.theme-mode-index = 2; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "OLED"; selected: root.theme-preset == 2; clicked => { root.theme-preset = 2; root.theme-mode-index = 2; root.settings-changed(); } }
+                                }
+
+                                Rectangle {
+                                    border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                                    HorizontalLayout {
+                                        padding: 12px; spacing: 10px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1; spacing: 2px;
+                                            Text { text: "Custom theme.toml Folders"; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; }
+                                            Text { text: "Drop custom palettes into %LOCALAPPDATA%\\RustyPhotos\\themes"; font-size: 11px; color: Theme.text-muted; }
+                                        }
+                                        IconBtn {
+                                            icon: "folder"; label: "Themes Folder"; show-border: true;
+                                            y: (parent.height - self.height) / 2;
+                                            clicked => { root.open-themes-folder(); }
+                                        }
                                     }
                                 }
                             }
+                        }
 
-                            Rectangle { vertical-stretch: 1; background: transparent; }
+                        // Sub-tab 1: Colors & Glass (1:1 rustyfiles accent & HyperGlass tuning)
+                        if root.appearance-tab == 1 : ScrollView {
+                            vertical-stretch: 1;
+                            horizontal-scrollbar-policy: always-off;
+
+                            VerticalLayout {
+                                width: 586px;
+                                spacing: 12px;
+                                padding-bottom: 10px;
+                                alignment: start;
+
+                                Rectangle {
+                                    height: 54px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 10px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1; alignment: center;
+                                            Text { text: "Follow Windows Accent Color"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                            Text { text: "Reads DWM AccentColor with automatic WCAG contrast protection"; font-size: 11px; color: Theme.text-muted; }
+                                        }
+                                        ToggleSwitch {
+                                            y: (parent.height - self.height) / 2;
+                                            checked: root.accent-follow-windows;
+                                            toggled(v) => { root.accent-follow-windows = v; if (v) { root.accent-hex = ""; } root.settings-changed(); }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Accent Swatch"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    for preset[pi] in [
+                                        { label: "Rust", col: #ea580c },
+                                        { label: "Blue", col: #0078d4 },
+                                        { label: "Green", col: #10b981 },
+                                        { label: "Violet", col: #8b5cf6 },
+                                        { label: "Rose", col: #f43f5e },
+                                        { label: "Amber", col: #f59e0b },
+                                        { label: "Teal", col: #14b8a6 },
+                                        { label: "Gray", col: #6b7280 },
+                                    ] : Rectangle {
+                                        horizontal-stretch: 1; height: 32px; border-radius: Theme.r-md;
+                                        border-width: (!root.accent-follow-windows && root.accent-hex == "" && root.accent-preset == pi) ? 2px : 1px;
+                                        border-color: (!root.accent-follow-windows && root.accent-hex == "" && root.accent-preset == pi) ? Theme.accent : Theme.border-subtle;
+                                        background: (!root.accent-follow-windows && root.accent-hex == "" && root.accent-preset == pi) ? Theme.accent-soft : Theme.card-bg;
+                                        Rectangle { width: 14px; height: 14px; border-radius: 7px; background: preset.col; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.accent-preset = pi; root.accent-follow-windows = false; root.accent-hex = ""; root.settings-changed(); }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Custom Hex"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    Rectangle {
+                                        width: 150px; height: 34px; border-radius: Theme.r-md; background: Theme.base-card;
+                                        border-width: 1px; border-color: hex-in.has-focus ? Theme.accent : Theme.border-strong;
+                                        hex-in := TextInput {
+                                            x: 10px; width: parent.width - 20px; height: parent.height;
+                                            vertical-alignment: center; font-family: "Consolas"; font-size: 12.5px; color: Theme.text-primary;
+                                            text <=> root.accent-hex;
+                                            accepted => { root.accent-follow-windows = false; root.settings-changed(); }
+                                        }
+                                    }
+                                    IconBtn { label: "Apply"; height: 34px; show-border: true; clicked => { root.accent-follow-windows = false; root.settings-changed(); } }
+                                    IconBtn { label: "Reset"; height: 34px; show-border: true; clicked => { root.accent-hex = ""; root.settings-changed(); } }
+                                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Apply Accent"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "Active Tabs"; selected: root.accent-on-tabs; clicked => { root.accent-on-tabs = !root.accent-on-tabs; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Toolbar Icons"; selected: root.accent-on-toolbar; clicked => { root.accent-on-toolbar = !root.accent-on-toolbar; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Command Bar Tint"; selected: root.accent-on-chrome; clicked => { root.accent-on-chrome = !root.accent-on-chrome; root.settings-changed(); } }
+                                }
+
+                                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Backdrop"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "Solid"; selected: root.glass-mode == 0; clicked => { root.glass-mode = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Mica"; selected: root.glass-mode == 1; clicked => { root.glass-mode = 1; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Acrylic"; selected: root.glass-mode == 2; clicked => { root.glass-mode = 2; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Glass Wash"; selected: root.glass-mode == 3; clicked => { root.glass-mode = 3; root.settings-changed(); } }
+                                }
+
+                                AdjSlider {
+                                    label: "Surface Opacity (Wash)";
+                                    min-val: 0.55; max-val: 1.0; value: root.glass-opacity;
+                                    value-text: Math.round(root.glass-opacity * 100.0) + "%";
+                                    changed(v) => { root.glass-opacity = v; root.settings-changed(); }
+                                    reset-requested => { root.glass-opacity = 0.94; root.settings-changed(); }
+                                }
+                                AdjSlider {
+                                    label: "Glass Tint Strength";
+                                    min-val: 0.0; max-val: 1.0; value: root.glass-tint;
+                                    value-text: Math.round(root.glass-tint * 100.0) + "%";
+                                    changed(v) => { root.glass-tint = v; root.settings-changed(); }
+                                    reset-requested => { root.glass-tint = 0.08; root.settings-changed(); }
+                                }
+                                AdjSlider {
+                                    label: "Border Contrast";
+                                    min-val: 0.5; max-val: 1.6; value: root.border-strength;
+                                    value-text: Math.round(root.border-strength * 100.0) + "%";
+                                    changed(v) => { root.border-strength = v; root.settings-changed(); }
+                                    reset-requested => { root.border-strength = 1.0; root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        // Sub-tab 2: Layout & Typography (unified corner radius, density, font scale, animations)
+                        if root.appearance-tab == 2 : ScrollView {
+                            vertical-stretch: 1;
+                            horizontal-scrollbar-policy: always-off;
+
+                            VerticalLayout {
+                                width: 586px;
+                                spacing: 12px;
+                                padding-bottom: 10px;
+                                alignment: start;
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Corner Radius"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "0px"; selected: root.corner-radius == 0; clicked => { root.corner-radius = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "4px Crisp"; selected: root.corner-radius == 4; clicked => { root.corner-radius = 4; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "8px Std"; selected: root.corner-radius == 8; clicked => { root.corner-radius = 8; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "12px Round"; selected: root.corner-radius == 12; clicked => { root.corner-radius = 12; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "16px Soft"; selected: root.corner-radius == 16; clicked => { root.corner-radius = 16; root.settings-changed(); } }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Toolbar Density"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "Compact (36px)"; selected: root.toolbar-density == 0; clicked => { root.toolbar-density = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Standard (40px)"; selected: root.toolbar-density == 1; clicked => { root.toolbar-density = 1; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Large (44px)"; selected: root.toolbar-density == 2; clicked => { root.toolbar-density = 2; root.settings-changed(); } }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Text Size"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "85%"; selected: Math.abs(root.font-scale - 0.85) < 0.03; clicked => { root.font-scale = 0.85; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "90%"; selected: Math.abs(root.font-scale - 0.9) < 0.03; clicked => { root.font-scale = 0.9; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "100%"; selected: Math.abs(root.font-scale - 1.0) < 0.03; clicked => { root.font-scale = 1.0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "110%"; selected: Math.abs(root.font-scale - 1.1) < 0.03; clicked => { root.font-scale = 1.1; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "120%"; selected: Math.abs(root.font-scale - 1.2) < 0.03; clicked => { root.font-scale = 1.2; root.settings-changed(); } }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Gallery Cards"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
+                                    ChipBtn { horizontal-stretch: 1; label: "Compact"; selected: root.gallery-card-size == 0; clicked => { root.gallery-card-size = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Medium"; selected: root.gallery-card-size == 1; clicked => { root.gallery-card-size = 1; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Large"; selected: root.gallery-card-size == 2; clicked => { root.gallery-card-size = 2; root.settings-changed(); } }
+                                }
+
+                                Rectangle {
+                                    height: 50px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                        Text { text: "Show Filmstrip Bar in Viewer"; font-size: 13px; font-weight: 500; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; }
+                                        ToggleSwitch { y: (parent.height - self.height) / 2; checked: root.show-filmstrip; toggled(v) => { root.show-filmstrip = v; root.settings-changed(); } }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 50px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                        Text { text: "Smooth UI Animations"; font-size: 13px; font-weight: 500; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; }
+                                        ToggleSwitch { y: (parent.height - self.height) / 2; checked: root.animations-enabled; toggled(v) => { root.animations-enabled = v; root.settings-changed(); } }
+                                    }
+                                }
+
+                                // Live Unified Preview Strip
+                                Rectangle {
+                                    height: 62px; border-radius: Theme.r-xl; background: Theme.well-bg; border-width: 1px; border-color: Theme.border-strong;
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 10px;
+                                        Text { text: "Live Preview"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; horizontal-stretch: 1; }
+                                        ChipBtn { label: "Sample"; selected: true; y: (parent.height - self.height) / 2; }
+                                        IconBtn { label: "Action"; show-border: true; y: (parent.height - self.height) / 2; }
+                                        PrimaryBtn { icon: "check"; label: "Primary"; y: (parent.height - self.height) / 2; }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -2496,7 +2628,7 @@ export component MainWindow inherits Window {
                         spacing: 14px;
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             VerticalLayout {
                                 padding: 14px; spacing: 10px;
                                 Text { text: "Mouse Wheel Action"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
@@ -2509,7 +2641,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             VerticalLayout {
                                 padding: 14px; spacing: 10px;
                                 Text { text: "Slideshow Interval"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
@@ -2526,7 +2658,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            height: 60px; border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            height: 60px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding-left: 14px; padding-right: 14px; spacing: 12px;
                                 VerticalLayout {
@@ -2551,7 +2683,7 @@ export component MainWindow inherits Window {
                         spacing: 14px;
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             VerticalLayout {
                                 padding: 14px; spacing: 10px;
                                 Text { text: "RAM Thumbnail Cache"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
@@ -2569,7 +2701,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding: 14px; spacing: 12px;
                                 VerticalLayout {
@@ -2586,7 +2718,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.success-soft; border-width: 1px; border-color: Theme.success;
+                            border-radius: Theme.r-lg; background: Theme.success-soft; border-width: 1px; border-color: Theme.success;
                             HorizontalLayout {
                                 padding: 12px; spacing: 10px;
                                 VectorIcon { kind: "bolt"; icon-size: 18px; icon-color: Theme.success; y: (parent.height - self.height) / 2; }
@@ -2606,7 +2738,7 @@ export component MainWindow inherits Window {
                         spacing: 14px;
 
                         Rectangle {
-                            height: 62px; border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            height: 62px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding-left: 14px; padding-right: 14px; spacing: 12px;
                                 VerticalLayout {
@@ -2623,7 +2755,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding: 14px; spacing: 12px;
                                 VerticalLayout {
@@ -2640,7 +2772,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding: 14px; spacing: 10px;
                                 VectorIcon { kind: "shield"; icon-size: 18px; icon-color: Theme.accent; y: (parent.height - self.height) / 2; }
@@ -2660,7 +2792,7 @@ export component MainWindow inherits Window {
                         spacing: 14px;
 
                         Rectangle {
-                            border-radius: 12px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-xl; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
                                 padding: 18px; spacing: 14px;
                                 Image {
@@ -2678,7 +2810,7 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            border-radius: 12px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            border-radius: Theme.r-xl; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             VerticalLayout {
                                 padding: 16px; spacing: 12px;
 
@@ -2693,7 +2825,7 @@ export component MainWindow inherits Window {
                                 }
 
                                 if root.update-notes != "" && (root.update-phase == 3 || root.update-phase == 4 || root.update-phase == 5) : Rectangle {
-                                    border-radius: 8px;
+                                    border-radius: Theme.r-md;
                                     background: Theme.canvas-bg;
                                     border-width: 1px;
                                     border-color: Theme.border-subtle;
@@ -2781,7 +2913,7 @@ export component MainWindow inherits Window {
         Rectangle {
             width: 440px;
             height: 204px;
-            border-radius: 12px;
+            border-radius: Theme.r-xl;
             background: Theme.base-surface;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -2818,7 +2950,7 @@ export component MainWindow inherits Window {
 
                 Rectangle {
                     height: 38px;
-                    border-radius: 8px;
+                    border-radius: Theme.r-md;
                     background: Theme.card-bg;
                     border-width: 1px;
                     border-color: rename-input.has-focus ? Theme.accent : Theme.border-strong;
@@ -2865,16 +2997,17 @@ export component MainWindow inherits Window {
         }
     }
 
-    // ─────────────────── Custom Gallery Filter Modal ───────────────────
+    // ─────────────────── Custom Gallery Filter Modal (FIXED height + unified radii!) ───────────────────
     if root.show-custom-filter : Rectangle {
         background: #00000066;
 
         TouchArea { clicked => { root.show-custom-filter = false; } }
 
         Rectangle {
-            width: 460px;
-            height: 368px;
-            border-radius: 14px;
+            width: 472px;
+            height: 452px;
+            border-radius: Theme.r-xl;
+            clip: true;
             background: Theme.base-surface;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -2907,7 +3040,7 @@ export component MainWindow inherits Window {
                     spacing: 4px;
                     Text { text: "File name contains"; font-size: 12px; color: Theme.text-muted; }
                     Rectangle {
-                        height: 36px; border-radius: 8px; background: Theme.card-bg;
+                        height: 36px; border-radius: Theme.r-md; background: Theme.card-bg;
                         border-width: 1px; border-color: cf-q.has-focus ? Theme.accent : Theme.border-strong;
                         cf-q := TextInput {
                             x: 10px; width: parent.width - 20px; height: parent.height;
@@ -2921,7 +3054,7 @@ export component MainWindow inherits Window {
                     spacing: 4px;
                     Text { text: "Extensions (comma-separated, e.g. png, jpg, webp)"; font-size: 12px; color: Theme.text-muted; }
                     Rectangle {
-                        height: 36px; border-radius: 8px; background: Theme.card-bg;
+                        height: 36px; border-radius: Theme.r-md; background: Theme.card-bg;
                         border-width: 1px; border-color: cf-ext.has-focus ? Theme.accent : Theme.border-strong;
                         cf-ext := TextInput {
                             x: 10px; width: parent.width - 20px; height: parent.height;
@@ -2938,7 +3071,7 @@ export component MainWindow inherits Window {
                         spacing: 4px;
                         Text { text: "Min size (KB)"; font-size: 12px; color: Theme.text-muted; }
                         Rectangle {
-                            height: 36px; border-radius: 8px; background: Theme.card-bg;
+                            height: 36px; border-radius: Theme.r-md; background: Theme.card-bg;
                             border-width: 1px; border-color: cf-min.has-focus ? Theme.accent : Theme.border-strong;
                             cf-min := TextInput {
                                 x: 10px; width: parent.width - 20px; height: parent.height;
@@ -2952,7 +3085,7 @@ export component MainWindow inherits Window {
                         spacing: 4px;
                         Text { text: "Max size (KB)"; font-size: 12px; color: Theme.text-muted; }
                         Rectangle {
-                            height: 36px; border-radius: 8px; background: Theme.card-bg;
+                            height: 36px; border-radius: Theme.r-md; background: Theme.card-bg;
                             border-width: 1px; border-color: cf-max.has-focus ? Theme.accent : Theme.border-strong;
                             cf-max := TextInput {
                                 x: 10px; width: parent.width - 20px; height: parent.height;

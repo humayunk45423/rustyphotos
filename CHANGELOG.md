@@ -3,6 +3,20 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-29
+
+### Added
+- **Full `rustyfiles`-inspired Theme Studio (`Settings → Appearance`):** Re-architected into 3 clean scrollable tabs:
+  - **`Presets`:** 12 curated built-in themes in a 4×3 mini-swatch grid (`Fluent Dark`, `Fluent Light`, `OLED Black`, `Catppuccin`, `Nordic Frost`, `Forest Canopy`, `Warm Paper`, `Sunset Studio`, `Dracula`, `Tokyo Night`, `Rose Pine`, `Gruvbox`), `Auto/Light/Dark/OLED` sync, and a local `%LOCALAPPDATA%\RustyPhotos\themes` folder opener (`theme.toml` ready).
+  - **`Colors & Glass`:** Live **Follow Windows Accent Color** (`HKCU\Software\Microsoft\Windows\DWM\AccentColor` with WCAG 2.0 `readable_accent` clamping), 8 swatches, custom `#RRGGBB` hex input, accent placement toggles (`Active Tabs`, `Toolbar Icons`, `Command Bar Tint`), 4 backdrop modes (`Solid`, `Mica`, `Acrylic`, `Glass Wash`), plus **Surface Opacity**, **Glass Tint Strength**, and **Border Contrast** sliders.
+  - **`Layout & Type`:** **Corner Radius** (`0px` / `4px` / `8px` / `12px` / `16px`), **Toolbar Density** (`Compact 36px` / `Standard 40px` / `Large 44px`), **Text Size** (`85–120%`), **Gallery Cards**, **Show Filmstrip**, **Smooth UI Animations**, and a live unified **Preview** strip.
+
+### Fixed
+- **Unified concentric border-radius tokens everywhere:** Eliminated every hardcoded `8px`/`10px`/`12px`/`14px`/`16px` control/container radius across `app.slint` and `controls.slint` onto one scale (`Theme.r-xs/sm/md/lg/xl`), so `Edit`, `Adjust | Filters | Crop`, `Compare`, `Save Copy`, inputs, cards, dropdowns, and modals round together identically.
+- **Classic 270° circular `Rotate Left` / `Rotate Right` arrows:** Replaced the bag/padlock-looking tile icons with unmistakable bold CCW/CW circular arrows.
+- **Fixed `Custom Filter` modal height (`368px → 452px`):** `Reset` and `Apply Filter` buttons now sit cleanly inside the modal with generous bottom padding.
+- **Fixed `Edit Photo` dock spacing:** Pinned slider `ScrollView` with `padding-bottom: 18px` so `Vignette` never crowds `Compare` / `Save Copy`, and matched `Compare` height & radius to `Save Copy`.
+
 ## [1.6.1] - 2026-12-29
 
 ### Added

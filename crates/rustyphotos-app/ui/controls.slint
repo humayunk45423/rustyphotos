@@ -1,99 +1,153 @@
-// Modern Windows 11 Fluent 2 design system for RustyPhotos v1.6.0.
-// Supports 8 curated Theme Presets, dynamic Accent Colors, Glassy Translucency,
-// customizable Corner Radius, Toolbar Density, Font Scale, crisp 20px icons,
-// hover Tooltips, native ToggleSwitch, SettingsNavItem, and Explorer Dropdown menus.
+// Modern Windows 11 Fluent 2 design system for RustyPhotos v1.7.0.
+// Full 1:1 rustyfiles-inspired theme customization:
+// - 12 curated presets (Fluent Dark/Light, OLED Black, Catppuccin, Nordic, Forest,
+//   Warm Paper, Sunset, Dracula, Tokyo Night, Rose Pine, Gruvbox)
+// - Live Windows Accent Color + 8 WCAG swatches + Custom #RRGGBB override
+// - Accent placement toggles (active tabs, toolbar icons, command bar)
+// - Glass Material (Solid / Mica / Acrylic / Glass Wash) + Opacity + Tint + Border Contrast
+// - ONE unified border-radius token family (r-xs, r-sm, r-md, r-lg, r-xl) wired everywhere!
 
 import { VectorIcon } from "icons.slint";
 
 export global Theme {
     in-out property <bool> dark: true;
-    in-out property <int> theme-preset: -1;      // -1=Auto/Custom, 0..7 curated templates
-    in-out property <int> accent-preset: 0;      // 0=Rust, 1=Blue, 2=Emerald, 3=Violet, 4=Rose, 5=Amber, 6=Teal, 7=Graphite
-    in-out property <int> glass-mode: 1;         // 0=Solid, 1=Tinted Glass, 2=Frosted Glass
-    in-out property <float> glass-opacity: 0.94; // 0.68..1.0
-    in-out property <length> corner-r: 8px;      // 4px, 8px, 12px, 16px
-    in-out property <bool> toolbar-large: false;
-    in-out property <float> font-scale: 1.0;
+    in-out property <int> theme-preset: -1;         // -1=Auto, 0..11 curated templates
+    in-out property <int> accent-preset: 0;         // 0..7 preset swatches
+    in-out property <bool> use-custom-accent: false;
+    in-out property <color> custom-accent: #f66018;
+    in-out property <bool> accent-on-tabs: true;
+    in-out property <bool> accent-on-toolbar: false;
+    in-out property <bool> accent-on-chrome: false;
+    in-out property <int> glass-mode: 1;            // 0=Solid, 1=Mica, 2=Acrylic, 3=Glass
+    in-out property <float> glass-opacity: 0.94;    // 0.55..1.0
+    in-out property <float> glass-tint: 0.08;       // 0.0..1.0
+    in-out property <float> border-strength: 1.0;   // 0.5..1.6
+    in-out property <length> corner-r: 8px;         // 0, 4, 8, 12, 16
+    in-out property <int> toolbar-density: 1;       // 0=Compact, 1=Standard, 2=Large
+    in-out property <float> font-scale: 1.0;        // 0.85..1.20
+    in-out property <bool> animations-enabled: true;
 
-    out property <length> btn-h: toolbar-large ? 44px : 40px;
-    out property <length> icon-px: toolbar-large ? 22px : 20px;
-    out property <length> card-r: corner-r + 4px;
+    // ── Unified Concentric Border-Radius Scale (NO stray hardcoded radii!) ──
+    out property <length> r-xs: Math.max(0px, corner-r - 4px);   // inner micro chips
+    out property <length> r-sm: Math.max(0px, corner-r - 2px);   // inner ModeTabs, menu options
+    out property <length> r-md: corner-r;                        // buttons, inputs, chips, dropdown triggers
+    out property <length> r-lg: corner-r + 2px;                  // segmented bars, pill docks, cards, menus
+    out property <length> r-xl: corner-r + 4px;                  // modals, gallery cards, large containers
+    out property <length> card-r: r-xl;
+
+    out property <length> btn-h: toolbar-density == 0 ? 36px : (toolbar-density == 2 ? 44px : 40px);
+    out property <length> icon-px: toolbar-density == 0 ? 18px : (toolbar-density == 2 ? 22px : 20px);
     out property <bool> effective-dark: theme-preset == 1 || theme-preset == 6 ? false
         : (theme-preset >= 0 ? true : dark);
 
-    // Base palette driven by active Theme Preset (8 curated templates + Auto)
+    // ── 12 Curated Base Palettes (0..11 + Auto) ──
     out property <color> base-canvas:
-        theme-preset == 2 ? #050507
+        theme-preset == 2 ? #000000
         : (theme-preset == 3 ? #181825
         : (theme-preset == 4 ? #1f242d
         : (theme-preset == 5 ? #0d1512
         : (theme-preset == 6 ? #f0e8da
         : (theme-preset == 7 ? #14100f
-        : (effective-dark ? #121214 : #f3f3f5))))));
+        : (theme-preset == 8 ? #1e1f29
+        : (theme-preset == 9 ? #16161e
+        : (theme-preset == 10 ? #191724
+        : (theme-preset == 11 ? #1d2021
+        : (effective-dark ? #121214 : #f3f3f5))))))))));
 
     out property <color> base-surface:
-        theme-preset == 2 ? #0c0c0f
+        theme-preset == 2 ? #08080a
         : (theme-preset == 3 ? #1e1e2e
         : (theme-preset == 4 ? #242933
         : (theme-preset == 5 ? #121c18
         : (theme-preset == 6 ? #f7f1e7
         : (theme-preset == 7 ? #1c1614
-        : (effective-dark ? #18181b : #fafafa))))));
+        : (theme-preset == 8 ? #282a36
+        : (theme-preset == 9 ? #1a1b26
+        : (theme-preset == 10 ? #1f1d2e
+        : (theme-preset == 11 ? #282828
+        : (effective-dark ? #18181b : #fafafa))))))))));
 
     out property <color> base-card:
-        theme-preset == 2 ? #141418
+        theme-preset == 2 ? #101014
         : (theme-preset == 3 ? #27273a
         : (theme-preset == 4 ? #2e3440
         : (theme-preset == 5 ? #192620
         : (theme-preset == 6 ? #fdfaf4
         : (theme-preset == 7 ? #261e1b
-        : (effective-dark ? #222226 : #ffffff))))));
+        : (theme-preset == 8 ? #343746
+        : (theme-preset == 9 ? #24283b
+        : (theme-preset == 10 ? #26233a
+        : (theme-preset == 11 ? #32302f
+        : (effective-dark ? #222226 : #ffffff))))))))));
 
     out property <color> base-hover:
-        theme-preset == 2 ? #1f1f26
+        theme-preset == 2 ? #1a1a20
         : (theme-preset == 3 ? #313244
         : (theme-preset == 4 ? #3b4252
         : (theme-preset == 5 ? #21332b
         : (theme-preset == 6 ? #ebe2d3
         : (theme-preset == 7 ? #332824
-        : (effective-dark ? #2b2b31 : #eaecef))))));
+        : (theme-preset == 8 ? #44475a
+        : (theme-preset == 9 ? #2f3549
+        : (theme-preset == 10 ? #312e47
+        : (theme-preset == 11 ? #3c3836
+        : (effective-dark ? #2b2b31 : #eaecef))))))))));
 
     out property <color> base-border:
-        theme-preset == 2 ? #24242c
+        theme-preset == 2 ? #26262e
         : (theme-preset == 3 ? #3d3f56
         : (theme-preset == 4 ? #434c5e
         : (theme-preset == 5 ? #294036
         : (theme-preset == 6 ? #d8ccb8
         : (theme-preset == 7 ? #3e312c
-        : (effective-dark ? #323238 : #dcdce2))))));
+        : (theme-preset == 8 ? #4d5066
+        : (theme-preset == 9 ? #3b4261
+        : (theme-preset == 10 ? #403d52
+        : (theme-preset == 11 ? #504945
+        : (effective-dark ? #323238 : #dcdce2))))))))));
 
     out property <float> surf-alpha: glass-mode == 0 ? 1.0
-        : (glass-mode == 2 ? Math.clamp(glass-opacity * 0.88, 0.62, 0.94)
-        : Math.clamp(glass-opacity, 0.72, 0.98));
+        : (glass-mode == 3 ? Math.clamp(glass-opacity * 0.80, 0.52, 0.90)
+        : (glass-mode == 2 ? Math.clamp(glass-opacity * 0.90, 0.64, 0.95)
+        : Math.clamp(glass-opacity, 0.74, 0.98)));
 
     out property <color> canvas-bg: base-canvas;
     out property <color> surface-bg: base-surface.with-alpha(surf-alpha);
-    out property <color> card-bg: base-card.with-alpha(glass-mode == 2 ? Math.min(0.95, surf-alpha + 0.04) : 1.0);
+    out property <color> chrome-bg: accent-on-chrome
+        ? base-surface.mix(accent, Math.clamp(glass-tint * 0.35 + 0.06, 0.05, 0.22)).with-alpha(surf-alpha)
+        : surface-bg;
+    out property <color> card-bg: base-card.with-alpha(glass-mode == 3 ? Math.min(0.92, surf-alpha + 0.08) : 1.0);
     out property <color> hover-bg: base-hover;
     out property <color> pressed-bg: effective-dark ? base-hover.brighter(0.18) : base-hover.darker(0.08);
-    out property <color> border-subtle: base-border;
-    out property <color> border-strong: effective-dark ? base-border.brighter(0.32) : base-border.darker(0.18);
+    out property <color> border-subtle: base-border.mix(effective-dark ? #ffffff : #000000, Math.clamp((border-strength - 1.0) * 0.28, -0.2, 0.35));
+    out property <color> border-strong: effective-dark ? border-subtle.brighter(0.32) : border-subtle.darker(0.18);
+    out property <color> well-bg: effective-dark ? base-canvas.darker(0.12) : base-canvas.darker(0.03);
 
     out property <color> text-primary:
-        theme-preset == 3 ? #cdd6f4
+        theme-preset == 2 ? #ffffff
+        : (theme-preset == 3 ? #cdd6f4
         : (theme-preset == 4 ? #eceff4
         : (theme-preset == 5 ? #e6f4ed
         : (theme-preset == 6 ? #2b2118
         : (theme-preset == 7 ? #faece6
-        : (effective-dark ? #f4f4f5 : #18181b)))));
+        : (theme-preset == 8 ? #f8f8f2
+        : (theme-preset == 9 ? #c0caf5
+        : (theme-preset == 10 ? #e0def4
+        : (theme-preset == 11 ? #ebdbb2
+        : (effective-dark ? #f4f4f5 : #18181b))))))))));
 
     out property <color> text-muted:
-        theme-preset == 3 ? #a6adc8
+        theme-preset == 2 ? #b0b0ba
+        : (theme-preset == 3 ? #a6adc8
         : (theme-preset == 4 ? #a8b4c8
         : (theme-preset == 5 ? #93b5a6
         : (theme-preset == 6 ? #6d5c4c
         : (theme-preset == 7 ? #b89f96
-        : (effective-dark ? #a1a1aa : #52525b)))));
+        : (theme-preset == 8 ? #a9b0c8
+        : (theme-preset == 9 ? #7aa2f7
+        : (theme-preset == 10 ? #908caa
+        : (theme-preset == 11 ? #bdae93
+        : (effective-dark ? #a1a1aa : #52525b))))))))));
 
     out property <color> success: effective-dark ? #22c55e : #15803d;
     out property <color> success-soft: effective-dark ? #143622 : #dcfce7;
@@ -102,8 +156,8 @@ export global Theme {
     out property <color> danger-soft: effective-dark ? #3b1d1f : #fdecec;
     out property <color> heart-active: #ff5c8a;
 
-    // 8 Accent Presets (WCAG-readable on both Light & Dark!)
-    out property <color> accent:
+    // 8 Preset Accents (WCAG-readable) or live Windows / Custom Hex override
+    out property <color> preset-accent:
         accent-preset == 0 ? (effective-dark ? #f66018 : #c2410c)
         : (accent-preset == 1 ? (effective-dark ? #4cc2ff : #0067c0)
         : (accent-preset == 2 ? (effective-dark ? #34d399 : #0f766e)
@@ -113,11 +167,9 @@ export global Theme {
         : (accent-preset == 6 ? (effective-dark ? #2dd4bf : #0e7490)
         : (effective-dark ? #d4d4d8 : #3f3f46)))))));
 
+    out property <color> accent: use-custom-accent ? custom-accent : preset-accent;
     out property <color> accent-soft: accent.with-alpha(effective-dark ? 0.19 : 0.13);
-
-    out property <color> accent-text: effective-dark
-        ? (accent-preset == 0 ? #180700 : #0a0a0c)
-        : #ffffff;
+    out property <color> accent-text: effective-dark ? #0b0b0e : #ffffff;
 }
 
 export component IconBtn inherits Rectangle {
@@ -129,13 +181,14 @@ export component IconBtn inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> show-border: false;
     in property <bool> tooltip-right: false;
+    in property <bool> accent-icon: false;
     in property <color> icon-tint: transparent;
     callback clicked;
 
     height: Theme.btn-h;
     horizontal-stretch: 0;
     min-width: label == "" ? Theme.btn-h : 66px;
-    border-radius: Theme.corner-r;
+    border-radius: Theme.r-md;
     border-width: (active || show-border) ? 1px : 0px;
     border-color: active ? Theme.accent : Theme.border-subtle;
     background: active
@@ -143,7 +196,7 @@ export component IconBtn inherits Rectangle {
         : (touch.pressed ? Theme.pressed-bg
         : (touch.has-hover ? Theme.hover-bg : transparent));
 
-    animate background { duration: 85ms; easing: ease-out; }
+    animate background { duration: Theme.animations-enabled ? 85ms : 0ms; easing: ease-out; }
 
     HorizontalLayout {
         padding-left: label == "" ? 9px : 12px;
@@ -158,7 +211,7 @@ export component IconBtn inherits Rectangle {
             y: (parent.height - self.height) / 2;
             icon-color: root.icon-tint != transparent
                 ? root.icon-tint
-                : (danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary));
+                : (danger ? Theme.danger : ((active || accent-icon || Theme.accent-on-toolbar) ? Theme.accent : Theme.text-primary));
         }
         if label != "" : Text {
             text: root.label;
@@ -170,14 +223,14 @@ export component IconBtn inherits Rectangle {
         }
     }
 
-    // Crisp hover tooltip pill (renders below toolbar buttons, auto-sizes to text width)
+    // Crisp hover tooltip pill (auto-sized to text width)
     if touch.has-hover && root.tooltip != "" : Rectangle {
         y: parent.height + 6px;
         width: tt-text.preferred-width + 18px;
         x: root.tooltip-right ? (parent.width - self.width) : (parent.width - self.width) / 2;
         height: 26px;
-        border-radius: 6px;
-        background: Theme.card-bg;
+        border-radius: Theme.r-sm;
+        background: Theme.base-card;
         border-width: 1px;
         border-color: Theme.border-strong;
         tt-text := Text {
@@ -207,13 +260,13 @@ export component PrimaryBtn inherits Rectangle {
     height: Theme.btn-h;
     horizontal-stretch: 0;
     min-width: 88px;
-    border-radius: Theme.corner-r;
+    border-radius: Theme.r-md;
     background: danger
         ? (touch.pressed ? #b91c1c : (touch.has-hover ? #ef4444 : Theme.danger))
         : (touch.pressed ? Theme.accent.darker(0.16)
         : (touch.has-hover ? Theme.accent.brighter(0.10) : Theme.accent));
 
-    animate background { duration: 85ms; easing: ease-out; }
+    animate background { duration: Theme.animations-enabled ? 85ms : 0ms; easing: ease-out; }
 
     HorizontalLayout {
         padding-left: 14px;
@@ -223,7 +276,7 @@ export component PrimaryBtn inherits Rectangle {
 
         if icon != "" : VectorIcon {
             kind: root.icon;
-            icon-size: Theme.icon-px - 1px;
+            icon-size: Theme.icon-px - 2px;
             y: (parent.height - self.height) / 2;
             icon-color: danger ? #ffffff : Theme.accent-text;
         }
@@ -251,13 +304,15 @@ export component ModeTab inherits Rectangle {
     in property <bool> selected: false;
     callback clicked;
 
-    height: 32px;
-    border-radius: Math.max(4px, Theme.corner-r - 2px);
+    height: Math.max(28px, Theme.btn-h - 6px);
+    border-radius: Theme.r-sm;
     background: selected
-        ? Theme.card-bg
+        ? (Theme.accent-on-tabs ? Theme.card-bg : Theme.card-bg)
         : (touch.has-hover ? Theme.hover-bg : transparent);
     border-width: selected ? 1px : 0px;
-    border-color: selected ? (Theme.effective-dark ? Theme.border-strong : Theme.border-subtle) : transparent;
+    border-color: selected
+        ? (Theme.accent-on-tabs ? Theme.accent.with-alpha(0.55) : Theme.border-subtle)
+        : transparent;
 
     HorizontalLayout {
         padding-left: 10px;
@@ -276,7 +331,7 @@ export component ModeTab inherits Rectangle {
             font-family: "Segoe UI Variable Text";
             font-size: 13px * Theme.font-scale;
             font-weight: selected ? 600 : 500;
-            color: selected ? Theme.text-primary : Theme.text-muted;
+            color: selected ? (Theme.accent-on-tabs ? Theme.text-primary : Theme.text-primary) : Theme.text-muted;
             vertical-alignment: center;
         }
     }
@@ -297,7 +352,7 @@ export component DropdownBtn inherits Rectangle {
 
     height: Theme.btn-h;
     horizontal-stretch: 0;
-    border-radius: Theme.corner-r;
+    border-radius: Theme.r-md;
     border-width: 1px;
     border-color: open ? Theme.accent : Theme.border-subtle;
     background: open
@@ -346,7 +401,7 @@ export component MenuOption inherits Rectangle {
     callback clicked;
 
     height: 32px;
-    border-radius: 6px;
+    border-radius: Theme.r-sm;
     background: touch.has-hover ? Theme.hover-bg : (checked ? Theme.accent-soft : transparent);
 
     HorizontalLayout {
@@ -483,7 +538,7 @@ export component ChipBtn inherits Rectangle {
 
     height: 32px;
     horizontal-stretch: 0;
-    border-radius: Theme.corner-r;
+    border-radius: Theme.r-md;
     border-width: 1px;
     border-color: selected ? Theme.accent : Theme.border-subtle;
     background: selected
@@ -524,7 +579,7 @@ export component ToggleSwitch inherits Rectangle {
     border-width: 1px;
     border-color: checked ? Theme.accent : Theme.border-strong;
 
-    animate background { duration: 100ms; easing: ease-out; }
+    animate background { duration: Theme.animations-enabled ? 100ms : 0ms; easing: ease-out; }
 
     Rectangle {
         width: 16px;
@@ -534,7 +589,7 @@ export component ToggleSwitch inherits Rectangle {
         x: checked ? parent.width - self.width - 4px : 4px;
         background: checked ? Theme.accent-text : (Theme.effective-dark ? #f4f4f5 : #ffffff);
 
-        animate x { duration: 120ms; easing: ease-out; }
+        animate x { duration: Theme.animations-enabled ? 120ms : 0ms; easing: ease-out; }
     }
 
     TouchArea {
@@ -554,12 +609,12 @@ export component SettingsNavItem inherits Rectangle {
     callback clicked;
 
     height: 38px;
-    border-radius: Theme.corner-r;
+    border-radius: Theme.r-md;
     background: selected
         ? Theme.card-bg
         : (touch.has-hover ? Theme.hover-bg : transparent);
 
-    animate background { duration: 90ms; easing: ease-out; }
+    animate background { duration: Theme.animations-enabled ? 90ms : 0ms; easing: ease-out; }
 
     if selected : Rectangle {
         x: 0px;
