@@ -9,6 +9,8 @@
 pub mod editor;
 pub mod error;
 pub mod forensic;
+pub mod forensic_ext;
+pub mod layers;
 pub mod meta;
 
 use std::fs;
@@ -30,6 +32,17 @@ pub use editor::{
 };
 pub use error::{CodecError, Result};
 pub use forensic::{ForensicReport, SidecarMeta, analyze_bytes, extract_exif_thumbnail_jpeg};
+pub use forensic_ext::{
+    CaseLogEntry, append_case_log, clean_metadata_to_copy, compute_clone_heatmap_rgba,
+    compute_diff_rgba, compute_ela_rgba, compute_noise_map_rgba, extract_appended_bytes,
+    extract_channel_bitplane, inspect_c2pa_offline, parse_iptc_iim, parse_jpeg_dqt,
+    verify_case_log,
+};
+pub use layers::{
+    BLEND_MODE_NAMES, Layer, LayerStack, PathfinderOp, PsdInspection, ShapeKind,
+    blend_mode_from_index, blend_mode_to_index, export_image_pdf, export_text_report_pdf,
+    inspect_psd_bytes,
+};
 pub use meta::{ExifDetails, parse_exif_best_effort, parse_exif_full};
 
 /// Decoded RGBA8 image ready for GPU upload or preview display.

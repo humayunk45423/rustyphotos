@@ -1,8 +1,9 @@
 # cargo-deny configuration for RustyPhotos (GPL-3.0-or-later)
-# Enforces AGENTS.md Non-negotiable #5: approved licenses only, no NC/ND/unclear.
+# Enforces AGENTS.md #5 and PRIVACY.md: approved licenses only, no unauthorized networking crates.
 
 [graph]
 targets = [
+    { triple = "x86_64-pc-windows-gnu" },
     { triple = "x86_64-pc-windows-msvc" },
     { triple = "aarch64-pc-windows-msvc" },
 ]
@@ -24,8 +25,6 @@ allow = [
     "ISC",
     "Zlib",
     "MPL-2.0",
-    "LGPL-2.1-or-later",
-    "LGPL-3.0-or-later",
     "GPL-3.0-only",
     "GPL-3.0-or-later",
     "CC0-1.0",
@@ -44,6 +43,19 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
+deny = [
+    { name = "reqwest" },
+    { name = "hyper" },
+    { name = "curl" },
+    { name = "surf" },
+    { name = "isahc" },
+    { name = "attohttpc" },
+    { name = "minreq" },
+    { name = "awc" },
+    { name = "h2" },
+    { name = "tokio-tungstenite" },
+    { name = "ureq", wrappers = ["rustyphotos-app"] },
+]
 
 [sources]
 unknown-registry = "deny"

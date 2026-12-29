@@ -1,0 +1,71 @@
+// Forensic Mode v1.8.0 compact action strip (indicators, not proof).
+
+import { Theme } from "tokens.slint";
+import { IconBtn, ChipBtn } from "controls.slint";
+
+export component ForensicToolsCard inherits Rectangle {
+    in property <string> overlay-label: "Original";
+    in property <string> case-log-status: "Read-only hash integrity active";
+    callback show-ela;
+    callback show-noise;
+    callback show-bitplane;
+    callback show-clones;
+    callback show-original;
+    callback clean-metadata-copy;
+    callback export-report-pdf;
+    callback export-report-json;
+    callback batch-hash-folder;
+    callback verify-case-log;
+
+    border-radius: Theme.card-r;
+    background: Theme.well-bg;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: "Forensic Tools · Indicators, not proof";
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.warning;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Orig"; selected: root.overlay-label == "Original"; clicked => { root.show-original(); } }
+            ChipBtn { label: "ELA"; selected: root.overlay-label == "ELA"; clicked => { root.show-ela(); } }
+            ChipBtn { label: "Noise"; selected: root.overlay-label == "Noise"; clicked => { root.show-noise(); } }
+            ChipBtn { label: "LSB"; selected: root.overlay-label == "Bit-plane"; clicked => { root.show-bitplane(); } }
+            ChipBtn { label: "Clone"; selected: root.overlay-label == "Clone"; clicked => { root.show-clones(); } }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            IconBtn { icon: "broom"; label: "Clean"; tooltip: "Save stripped metadata copy"; clicked => { root.clean-metadata-copy(); } }
+            IconBtn { icon: "document"; label: "PDF"; tooltip: "Export forensic PDF report"; clicked => { root.export-report-pdf(); } }
+            IconBtn { icon: "save"; label: "JSON"; tooltip: "Export forensic JSON report"; clicked => { root.export-report-json(); } }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            IconBtn { icon: "hash"; label: "Batch"; tooltip: "Export folder hash manifest"; clicked => { root.batch-hash-folder(); } }
+            IconBtn { icon: "shield"; label: "Log"; tooltip: "Verify SHA-256 case log chain"; clicked => { root.verify-case-log(); } }
+        }
+
+        Text {
+            text: root.case-log-status;
+            font-family: Theme.font-mono;
+            font-size: 11px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+}

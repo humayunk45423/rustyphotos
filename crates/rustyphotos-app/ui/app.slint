@@ -5,6 +5,10 @@
 import { ScrollView, Palette } from "std-widgets.slint";
 import { VectorIcon } from "icons.slint";
 import { Theme, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn, ToggleSwitch, SettingsNavItem, DropdownBtn, MenuOption } from "controls.slint";
+import { GalleryNavRail } from "gallery_nav.slint";
+import { EditorToolBar, EditorOptionsBar } from "editor_bar.slint";
+import { CreateStudioView } from "create_panel.slint";
+import { ForensicToolsCard } from "forensic_tools.slint";
 
 export struct ThumbItem {
     index: int,
@@ -91,7 +95,40 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.7.1";
+    in-out property <string> app-version: "1.8.0";
+    // v1.8.0 Privacy, AI, Create, Editor & Forensic properties
+    in-out property <bool> offline-lock: false;
+    in-out property <bool> high-contrast: false;
+    in-out property <bool> ai-enabled: false;
+    in-out property <bool> people-enabled: false;
+    in-out property <bool> autosave-enabled: true;
+    in-out property <string> ai-status-text: "No offline model pack installed — fast local algorithms active.";
+    in-out property <string> people-count-text: "0 people stored locally (off by default).";
+    in-out property <bool> show-url-preview: false;
+    in-out property <string> url-preview-text: "";
+    in-out property <int> gallery-nav: 0;
+    in-out property <int> editor-tool: 7;
+    in-out property <string> editor-tool-name: "Brush";
+    in-out property <float> brush-size: 28;
+    in-out property <bool> editor-can-undo: false;
+    in-out property <bool> editor-can-redo: false;
+    in-out property <bool> editor-ai-used: false;
+    in-out property <color> editor-fg-color: #f26b21;
+    in-out property <color> editor-bg-color: #ffffff;
+    in-out property <bool> editor-quick-mask: false;
+    in-out property <string> layer-summary: "1 layer: Background";
+    in-out property <string> history-summary: "Open Image";
+    in-out property <int> create-selected-template: 0;
+    in-out property <image> create-preview-image;
+    in-out property <bool> create-has-preview: false;
+    in-out property <string> create-status-note: "100% offline templates — import your own photos.";
+    in-out property <string> forensic-overlay-label: "Original";
+    in-out property <string> forensic-case-status: "Read-only hash integrity active";
+    in-out property <bool> has-custom-toml: false;
+    in-out property <color> toml-canvas: #121214;
+    in-out property <color> toml-surface: #18181b;
+    in-out property <color> toml-card: #222226;
+    in-out property <color> toml-text: #f4f4f5;
     in-out property <int> update-phase: 0; // 0=idle, 1=checking, 2=uptodate, 3=available, 4=downloading, 5=ready, 6=error
     in-out property <string> update-status: "Offline by default. Click below to check GitHub Releases.";
     in-out property <string> update-new-version: "";
@@ -232,6 +269,36 @@ export component MainWindow inherits Window {
     callback sidecar-save(string, string, int, string);
     callback save-stripped-copy;
     callback copy-forensic-report;
+    callback gallery-nav-selected(int);
+    callback editor-select-tool(int);
+    callback editor-undo;
+    callback editor-redo;
+    callback editor-add-layer;
+    callback editor-draw-shape(int);
+    callback editor-apply-gradient;
+    callback editor-pathfinder(int);
+    callback editor-export-svg;
+    callback editor-export-pdf;
+    callback editor-save-rpx;
+    callback editor-clear-selection;
+    callback editor-swap-colors;
+    callback editor-reset-colors;
+    callback create-select-template(int);
+    callback create-add-photos;
+    callback create-export-png;
+    callback create-import-template;
+    callback create-export-template;
+    callback forensic-overlay(int);
+    callback forensic-export-pdf;
+    callback forensic-export-json;
+    callback forensic-batch-hash;
+    callback forensic-verify-log;
+    callback ai-import-pack;
+    callback people-delete-all;
+    callback update-request-preview;
+    callback update-confirm-check;
+    property <bool> effective-high-contrast: root.high-contrast;
+    property <bool> effective-has-toml: root.has-custom-toml;
 
     property <bool> effective-dark: root.dark-mode;
     property <int> effective-accent: root.accent-preset;
@@ -271,6 +338,17 @@ export component MainWindow inherits Window {
     changed effective-tb-density => { Theme.toolbar-density = root.toolbar-density; }
     changed effective-font-scale => { Theme.font-scale = root.font-scale; }
     changed effective-anim => { Theme.animations-enabled = root.animations-enabled; }
+    changed effective-high-contrast => {
+        Theme.high-contrast = root.high-contrast;
+        Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed effective-has-toml => {
+        Theme.has-toml-override = root.has-custom-toml;
+        Theme.toml-canvas = root.toml-canvas;
+        Theme.toml-surface = root.toml-surface;
+        Theme.toml-card = root.toml-card;
+        Theme.toml-text = root.toml-text;
+    }
     init => {
         Theme.dark = root.dark-mode;
         Theme.theme-preset = root.theme-preset;
@@ -288,6 +366,12 @@ export component MainWindow inherits Window {
         Theme.toolbar-density = root.toolbar-density;
         Theme.font-scale = root.font-scale;
         Theme.animations-enabled = root.animations-enabled;
+        Theme.high-contrast = root.high-contrast;
+        Theme.has-toml-override = root.has-custom-toml;
+        Theme.toml-canvas = root.toml-canvas;
+        Theme.toml-surface = root.toml-surface;
+        Theme.toml-card = root.toml-card;
+        Theme.toml-text = root.toml-text;
         Palette.color-scheme = Theme.effective-dark ? ColorScheme.dark : ColorScheme.light;
     }
 
@@ -316,6 +400,14 @@ export component MainWindow inherits Window {
             }
             if (event.modifiers.control && (event.text == "c" || event.text == "C")) {
                 root.copy-image();
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "z" || event.text == "Z")) {
+                root.editor-undo();
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "y" || event.text == "Y")) {
+                root.editor-redo();
                 return accept;
             }
             if (event.modifiers.control && (event.text == "s" || event.text == "S")) {
@@ -433,6 +525,26 @@ export component MainWindow inherits Window {
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.danger; }
             }
 
+            // ── Pro Editor Active-Tool Options Bar (Mode 2) ──
+            if app-mode == 2 && has-image && !fullscreen-mode : EditorOptionsBar {
+                active-tool-name: root.editor-tool-name;
+                brush-size <=> root.brush-size;
+                can-undo: root.editor-can-undo;
+                can-redo: root.editor-can-redo;
+                zoom-text: root.zoom-label;
+                ai-used: root.editor-ai-used;
+                undo => { root.editor-undo(); }
+                redo => { root.editor-redo(); }
+                add-layer => { root.editor-add-layer(); }
+                draw-shape(s) => { root.editor-draw-shape(s); }
+                apply-gradient => { root.editor-apply-gradient(); }
+                pathfinder(op) => { root.editor-pathfinder(op); }
+                export-svg => { root.editor-export-svg(); }
+                export-pdf => { root.editor-export-pdf(); }
+                save-rpx => { root.editor-save-rpx(); }
+                clear-selection => { root.editor-clear-selection(); }
+            }
+
             // ─────────────────── Main Content Row ───────────────────
             // Host Rectangle isolates mode-switch min/preferred sizes from MainWindow so
             // switching to Gallery while maximized NEVER shrinks the window!
@@ -445,6 +557,26 @@ export component MainWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 min-width: 0px;
+
+                // ── Gallery Left Navigation Rail (Mode 1 & Create Mode 3) ──
+                if app-mode == 1 || app-mode == 3 : GalleryNavRail {
+                    active-nav: root.gallery-nav;
+                    select-nav(idx) => { root.gallery-nav = idx; root.gallery-nav-selected(idx); }
+                }
+
+                // ── Mode 3: Create Studio (Collage, Meme, Social) ──
+                if app-mode == 3 : CreateStudioView {
+                    horizontal-stretch: 1;
+                    selected-template <=> root.create-selected-template;
+                    preview-image: root.create-preview-image;
+                    has-preview: root.create-has-preview;
+                    status-note: root.create-status-note;
+                    select-template(t) => { root.create-select-template(t); }
+                    add-photos => { root.create-add-photos(); }
+                    export-creation => { root.create-export-png(); }
+                    import-template => { root.create-import-template(); }
+                    export-template => { root.create-export-template(); }
+                }
 
                 // ── Mode 1: Explorer-Grade Gallery Grid ──
                 if app-mode == 1 : VerticalLayout {
@@ -812,8 +944,20 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                // ── Pro Editor 19-Group Left Tool Bar (Mode 2) ──
+                if app-mode == 2 && has-image : EditorToolBar {
+                    active-tool <=> root.editor-tool;
+                    fg-color: root.editor-fg-color;
+                    bg-color: root.editor-bg-color;
+                    quick-mask <=> root.editor-quick-mask;
+                    select-tool(t) => { root.editor-select-tool(t); }
+                    swap-colors => { root.editor-swap-colors(); }
+                    reset-colors => { root.editor-reset-colors(); }
+                    toggle-quick-mask => { root.editor-quick-mask = !root.editor-quick-mask; }
+                }
+
                 // ── Mode 0 & 2: Viewer / Live Editor Canvas ──
-                if app-mode != 1 : Rectangle {
+                if app-mode == 0 || app-mode == 2 : Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     clip: true;
@@ -1649,6 +1793,21 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
+                                        ForensicToolsCard {
+                                            overlay-label: root.forensic-overlay-label;
+                                            case-log-status: root.forensic-case-status;
+                                            show-original => { root.forensic-overlay(0); }
+                                            show-ela => { root.forensic-overlay(1); }
+                                            show-noise => { root.forensic-overlay(2); }
+                                            show-bitplane => { root.forensic-overlay(3); }
+                                            show-clones => { root.forensic-overlay(4); }
+                                            clean-metadata-copy => { root.save-stripped-copy(); }
+                                            export-report-pdf => { root.forensic-export-pdf(); }
+                                            export-report-json => { root.forensic-export-json(); }
+                                            batch-hash-folder => { root.forensic-batch-hash(); }
+                                            verify-case-log => { root.forensic-verify-log(); }
+                                        }
+
                                         if forensic-text != "" : VerticalLayout {
                                             spacing: 5px;
                                             Text { text: "Embedded Text / Comments"; font-size: 12px; font-weight: 600; color: Theme.text-muted; }
@@ -2216,7 +2375,9 @@ export component MainWindow inherits Window {
                         SettingsNavItem { icon: "palette"; label: "Appearance"; selected: root.settings-tab == 0; clicked => { root.settings-tab = 0; } }
                         SettingsNavItem { icon: "image"; label: "Viewer"; selected: root.settings-tab == 1; clicked => { root.settings-tab = 1; } }
                         SettingsNavItem { icon: "bolt"; label: "Performance"; selected: root.settings-tab == 2; clicked => { root.settings-tab = 2; } }
+                        SettingsNavItem { icon: "sparkles"; label: "AI & Models"; selected: root.settings-tab == 5; clicked => { root.settings-tab = 5; } }
                         SettingsNavItem { icon: "shield"; label: "Privacy"; selected: root.settings-tab == 3; clicked => { root.settings-tab = 3; } }
+                        SettingsNavItem { icon: "keyboard"; label: "Shortcuts"; selected: root.settings-tab == 6; clicked => { root.settings-tab = 6; } }
                         SettingsNavItem { icon: "info"; label: "About & Updates"; selected: root.settings-tab == 4; clicked => { root.settings-tab = 4; } }
 
                         Rectangle { vertical-stretch: 1; background: transparent; }
@@ -2254,7 +2415,9 @@ export component MainWindow inherits Window {
                                 text: root.settings-tab == 0 ? "Appearance"
                                     : (root.settings-tab == 1 ? "Viewer"
                                     : (root.settings-tab == 2 ? "Performance"
-                                    : (root.settings-tab == 3 ? "Privacy" : "About & Updates")));
+                                    : (root.settings-tab == 5 ? "AI & Models"
+                                    : (root.settings-tab == 6 ? "Shortcuts"
+                                    : (root.settings-tab == 3 ? "Privacy" : "About & Updates")))));
                                 font-family: "Segoe UI Variable Display";
                                 font-size: 22px; font-weight: 600;
                                 color: Theme.text-primary;
@@ -2732,10 +2895,104 @@ export component MainWindow inherits Window {
                         Rectangle { vertical-stretch: 1; background: transparent; }
                     }
 
+                    // Tab 5: AI & Models (off by default, local packs only)
+                    if root.settings-tab == 5 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 12px;
+                        Rectangle {
+                            height: 60px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Enable Local AI Features"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Off by default. Zero cloud AI, zero in-app model downloads."; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch { y: (parent.height - self.height) / 2; checked: root.ai-enabled; toggled(v) => { root.ai-enabled = v; root.settings-changed(); } }
+                            }
+                        }
+                        Rectangle {
+                            height: 60px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Local People Clustering"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: root.people-count-text; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                IconBtn { icon: "trash"; label: "Delete all face data"; danger: true; show-border: true; y: (parent.height - self.height) / 2; clicked => { root.people-delete-all(); } }
+                            }
+                        }
+                        Rectangle {
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 14px; spacing: 8px;
+                                Text { text: "Offline Model Pack Importer"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                Text { text: root.ai-status-text; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                                Text { text: "Allowlist: MIT / Apache-2.0 / BSD / CC0 only. Rejects RMBG-1.4, InsightFace, NC/ND weights."; font-size: 11px; color: Theme.warning; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    alignment: end;
+                                    PrimaryBtn { icon: "folder"; label: "Import Local Pack…"; clicked => { root.ai-import-pack(); } }
+                                }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Tab 6: Keyboard Shortcuts
+                    if root.settings-tab == 6 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 8px;
+                        Rectangle {
+                            border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 16px; spacing: 6px;
+                                Text { text: "Viewer & Gallery"; font-size: 13px; font-weight: 600; color: Theme.accent; }
+                                Text { text: "← / → / Space     Previous / Next Photo\n+ / - / 0 / 1     Zoom In / Out / Fit / 100%\nR / F / I / G / E Rotate / Favorite / Inspector / Gallery / Edit\nF2 / F11 / Del    Rename / Fullscreen / Recycle Bin"; font-family: Theme.font-mono; font-size: 12px; color: Theme.text-primary; }
+                                Rectangle { height: 1px; background: Theme.border-subtle; }
+                                Text { text: "Editor Tools"; font-size: 13px; font-weight: 600; color: Theme.accent; }
+                                Text { text: "Ctrl+Z / Ctrl+Y   Undo / Redo\nCtrl+S            Save Copy (originals untouched)\nCtrl+C            Copy Image\nV/M/L/W/C/I/J/B   Move / Marquee / Lasso / Wand / Crop / Dropper / Heal / Brush\nS/Y/E/G/O/P/T/A/U Stamp / Hist / Eraser / Fill / Tone / Pen / Text / Path / Shape"; font-family: Theme.font-mono; font-size: 12px; color: Theme.text-primary; }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
                     // Tab 3: Privacy
                     if root.settings-tab == 3 : VerticalLayout {
                         vertical-stretch: 1;
-                        spacing: 14px;
+                        spacing: 12px;
+                        Rectangle {
+                            height: 62px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: root.offline-lock ? Theme.accent : Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Offline Lock (Strict Zero-Network)"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                    Text { text: "Disables even manual update checks and external release-notes links"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.offline-lock;
+                                    toggled(v) => { root.offline-lock = v; root.settings-changed(); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 58px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "High Contrast Theme"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Maximum legibility black/yellow/cyan accessibility mode"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.high-contrast;
+                                    toggled(v) => { root.high-contrast = v; root.settings-changed(); }
+                                }
+                            }
+                        }
 
                         Rectangle {
                             height: 62px; border-radius: Theme.r-lg; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
@@ -2815,6 +3072,14 @@ export component MainWindow inherits Window {
                                 padding: 16px; spacing: 12px;
 
                                 Text { text: "GitHub Releases Updater"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+                                if root.show-url-preview : Rectangle {
+                                    border-radius: Theme.r-md; background: Theme.canvas-bg; border-width: 1px; border-color: Theme.accent;
+                                    VerticalLayout {
+                                        padding: 10px; spacing: 4px;
+                                        Text { text: "Confirm network URLs before connecting:"; font-size: 12px; font-weight: 600; color: Theme.accent; }
+                                        Text { text: root.url-preview-text; font-family: Theme.font-mono; font-size: 11px; color: Theme.text-primary; wrap: word-wrap; }
+                                    }
+                                }
                                 Text {
                                     text: root.update-status;
                                     font-size: 13px;
@@ -2874,9 +3139,17 @@ export component MainWindow inherits Window {
                                         label: "Cancel"; show-border: true;
                                         clicked => { root.update-cancel(); }
                                     }
-                                    if root.update-phase == 0 || root.update-phase == 2 || root.update-phase == 6 : PrimaryBtn {
+                                    if root.show-url-preview : IconBtn {
+                                        label: "Cancel"; show-border: true;
+                                        clicked => { root.show-url-preview = false; }
+                                    }
+                                    if root.show-url-preview : PrimaryBtn {
+                                        icon: "check"; label: "Confirm & Check";
+                                        clicked => { root.show-url-preview = false; root.update-confirm-check(); }
+                                    }
+                                    if !root.show-url-preview && (root.update-phase == 0 || root.update-phase == 2 || root.update-phase == 6) : PrimaryBtn {
                                         icon: "download"; label: "Check for Updates";
-                                        clicked => { root.update-check(); }
+                                        clicked => { root.update-request-preview(); }
                                     }
                                     if root.update-phase == 3 : PrimaryBtn {
                                         icon: "download"; label: "Download & Verify";

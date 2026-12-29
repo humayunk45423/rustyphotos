@@ -1,0 +1,118 @@
+// Create Studio view: Collage (2-9), Meme, Social (10 preset sizes), local JSON templates.
+
+import { Theme } from "tokens.slint";
+import { IconBtn, PrimaryBtn, ChipBtn } from "controls.slint";
+
+export component CreateStudioView inherits Rectangle {
+    in-out property <int> selected-template: 0;
+    in property <image> preview-image;
+    in property <bool> has-preview: false;
+    in property <string> status-note: "100% offline templates — import your own photos.";
+    callback select-template(int);
+    callback add-photos;
+    callback export-creation;
+    callback import-template;
+    callback export-template;
+
+    background: Theme.canvas-bg;
+
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 16px;
+
+        // Left template picker
+        Rectangle {
+            width: 280px;
+            border-radius: Theme.card-r;
+            background: Theme.card-bg;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: "Create Studio";
+                    font-family: Theme.font-display;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: "Collage, Meme & Social JSON Templates";
+                    font-size: Theme.fs-meta;
+                    color: Theme.text-muted;
+                }
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                ChipBtn { label: "2-Photo Side by Side"; selected: root.selected-template == 0; clicked => { root.select-template(0); } }
+                ChipBtn { label: "3-Photo Triptych"; selected: root.selected-template == 1; clicked => { root.select-template(1); } }
+                ChipBtn { label: "4-Photo Grid"; selected: root.selected-template == 2; clicked => { root.select-template(2); } }
+                ChipBtn { label: "6-Photo Story Grid"; selected: root.selected-template == 3; clicked => { root.select-template(3); } }
+                ChipBtn { label: "9-Photo Mood Board"; selected: root.selected-template == 4; clicked => { root.select-template(4); } }
+                ChipBtn { label: "Polaroid Duo"; selected: root.selected-template == 5; clicked => { root.select-template(5); } }
+                ChipBtn { label: "Meme: Top / Bottom"; selected: root.selected-template == 6; clicked => { root.select-template(6); } }
+                ChipBtn { label: "Meme: Before / After"; selected: root.selected-template == 7; clicked => { root.select-template(7); } }
+                ChipBtn { label: "Social Post (1080×1350)"; selected: root.selected-template == 8; clicked => { root.select-template(8); } }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    IconBtn { icon: "open"; label: "Import JSON"; tooltip: "Import local JSON template"; clicked => { root.import-template(); } }
+                    IconBtn { icon: "save"; label: "Save JSON"; tooltip: "Export template JSON locally"; clicked => { root.export-template(); } }
+                }
+            }
+        }
+
+        // Right live preview canvas
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.card-r;
+            background: Theme.card-bg;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.status-note;
+                        font-size: Theme.fs-meta;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    IconBtn { icon: "image"; label: "Pick Photos"; tooltip: "Load local photos into slots"; clicked => { root.add-photos(); } }
+                    PrimaryBtn { icon: "download"; label: "Export PNG"; clicked => { root.export-creation(); } }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Theme.r-lg;
+                    background: Theme.well-bg;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+
+                    if root.has-preview : Image {
+                        width: parent.width - 24px;
+                        height: parent.height - 24px;
+                        x: 12px; y: 12px;
+                        source: root.preview-image;
+                        image-fit: contain;
+                    }
+                    if !root.has-preview : Text {
+                        text: "Pick a template and choose local photos to render.";
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

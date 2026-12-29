@@ -1,0 +1,195 @@
+// Pro Editor Left Tool Bar (19 tool groups from RustyPhotos 1.8.0.md §3)
+// and Top Active-Tool Options Bar. All icons are real MIT Fluent UI System Icons.
+
+import { Theme } from "tokens.slint";
+import { VectorIcon } from "icons.slint";
+import { IconBtn, AdjSlider } from "controls.slint";
+
+export struct ToolItem {
+    id: int,
+    icon: string,
+    label: string,
+    shortcut: string,
+}
+
+export component EditorToolBar inherits Rectangle {
+    in-out property <int> active-tool: 0;
+    in-out property <color> fg-color: #f26b21;
+    in-out property <color> bg-color: #ffffff;
+    in-out property <bool> quick-mask: false;
+    callback select-tool(int);
+    callback swap-colors;
+    callback reset-colors;
+    callback toggle-quick-mask;
+
+    width: 48px;
+    background: Theme.surface-bg;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    Flickable {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        content-height: col.preferred-height + 16px;
+        content-width: parent.width;
+
+        col := VerticalLayout {
+            x: 6px;
+            y: 8px;
+            width: 36px;
+            spacing: 4px;
+
+            IconBtn { icon: "select-move"; tooltip: "Move / Artboard (V)"; active: active-tool == 0; clicked => { root.select-tool(0); } }
+            IconBtn { icon: "marquee"; tooltip: "Marquee Rect / Ellipse (M)"; active: active-tool == 1; clicked => { root.select-tool(1); } }
+            IconBtn { icon: "lasso"; tooltip: "Lasso Free / Poly (L)"; active: active-tool == 2; clicked => { root.select-tool(2); } }
+            IconBtn { icon: "wand"; tooltip: "Smart Select / Magic Wand (W)"; active: active-tool == 3; clicked => { root.select-tool(3); } }
+            IconBtn { icon: "crop"; tooltip: "Crop / Perspective / Slice (C)"; active: active-tool == 4; clicked => { root.select-tool(4); } }
+            IconBtn { icon: "eyedropper"; tooltip: "Eyedropper / Ruler / Count (I)"; active: active-tool == 5; clicked => { root.select-tool(5); } }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            IconBtn { icon: "heal"; tooltip: "Spot Heal / Healing / Red Eye (J)"; active: active-tool == 6; clicked => { root.select-tool(6); } }
+            IconBtn { icon: "brush"; tooltip: "Brush / Pencil / Mixer (B)"; active: active-tool == 7; clicked => { root.select-tool(7); } }
+            IconBtn { icon: "stamp"; tooltip: "Clone / Pattern Stamp (S)"; active: active-tool == 8; clicked => { root.select-tool(8); } }
+            IconBtn { icon: "history"; tooltip: "History Brush (Y)"; active: active-tool == 9; clicked => { root.select-tool(9); } }
+            IconBtn { icon: "eraser"; tooltip: "Eraser / Background / Magic (E)"; active: active-tool == 10; clicked => { root.select-tool(10); } }
+            IconBtn { icon: "fill"; tooltip: "Gradient / Paint Bucket (G)"; active: active-tool == 11; clicked => { root.select-tool(11); } }
+            IconBtn { icon: "blur"; tooltip: "Blur / Sharpen / Smudge"; active: active-tool == 12; clicked => { root.select-tool(12); } }
+            IconBtn { icon: "tone"; tooltip: "Dodge / Burn / Sponge (O)"; active: active-tool == 13; clicked => { root.select-tool(13); } }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            IconBtn { icon: "pen"; tooltip: "Pen / Freeform / Curvature (P)"; active: active-tool == 14; clicked => { root.select-tool(14); } }
+            IconBtn { icon: "text"; tooltip: "Text Horizontal / Vertical (T)"; active: active-tool == 15; clicked => { root.select-tool(15); } }
+            IconBtn { icon: "path-select"; tooltip: "Path / Direct Select (A)"; active: active-tool == 16; clicked => { root.select-tool(16); } }
+            IconBtn { icon: "shape"; tooltip: "Shapes & Pathfinder (U)"; active: active-tool == 17; clicked => { root.select-tool(17); } }
+            IconBtn { icon: "hand"; tooltip: "Hand / Rotate / Zoom (H/Z)"; active: active-tool == 18; clicked => { root.select-tool(18); } }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+
+            // FG / BG Swatches + Swap (X) + Reset (D)
+            Rectangle {
+                height: 36px;
+                background: transparent;
+                Rectangle {
+                    x: 12px; y: 12px; width: 18px; height: 18px;
+                    border-radius: 3px; background: root.bg-color;
+                    border-width: 1px; border-color: Theme.border-strong;
+                }
+                Rectangle {
+                    x: 4px; y: 4px; width: 18px; height: 18px;
+                    border-radius: 3px; background: root.fg-color;
+                    border-width: 1px; border-color: Theme.border-strong;
+                }
+                TouchArea {
+                    accessible-role: button;
+                    accessible-label: "Swap Foreground and Background Colors (X)";
+                    mouse-cursor: pointer;
+                    clicked => { root.swap-colors(); }
+                }
+            }
+            IconBtn { icon: "reset"; tooltip: "Default Colors (D)"; clicked => { root.reset-colors(); } }
+            IconBtn { icon: "marquee"; tooltip: "Quick Mask Mode (Q)"; active: root.quick-mask; clicked => { root.toggle-quick-mask(); } }
+        }
+    }
+}
+
+export component EditorOptionsBar inherits Rectangle {
+    in property <string> active-tool-name: "Move";
+    in-out property <float> brush-size: 28;
+    in-out property <float> brush-opacity: 100;
+    in-out property <float> wand-tolerance: 24;
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <string> zoom-text: "Fit";
+    in property <bool> ai-used: false;
+    callback undo;
+    callback redo;
+    callback add-layer;
+    callback draw-shape(int);
+    callback apply-gradient;
+    callback pathfinder(int);
+    callback export-svg;
+    callback export-pdf;
+    callback save-rpx;
+    callback clear-selection;
+    callback tool-param-changed;
+
+    height: 44px;
+    background: Theme.surface-bg;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: start;
+
+        Rectangle {
+            height: 26px;
+            width: lbl.preferred-width + 16px;
+            border-radius: Theme.r-md;
+            background: Theme.accent-soft;
+            border-width: 1px;
+            border-color: Theme.accent-soft-border;
+            y: (parent.height - self.height) / 2;
+            lbl := Text {
+                x: 8px;
+                text: root.active-tool-name;
+                font-family: Theme.font-text;
+                font-size: Theme.fs-meta;
+                font-weight: 600;
+                color: Theme.accent;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+        }
+
+        Text {
+            text: "Size " + Math.round(root.brush-size) + "px";
+            font-size: Theme.fs-meta;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        IconBtn { icon: "minus"; tooltip: "Decrease Brush Size ([)"; clicked => { root.brush-size = Math.max(2, root.brush-size - 6); root.tool-param-changed(); } }
+        IconBtn { icon: "plus"; tooltip: "Increase Brush Size (])"; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); root.tool-param-changed(); } }
+
+        Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+        IconBtn { icon: "shape"; label: "Shape"; tooltip: "Add Vector Shape Layer"; clicked => { root.draw-shape(0); } }
+        IconBtn { icon: "fill"; label: "Grad"; tooltip: "Apply Gradient Fill"; clicked => { root.apply-gradient(); } }
+        IconBtn { icon: "layers"; label: "+Layer"; tooltip: "Add Transparent Layer"; clicked => { root.add-layer(); } }
+        IconBtn { icon: "close"; tooltip: "Clear Selection"; clicked => { root.clear-selection(); } }
+        IconBtn { icon: "save"; label: ".rpx"; tooltip: "Save Non-Destructive Project (.rpx)"; clicked => { root.save-rpx(); } }
+        IconBtn { icon: "document"; label: "PDF"; tooltip: "Export Composite PDF"; clicked => { root.export-pdf(); } }
+        IconBtn { icon: "export"; label: "SVG"; tooltip: "Export Vector Layers SVG"; clicked => { root.export-svg(); } }
+
+        if root.ai-used : Rectangle {
+            height: 24px;
+            width: 112px;
+            border-radius: Theme.r-md;
+            background: Theme.warning.with-alpha(0.18);
+            border-width: 1px;
+            border-color: Theme.warning.with-alpha(0.45);
+            y: (parent.height - self.height) / 2;
+            Text {
+                text: "Inpaint Disclosure";
+                font-size: 11px;
+                color: Theme.warning;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        IconBtn { icon: "undo"; tooltip: "Undo (Ctrl+Z)"; active: root.can-undo; clicked => { root.undo(); } }
+        IconBtn { icon: "redo"; tooltip: "Redo (Ctrl+Y)"; active: root.can-redo; clicked => { root.redo(); } }
+        Text {
+            text: root.zoom-text;
+            font-size: Theme.fs-meta;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            min-width: 40px;
+            horizontal-alignment: right;
+        }
+    }
+}

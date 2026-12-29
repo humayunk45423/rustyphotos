@@ -150,6 +150,18 @@ pub struct LocalPrefs {
     pub confirm_delete: bool,
     /// Max in-memory thumbnails (`200`, `500`, `1000`).
     pub cache_limit: i32,
+    /// Hard offline lock (`Settings → Privacy → Offline lock`): disables even manual update checks.
+    pub offline_lock: bool,
+    /// Enable optional offline AI features (off by default).
+    pub ai_enabled: bool,
+    /// Enable local People face clustering database (off by default).
+    pub people_enabled: bool,
+    /// Automatically save editor drafts locally to `%LOCALAPPDATA%\RustyPhotos\autosave\`.
+    pub autosave_enabled: bool,
+    /// Enable High Contrast accessibility palette override.
+    pub high_contrast: bool,
+    /// Active custom user theme folder name (loaded from `themes\<name>\theme.toml`).
+    pub custom_theme_name: String,
     /// Favorited absolute file paths.
     pub favorites: HashSet<String>,
 }
@@ -169,8 +181,8 @@ impl Default for LocalPrefs {
             glass_opacity: 0.94,
             glass_tint: 0.08,
             border_strength: 1.0,
-            corner_radius: 8,
-            toolbar_density: 1,
+            corner_radius: 4,
+            toolbar_density: 0,
             font_scale: 1.0,
             animations_enabled: true,
             compact_inspector: false,
@@ -182,6 +194,12 @@ impl Default for LocalPrefs {
             loop_folder: true,
             confirm_delete: true,
             cache_limit: 500,
+            offline_lock: false,
+            ai_enabled: false,
+            people_enabled: false,
+            autosave_enabled: true,
+            high_contrast: false,
+            custom_theme_name: String::new(),
             favorites: HashSet::new(),
         }
     }

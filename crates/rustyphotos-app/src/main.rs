@@ -11,10 +11,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod ai_packs;
+mod create_studio;
+mod privacy;
 mod state;
 mod theme_engine;
 mod thumbs;
 mod updater;
+mod v180_handlers;
 mod win32_dwm;
 
 use std::fmt::Write as _;
@@ -97,6 +101,11 @@ struct AppState {
     pending_update: Option<UpdateInfo>,
     verified_installer: Option<PathBuf>,
     update_cancel: Option<CancelToken>,
+    layer_stack: Option<rustyphotos_codec::LayerStack>,
+    create_photos: Vec<(u32, u32, Vec<u8>)>,
+    create_tpl_idx: usize,
+    create_custom_tpl: Option<create_studio::CreateTemplate>,
+    people_db: ai_packs::PeopleDb,
 }
 
 impl AppState {
@@ -128,6 +137,11 @@ impl AppState {
             pending_update: None,
             verified_installer: None,
             update_cancel: None,
+            layer_stack: None,
+            create_photos: Vec::new(),
+            create_tpl_idx: 0,
+            create_custom_tpl: None,
+            people_db: ai_packs::PeopleDb::load(),
         }
     }
 
@@ -221,6 +235,24 @@ fn sync_settings_to_ui(ui: &MainWindow, prefs: &LocalPrefs, dark_resolved: bool)
     ui.set_loop_folder(prefs.loop_folder);
     ui.set_confirm_delete_enabled(prefs.confirm_delete);
     ui.set_cache_limit(prefs.cache_limit.max(64));
+    ui.set_offline_lock(prefs.offline_lock);
+    ui.set_high_contrast(prefs.high_contrast);
+    ui.set_ai_enabled(prefs.ai_enabled);
+    ui.set_people_enabled(prefs.people_enabled);
+    ui.set_autosave_enabled(prefs.autosave_enabled);
+    if let Some(pal) = theme_engine::load_custom_theme(&prefs.custom_theme_name, eff_dark) {
+        ui.set_has_custom_toml(true);
+        let to_col = |rgb: u32| {
+            #[allow(clippy::cast_possible_truncation)]
+            slint::Color::from_rgb_u8(((rgb >> 16) & 0xFF) as u8, ((rgb >> 8) & 0xFF) as u8, (rgb & 0xFF) as u8)
+        };
+        if let Some(c) = pal.canvas_bg { ui.set_toml_canvas(to_col(c)); }
+        if let Some(c) = pal.surface_bg { ui.set_toml_surface(to_col(c)); }
+        if let Some(c) = pal.card_bg { ui.set_toml_card(to_col(c)); }
+        if let Some(c) = pal.text { ui.set_toml_text(to_col(c)); }
+    } else {
+        ui.set_has_custom_toml(false);
+    }
     win32_dwm::apply_window_chrome(
         eff_dark,
         cap_rgb,
@@ -811,6 +843,16 @@ fn request_load(
         ui.set_is_favorite(fav);
     }
 
+    if privacy::is_cloud_placeholder(&path) {
+        if let Some(ui) = weak_ui.upgrade() {
+            ui.set_loading(false);
+            ui.set_has_image(false);
+            ui.set_error_message(SharedString::from(
+                "Skipped online-only cloud placeholder (OneDrive) to preserve zero automatic network access. Make file available locally first.",
+            ));
+        }
+        return;
+    }
     spawn_fast_decode_worker(weak_ui.clone(), Arc::clone(state_arc), path.clone(), cancel);
 
     if scan_parent_async {
@@ -903,6 +945,7 @@ fn wire_all(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer: &Rc<
     wire_inspector(ui, state);
     wire_settings(ui, state, slideshow_timer);
     wire_updater(ui, state);
+    v180_handlers::wire_v180(ui, state);
 }
 
 #[allow(clippy::too_many_lines)]
@@ -938,6 +981,11 @@ fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer:
             st.prefs.loop_folder = ui.get_loop_folder();
             st.prefs.confirm_delete = ui.get_confirm_delete_enabled();
             st.prefs.cache_limit = ui.get_cache_limit().max(64);
+            st.prefs.offline_lock = ui.get_offline_lock();
+            st.prefs.high_contrast = ui.get_high_contrast();
+            st.prefs.ai_enabled = ui.get_ai_enabled();
+            st.prefs.people_enabled = ui.get_people_enabled();
+            st.prefs.autosave_enabled = ui.get_autosave_enabled();
             let dark = st.prefs.theme_mode.resolves_dark();
             let (eff_dark, _, _) = resolve_chrome_colors(&st.prefs, dark);
             st.dark_resolved = eff_dark;
@@ -1250,10 +1298,12 @@ fn wire_updater(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
     let s = Arc::clone(state);
     ui.on_update_open_notes(move || {
-        let url = s
+        let (offline, url) = s
             .lock()
             .ok()
-            .and_then(|st| st.pending_update.as_ref().map(|u| u.release_url.clone()));
+            .map(|st| (st.prefs.offline_lock, st.pending_update.as_ref().map(|u| u.release_url.clone())))
+            .unwrap_or((true, None));
+        if offline { return; }
         if let Some(u) = url
             && updater::is_allowed_github_url(&u)
         {
@@ -1988,6 +2038,7 @@ fn main() -> Result<()> {
     if let Some(Ok(handle)) = early_decode {
         let weak = ui.as_weak();
         let state_bg = Arc::clone(&state);
+        let early_t0 = std::time::Instant::now();
         if let Some(p) = initial_arg.as_ref() {
             let name = p
                 .file_name()
@@ -2022,6 +2073,9 @@ fn main() -> Result<()> {
                     let _ = slint::invoke_from_event_loop(move || match result {
                         Ok((decoded, display)) => {
                             apply_decoded_image(&weak, &state_bg, &path, decoded, display);
+                            if let Ok(log_p) = std::env::var("RUSTYPHOTOS_BENCH_LOG") {
+                                let _ = std::fs::write(log_p, format!("FIRST_PIXEL_MS={}\n", early_t0.elapsed().as_millis()));
+                            }
                         }
                         Err(err) => {
                             if let Some(ui) = weak.upgrade() {
