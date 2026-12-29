@@ -291,8 +291,10 @@ pub struct CanvasOverlay<'a> {
     pub drag_rect: Option<(u32, u32, u32, u32)>,
     /// Live line segment `(x0, y0, x1, y1)` for Gradient / Ruler / Line preview.
     pub drag_line: Option<(u32, u32, u32, u32)>,
-    /// Live Pen tool anchor points.
+    /// Live Pen tool anchor points (draws anchors + segments).
     pub pen_points: &'a [(f32, f32)],
+    /// Live Lasso freehand contour (razor-thin 1px hairline, ZERO dots — matches Photoshop!).
+    pub lasso_points: &'a [(f32, f32)],
     /// Live Count tool marker points.
     pub count_marks: &'a [(u32, u32)],
     /// Crop frame with rule-of-thirds guides.
@@ -742,6 +744,12 @@ impl LayerStack {
         if let Some((lx0, ly0, lx1, ly1)) = ov.drag_line {
             draw_line(&mut out, self.width, self.height, lx0 as f32, ly0 as f32, lx1 as f32, ly1 as f32, [76, 194, 255, 255], 2);
         }
+        // Live Lasso contour — razor-thin crisp 1px white hairline (ZERO blue/white dots, 1:1 Photoshop!)
+        if ov.lasso_points.len() >= 2 {
+            for pair in ov.lasso_points.windows(2) {
+                draw_line(&mut out, self.width, self.height, pair[0].0, pair[0].1, pair[1].0, pair[1].1, [255, 255, 255, 255], 0);
+            }
+        }
         // Live Pen path anchors & segments
         if !ov.pen_points.is_empty() {
             for pair in ov.pen_points.windows(2) {
@@ -794,6 +802,23 @@ impl LayerStack {
             }
         }
         None
+    }
+
+    /// Fills active selection (or entire active layer) with `color` (`Alt+Backspace` / `Ctrl+Backspace`).
+    pub fn fill_with_color(&mut self, color: [u8; 4]) {
+        let sel = self.selection.clone();
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked { return; }
+        let npx = (self.width as usize).saturating_mul(self.height as usize);
+        for i in 0..npx {
+            let inside = sel.as_ref().and_then(|s| s.get(i)).copied().unwrap_or(255) >= 128;
+            if inside {
+                let o = i * 4;
+                if o + 3 < layer.rgba.len() {
+                    layer.rgba[o..o + 4].copy_from_slice(&color);
+                }
+            }
+        }
     }
 
     /// Translates the active layer by `(dx, dy)` pixels (Move tool `V` / `A`).

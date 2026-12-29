@@ -53,6 +53,7 @@ pub struct EditorRuntime {
     pub dragging: bool,
     pub start_px: (f32, f32),
     pub last_px: (f32, f32),
+    pub last_stroke_px: Option<(f32, f32)>,
     pub clone_source: Option<(u32, u32)>,
     pub clone_pick_next: bool,
     pub clone_offset: Option<(i32, i32)>,
@@ -133,6 +134,8 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         ],
         18 => &[(0, "Hand Tool", "H")],
         19 => &[(0, "Zoom Tool", "Z")],
+        20 => &[(0, "Frame Tool", "K")],
+        21 => &[(0, "Rotate View Tool", "R")],
         _ => &[],
     };
     entries
@@ -168,6 +171,8 @@ pub fn editor_tool_label(idx: i32) -> &'static str {
         17 => "Shapes & Pathfinder",
         18 => "Hand Pan",
         19 => "Zoom",
+        20 => "Frame",
+        21 => "Rotate View",
         _ => "Brush",
     }
 }
@@ -222,17 +227,20 @@ fn ensure_layer_stack(st: &mut AppState) -> bool {
     false
 }
 
+/// Re-pushes the active Edit-mode `LayerStack` composite cleanly (used when entering Edit mode).
+pub fn push_active_layer_view(weak: &slint::Weak<MainWindow>, st: &AppState) {
+    let qm = weak.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+    push_layer_composite(weak, st, qm);
+}
+
 fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
     let Some(stack) = &st.layer_stack else { return };
     let ov = CanvasOverlay {
         quick_mask,
         drag_rect: st.editor_rt.drag_rect,
         drag_line: st.editor_rt.drag_line,
-        pen_points: if !st.editor_rt.lasso_pts.is_empty() {
-            &st.editor_rt.lasso_pts
-        } else {
-            &st.editor_rt.pen_pts
-        },
+        pen_points: &st.editor_rt.pen_pts,
+        lasso_points: &st.editor_rt.lasso_pts,
         count_marks: &st.editor_rt.count_marks,
         crop_frame: st.editor_rt.crop_frame,
         clone_source: st.editor_rt.clone_source,
@@ -314,6 +322,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         ui.set_people_count_text(SharedString::from(format!(
             "{count} people stored locally (off by default)."
         )));
+        ui.set_editor_split_top_h(st.prefs.editor_split_top_h.clamp(180.0, 560.0));
     }
 
     // ── Gallery Left Navigation Rail ──
@@ -488,11 +497,12 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     // ── REAL Interactive Canvas Pointer Engine (ALL 19 Photoshop/Illustrator Tools!) ──
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
-        ui.on_editor_pointer(move |phase, mx, my, vw, vh, alt, _shift| {
+        ui.on_editor_pointer(move |phase, mx, my, vw, vh, alt, shift| {
             let Some(ui) = w.upgrade() else { return };
             let tool = ui.get_editor_tool();
             let sub = ui.get_editor_sub_tool();
             let size = ui.get_brush_size().max(2.0);
+            let hardness = ui.get_brush_hardness().clamp(0.05, 1.0);
             let tol = ui.get_editor_wand_tolerance().clamp(2.0, 150.0) as u8;
             let qm = ui.get_editor_quick_mask();
             let zoom = ui.get_zoom_factor();
@@ -505,6 +515,17 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let Some((iw, ih)) = st.layer_stack.as_ref().map(|ls| (ls.width, ls.height)) else { return };
             let Some((px, py)) = canvas_to_image_px(mx, my, vw, vh, iw, ih, zoom, pan_x, pan_y) else { return };
             let (ux, uy) = (px.round() as u32, py.round() as u32);
+
+            // Fast Modifier: Hold Alt while painting/retouching -> temporary Eyedropper sample!
+            if phase == 0 && alt && matches!(tool, 6 | 7 | 10 | 11) {
+                if let Some(ls) = &mut st.layer_stack {
+                    let c = ls.sample_color(ux, uy);
+                    ls.fg_color = c;
+                    set_status(&w, format!("Alt+Sampled #{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+                }
+                push_layer_composite(&w, &st, qm);
+                return;
+            }
 
             // Handle Clone Source pick mode or Alt+Click
             if phase == 0 && tool == 8 && (alt || st.editor_rt.clone_pick_next) {
@@ -564,12 +585,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         7 => {
+                            let prev_pt = if shift { st.editor_rt.last_stroke_px } else { None };
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo(if sub == 1 { "Pencil" } else if sub == 2 { "Color Replace" } else { "Brush" });
                                 let fg = ls.fg_color;
-                                let hard = if sub == 1 { 0.99 } else { 0.35 };
-                                ls.stroke_segment(px, py, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
+                                let hard = if sub == 1 { 0.99 } else { hardness };
+                                let (sx, sy) = prev_pt.unwrap_or((px, py));
+                                ls.stroke_segment(sx, sy, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
                             }
+                            st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         8 => {
                             if let Some((sx, sy)) = st.editor_rt.clone_source {
@@ -589,15 +613,18 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         10 => {
+                            let prev_pt = if shift { st.editor_rt.last_stroke_px } else { None };
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo(if sub == 1 { "Magic Eraser" } else { "Eraser" });
                                 if sub == 1 {
                                     let n = ls.flood_fill_or_erase(ux, uy, tol, [0, 0, 0, 0], true);
                                     set_status(&w, format!("Magic erased {n} px"));
                                 } else {
-                                    ls.stamp_dab(px, py, size * 0.5, 0.35, 0.9, [0, 0, 0, 0], true);
+                                    let (sx, sy) = prev_pt.unwrap_or((px, py));
+                                    ls.stroke_segment(sx, sy, px, py, size * 0.5, hardness, 0.9, [0, 0, 0, 0], true, false);
                                 }
                             }
+                            st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         11 => {
                             if sub == 1 && let Some(ls) = &mut st.layer_stack {
@@ -680,9 +707,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.editor_rt.drag_rect = Some((sx.round() as u32, sy.round() as u32, ux, uy));
                         }
                         2 => {
+                            // Pure Photoshop freehand Lasso hairline — NO diagonal blue line back to start!
                             st.editor_rt.lasso_pts.push((px, py));
-                            let (sx, sy) = st.editor_rt.start_px;
-                            st.editor_rt.drag_line = Some((sx.round() as u32, sy.round() as u32, ux, uy));
                         }
                         4 => {
                             let (sx, sy) = st.editor_rt.start_px;
@@ -704,9 +730,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         7 => {
                             if let Some(ls) = &mut st.layer_stack {
                                 let fg = ls.fg_color;
-                                let hard = if sub == 1 { 0.99 } else { 0.35 };
+                                let hard = if sub == 1 { 0.99 } else { hardness };
                                 ls.stroke_segment(lx, ly, px, py, size * 0.5, hard, 0.95, fg, false, sub == 2);
                             }
+                            st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         8 => {
                             if let Some((ox, oy)) = st.editor_rt.clone_offset
@@ -722,8 +749,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         10 if sub == 0 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.stroke_segment(lx, ly, px, py, size * 0.5, 0.35, 0.9, [0, 0, 0, 0], true, false);
+                                ls.stroke_segment(lx, ly, px, py, size * 0.5, hardness, 0.9, [0, 0, 0, 0], true, false);
                             }
+                            st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         11 if sub == 0 => {
                             let (sx, sy) = st.editor_rt.start_px;
@@ -1223,6 +1251,55 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 st.editor_rt.drag_line = None;
                 push_layer_composite(&w, &st, false);
                 set_status(&w, "Selection cleared");
+            }
+        });
+    }
+    {
+        // Arrow keys in Edit mode nudge active layer content (NEVER cycle next/prev photo!).
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_nudge(move |dx, dy| {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                ls.push_undo("Nudge Layer");
+                ls.translate_active_layer(dx, dy);
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+                set_status(&w, format!("Nudged layer ({dx}, {dy} px)"));
+            }
+        });
+    }
+    {
+        // Fast modifier: Alt+Backspace fills Foreground; Ctrl+Backspace fills Background!
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_fill_color(move |is_fg| {
+            if let Ok(mut st) = s.lock() && ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                let col = if is_fg { ls.fg_color } else { ls.bg_color };
+                ls.push_undo(if is_fg { "Fill Foreground" } else { "Fill Background" });
+                ls.fill_with_color(col);
+                let qm = w.upgrade().is_some_and(|u| u.get_editor_quick_mask());
+                push_layer_composite(&w, &st, qm);
+                set_status(&w, if is_fg { "Filled with Foreground color" } else { "Filled with Background color" });
+            }
+        });
+    }
+    {
+        // Dedicated Edit Topbar Revert button — resets LayerStack cleanly to untouched original.
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_editor_revert(move || {
+            if let Ok(mut st) = s.lock() && let Some(disp) = &st.display_bitmap {
+                st.layer_stack = Some(LayerStack::from_background(disp.width, disp.height, disp.rgba.clone()));
+                st.editor_rt = EditorRuntime::default();
+                push_layer_composite(&w, &st, false);
+                set_status(&w, "Reverted Edit canvas to untouched original");
+            }
+        });
+    }
+    {
+        // Persist user's dragged vertical split height in Edit mode's Photoshop right dock!
+        let s = Arc::clone(state);
+        ui.on_editor_split_resized(move |h| {
+            if let Ok(mut st) = s.lock() {
+                st.prefs.editor_split_top_h = h.clamp(180.0, 560.0);
+                st.prefs.save();
             }
         });
     }

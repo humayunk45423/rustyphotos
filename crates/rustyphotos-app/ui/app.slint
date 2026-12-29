@@ -137,6 +137,10 @@ export component MainWindow inherits Window {
     in-out property <string> editor-layer-blend: "Normal";
     in-out property <[string]> editor-history-steps: [];
     in-out property <float> brush-size: 28;
+    in-out property <float> brush-hardness: 0.35;
+    in-out property <float> editor-split-top-h: 340.0;
+    in-out property <int> edit-top-tab: 0;      // 0=Adj, 1=FX, 2=Crop
+    in-out property <int> edit-bottom-tab: 0;   // 0=Layers, 1=Hist
     in-out property <bool> editor-can-undo: false;
     in-out property <bool> editor-can-redo: false;
     in-out property <bool> editor-ai-used: false;
@@ -325,6 +329,10 @@ export component MainWindow inherits Window {
     callback editor-select-flyout-variant(int, int);
     callback editor-cycle-tool(int);
     callback editor-hover(float, float, float, float);
+    callback editor-nudge(int, int);
+    callback editor-fill-color(bool);
+    callback editor-revert;
+    callback editor-split-resized(float);
     callback editor-toggle-quick-mask;
     callback cp-open(bool);
     callback cp-sv-picked(float, float);
@@ -520,12 +528,29 @@ export component MainWindow inherits Window {
                 root.editor-clear-selection();
                 return accept;
             }
+            if (event.modifiers.control && (event.text == "t" || event.text == "T") && root.app-mode == 2) {
+                root.editor-tool = 0; root.editor-select-tool(0); return accept;
+            }
+            if (root.app-mode == 2 && event.modifiers.alt && event.text == Key.Backspace) {
+                root.editor-fill-color(true); return accept;
+            }
+            if (root.app-mode == 2 && event.modifiers.control && event.text == Key.Backspace) {
+                root.editor-fill-color(false); return accept;
+            }
+            // In Edit mode, arrow keys nudge active layer content (NEVER cycle next/prev photo!)
+            if (root.app-mode == 2 && root.editor-tool != 15) {
+                if (event.text == Key.LeftArrow)  { root.editor-nudge(event.modifiers.shift ? -10 : -1, 0); return accept; }
+                if (event.text == Key.RightArrow) { root.editor-nudge(event.modifiers.shift ? 10 : 1, 0); return accept; }
+                if (event.text == Key.UpArrow)    { root.editor-nudge(0, event.modifiers.shift ? -10 : -1); return accept; }
+                if (event.text == Key.DownArrow)  { root.editor-nudge(0, event.modifiers.shift ? 10 : 1); return accept; }
+            }
             if (root.app-mode == 2 && !event.modifiers.control && !event.modifiers.alt && root.editor-tool != 15) {
                 if (event.text == "v" || event.text == "V") { if (event.modifiers.shift) { root.editor-cycle-tool(0); } else { root.editor-tool = 0; root.editor-select-tool(0); } return accept; }
                 if (event.text == "m" || event.text == "M") { if (event.modifiers.shift) { root.editor-cycle-tool(1); } else { root.editor-tool = 1; root.editor-select-tool(1); } return accept; }
                 if (event.text == "l" || event.text == "L") { if (event.modifiers.shift) { root.editor-cycle-tool(2); } else { root.editor-tool = 2; root.editor-select-tool(2); } return accept; }
                 if (event.text == "w" || event.text == "W") { if (event.modifiers.shift) { root.editor-cycle-tool(3); } else { root.editor-tool = 3; root.editor-select-tool(3); } return accept; }
                 if (event.text == "c" || event.text == "C") { if (event.modifiers.shift) { root.editor-cycle-tool(4); } else { root.editor-tool = 4; root.editor-select-tool(4); } return accept; }
+                if (event.text == "k" || event.text == "K") { if (event.modifiers.shift) { root.editor-cycle-tool(20); } else { root.editor-tool = 20; root.editor-select-tool(20); } return accept; }
                 if (event.text == "i" || event.text == "I") { if (event.modifiers.shift) { root.editor-cycle-tool(5); } else { root.editor-tool = 5; root.editor-select-tool(5); } return accept; }
                 if (event.text == "j" || event.text == "J") { if (event.modifiers.shift) { root.editor-cycle-tool(6); } else { root.editor-tool = 6; root.editor-select-tool(6); } return accept; }
                 if (event.text == "b" || event.text == "B") { if (event.modifiers.shift) { root.editor-cycle-tool(7); } else { root.editor-tool = 7; root.editor-select-tool(7); } return accept; }
@@ -539,12 +564,18 @@ export component MainWindow inherits Window {
                 if (event.text == "a" || event.text == "A") { if (event.modifiers.shift) { root.editor-cycle-tool(16); } else { root.editor-tool = 16; root.editor-select-tool(16); } return accept; }
                 if (event.text == "u" || event.text == "U") { if (event.modifiers.shift) { root.editor-cycle-tool(17); } else { root.editor-tool = 17; root.editor-select-tool(17); } return accept; }
                 if (event.text == "h" || event.text == "H") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == "r" || event.text == "R") { root.editor-tool = 21; root.editor-select-tool(21); return accept; }
                 if (event.text == "z" || event.text == "Z") { root.editor-tool = 19; root.editor-select-tool(19); return accept; }
+                if (event.text == "f" || event.text == "F") { root.toggle-fullscreen(); return accept; }
                 if (event.text == "x" || event.text == "X") { root.editor-swap-colors(); return accept; }
                 if (event.text == "d" || event.text == "D") { root.editor-reset-colors(); return accept; }
                 if (event.text == "q" || event.text == "Q") { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); return accept; }
-                if (event.text == "[") { root.brush-size = Math.max(2, root.brush-size - 6); return accept; }
-                if (event.text == "]") { root.brush-size = Math.min(200, root.brush-size + 6); return accept; }
+                if (event.text == "{") { root.brush-hardness = Math.max(0.05, root.brush-hardness - 0.15); return accept; }
+                if (event.text == "}") { root.brush-hardness = Math.min(1.0, root.brush-hardness + 0.15); return accept; }
+                if (event.text == "[") { if (event.modifiers.shift) { root.brush-hardness = Math.max(0.05, root.brush-hardness - 0.15); } else { root.brush-size = Math.max(2, root.brush-size - 6); } return accept; }
+                if (event.text == "]") { if (event.modifiers.shift) { root.brush-hardness = Math.min(1.0, root.brush-hardness + 0.15); } else { root.brush-size = Math.min(200, root.brush-size + 6); } return accept; }
+                if (event.text == " ") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == Key.Delete || event.text == Key.Backspace) { root.editor-select-action(6); return accept; }
             }
             if (event.modifiers.control && (event.text == "s" || event.text == "S")) {
                 if (root.has-image) { root.edit-save-copy(); }
@@ -558,7 +589,7 @@ export component MainWindow inherits Window {
                 root.request-rename(-1);
                 return accept;
             }
-            if (root.app-mode == 1) { return reject; }
+            if (root.app-mode == 1 || root.app-mode == 2 || root.app-mode == 3 || root.app-mode == 4) { return reject; }
             if (event.text == Key.LeftArrow || event.text == Key.Back) {
                 root.prev-image();
                 return accept;
@@ -1207,12 +1238,12 @@ export component MainWindow inherits Window {
                         y: (parent.height - self.height) / 2 + root.pan-y;
                     }
 
-                    // Live Photoshop dual-contrast Brush Size ring cursor (GPU overlay, 0% CPU on hover!)
+                    // Live Photoshop distinct vector cursor badges + dual-contrast Brush Size ring (0% CPU GPU!)
                     if has-image && app-mode == 2 && canvas-wrap.cursor-in
                         && (root.editor-tool == 6 || root.editor-tool == 7 || root.editor-tool == 8
                             || root.editor-tool == 9 || root.editor-tool == 10 || root.editor-tool == 12
                             || root.editor-tool == 13) : Rectangle {
-                        property <length> ring-d: Math.max(8px, root.brush-size * root.zoom-factor * 1px);
+                        property <length> ring-d: Math.max(10px, root.brush-size * root.zoom-factor * 1px);
                         x: canvas-wrap.cursor-x - self.ring-d / 2;
                         y: canvas-wrap.cursor-y - self.ring-d / 2;
                         width: self.ring-d;
@@ -1229,6 +1260,53 @@ export component MainWindow inherits Window {
                             background: transparent;
                             border-width: 1px;
                             border-color: #000000b8;
+                        }
+                        // Center target mark distinguishing Clone / Heal / History / Dodge / Burn / Blur!
+                        if root.editor-tool == 8 : Rectangle {
+                            x: (parent.width - 6px) / 2; y: (parent.height - 6px) / 2;
+                            width: 6px; height: 6px; border-radius: 3px;
+                            border-width: 1px; border-color: #ffffffdd; background: transparent;
+                        }
+                        if root.editor-tool == 6 : Text {
+                            text: "+"; font-size: 11px; color: #ffffffdd;
+                            horizontal-alignment: center; vertical-alignment: center;
+                            width: parent.width; height: parent.height;
+                        }
+                        if root.editor-tool == 12 || root.editor-tool == 13 : Rectangle {
+                            x: parent.width / 2 + 4px; y: parent.height / 2 + 4px;
+                            width: 18px; height: 18px; border-radius: 9px;
+                            background: #141418cc; border-width: 1px; border-color: #ffffff88;
+                            VectorIcon {
+                                kind: root.editor-tool == 12 ? "blur" : "tone";
+                                icon-size: 11px; icon-color: #ffffff;
+                                x: 3.5px; y: 3.5px;
+                            }
+                        }
+                    }
+                    // Distinct Photoshop tool-icon cursor badges for non-brush tools (Lasso, Wand, Crop, Dropper, Fill, Pen, Shape, Frame, Rotate!)
+                    if has-image && app-mode == 2 && canvas-wrap.cursor-in
+                        && (root.editor-tool == 2 || root.editor-tool == 3 || root.editor-tool == 4
+                            || root.editor-tool == 5 || root.editor-tool == 11 || root.editor-tool == 14
+                            || root.editor-tool == 17 || root.editor-tool == 20 || root.editor-tool == 21) : Rectangle {
+                        x: canvas-wrap.cursor-x + 10px;
+                        y: canvas-wrap.cursor-y + 10px;
+                        width: 22px; height: 22px;
+                        border-radius: 6px;
+                        background: #18181bd8;
+                        border-width: 1px;
+                        border-color: #ffffff66;
+                        VectorIcon {
+                            kind: root.editor-tool == 2 ? "lasso"
+                                : (root.editor-tool == 3 ? "wand"
+                                : (root.editor-tool == 4 ? "crop"
+                                : (root.editor-tool == 5 ? "eyedropper"
+                                : (root.editor-tool == 11 ? "fill"
+                                : (root.editor-tool == 14 ? "pen"
+                                : (root.editor-tool == 17 ? "shape"
+                                : (root.editor-tool == 20 ? "marquee" : "rotate-right")))))));
+                            icon-size: 14px;
+                            icon-color: #ffffff;
+                            x: 4px; y: 4px;
                         }
                     }
 
@@ -1418,7 +1496,7 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // Editor Sub-Tabs (overflow-proof Stitch track: tab-h + 8px pad!)
+                        // ── PHOTOSHOP SPLIT RIGHT DOCK: TOP = Adj | FX | Crop ──
                         Rectangle {
                             height: Theme.track-h;
                             border-radius: Theme.r-lg;
@@ -1428,25 +1506,23 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 padding: 4px; spacing: 3px;
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adj"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "FX"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Layers"; selected: root.edit-tab == 3; clicked => { root.edit-tab = 3; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Hist"; selected: root.edit-tab == 4; clicked => { root.edit-tab = 4; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adj"; selected: root.edit-top-tab == 0; clicked => { root.edit-top-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "FX"; selected: root.edit-top-tab == 1; clicked => { root.edit-top-tab = 1; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-top-tab == 2; clicked => { root.edit-top-tab = 2; } }
                             }
                         }
 
                         ScrollView {
-                            vertical-stretch: 1;
+                            height: Math.max(180px, Math.min(parent.height - 260px, root.editor-split-top-h * 1px));
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
                                 width: 304px;
                                 spacing: 14px;
-                                padding-bottom: 18px;
+                                padding-bottom: 12px;
                                 alignment: start;
 
-                                if edit-tab == 0 : VerticalLayout {
+                                if root.edit-top-tab == 0 : VerticalLayout {
                                     spacing: 12px;
                                     AdjSlider {
                                         label: "Exposure"; min-val: -2.0; max-val: 2.0; value: root.adj-exposure;
@@ -1503,29 +1579,7 @@ export component MainWindow inherits Window {
                                         reset-requested => { root.adj-vignette = 0.0; root.edit-changed(); }
                                     }
                                 }
-
-                                if edit-tab == 3 : LayersPanel {
-                                    layers: root.editor-layer-rows;
-                                    active-opacity: root.editor-layer-opacity;
-                                    active-blend: root.editor-layer-blend;
-                                    add-layer => { root.editor-add-layer(); }
-                                    dup-layer => { root.layer-dup(); }
-                                    del-layer => { root.layer-del(); }
-                                    flatten => { root.layer-flatten(); }
-                                    move-layer(d) => { root.layer-move(d); }
-                                    select-layer(i) => { root.layer-select(i); }
-                                    toggle-visibility(i) => { root.layer-toggle-vis(i); }
-                                    opacity-changed(v) => { root.layer-opacity-changed(v); }
-                                    cycle-blend => { root.layer-cycle-blend(); }
-                                }
-                                if edit-tab == 4 : HistoryPanel {
-                                    steps: root.editor-history-steps;
-                                    can-undo: root.editor-can-undo;
-                                    can-redo: root.editor-can-redo;
-                                    undo => { root.editor-undo(); }
-                                    redo => { root.editor-redo(); }
-                                }
-                                if edit-tab == 1 : VerticalLayout {
+                                if root.edit-top-tab == 1 : VerticalLayout {
                                     spacing: 10px;
                                     HorizontalLayout {
                                         spacing: 8px;
@@ -1559,8 +1613,7 @@ export component MainWindow inherits Window {
                                         reset-requested => { root.filter-strength = 1.0; root.edit-changed(); }
                                     }
                                 }
-
-                                if edit-tab == 2 : VerticalLayout {
+                                if root.edit-top-tab == 2 : VerticalLayout {
                                     spacing: 12px;
                                     Text { text: "Aspect Ratio (Centered Crop)"; font-size: 13px; color: Theme.text-muted; }
                                     HorizontalLayout {
@@ -1590,6 +1643,89 @@ export component MainWindow inherits Window {
                                         IconBtn { horizontal-stretch: 1; icon: "flip-h"; label: "Flip H"; show-border: true; clicked => { root.toggle-flip-h(); } }
                                         IconBtn { horizontal-stretch: 1; icon: "flip-v"; label: "Flip V"; show-border: true; clicked => { root.toggle-flip-v(); } }
                                     }
+                                }
+                            }
+                        }
+
+                        // ── Draggable Resizable Horizontal Splitter (persisted across restarts!) ──
+                        Rectangle {
+                            height: 10px;
+                            background: split-ta.has-hover || split-ta.pressed ? Theme.accent-soft : transparent;
+                            border-radius: 5px;
+                            Rectangle {
+                                x: (parent.width - 42px) / 2;
+                                y: 4px;
+                                width: 42px;
+                                height: 2px;
+                                border-radius: 1px;
+                                background: split-ta.has-hover || split-ta.pressed ? Theme.accent : Theme.border-strong;
+                            }
+                            split-ta := TouchArea {
+                                mouse-cursor: row-resize;
+                                property <float> origin-h: 340.0;
+                                property <length> origin-y: 0px;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        self.origin-h = root.editor-split-top-h;
+                                        self.origin-y = self.mouse-y;
+                                    }
+                                    if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                                        root.editor-split-resized(root.editor-split-top-h);
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed) {
+                                        root.editor-split-top-h = Math.max(180.0, Math.min(540.0, self.origin-h + (self.mouse-y - self.origin-y) / 1px));
+                                    }
+                                }
+                            }
+                        }
+
+                        // ── BOTTOM HALF: Layers | Hist ALWAYS visible right underneath! ──
+                        Rectangle {
+                            height: Theme.track-h;
+                            border-radius: Theme.r-lg;
+                            background: Theme.well-bg;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+
+                            HorizontalLayout {
+                                padding: 4px; spacing: 3px;
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Layers"; selected: root.edit-bottom-tab == 0; clicked => { root.edit-bottom-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Hist"; selected: root.edit-bottom-tab == 1; clicked => { root.edit-bottom-tab = 1; } }
+                            }
+                        }
+
+                        ScrollView {
+                            vertical-stretch: 1;
+                            horizontal-scrollbar-policy: always-off;
+
+                            VerticalLayout {
+                                width: 304px;
+                                spacing: 10px;
+                                padding-bottom: 14px;
+                                alignment: start;
+
+                                if root.edit-bottom-tab == 0 : LayersPanel {
+                                    layers: root.editor-layer-rows;
+                                    active-opacity: root.editor-layer-opacity;
+                                    active-blend: root.editor-layer-blend;
+                                    add-layer => { root.editor-add-layer(); }
+                                    dup-layer => { root.layer-dup(); }
+                                    del-layer => { root.layer-del(); }
+                                    flatten => { root.layer-flatten(); }
+                                    move-layer(d) => { root.layer-move(d); }
+                                    select-layer(i) => { root.layer-select(i); }
+                                    toggle-visibility(i) => { root.layer-toggle-vis(i); }
+                                    opacity-changed(v) => { root.layer-opacity-changed(v); }
+                                    cycle-blend => { root.layer-cycle-blend(); }
+                                }
+                                if root.edit-bottom-tab == 1 : HistoryPanel {
+                                    steps: root.editor-history-steps;
+                                    can-undo: root.editor-can-undo;
+                                    can-redo: root.editor-can-redo;
+                                    undo => { root.editor-undo(); }
+                                    redo => { root.editor-redo(); }
                                 }
                             }
                         }
@@ -2228,8 +2364,84 @@ export component MainWindow inherits Window {
             }
             }
 
-            // ─────────────────── Top Command Bar (painted last so tooltips never clip behind drawers) ───────────────────
-            if !root.fullscreen-mode : Rectangle {
+            // ─────────────────── Dedicated Edit Environment Top Bar (Windows Photos SS5 style!) ───────────────────
+            if !root.fullscreen-mode && root.app-mode == 2 : Rectangle {
+                x: 0px; y: 0px;
+                width: parent.width;
+                height: 62px;
+                background: Theme.chrome-bg;
+
+                // Left: ← Back · Revert · Undo · Redo (NO next/prev image arrows in Edit mode!)
+                HorizontalLayout {
+                    x: 12px; y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 6px;
+                    IconBtn {
+                        icon: "prev"; label: "Back";
+                        tooltip: "Back to Viewer (Esc)";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.set-mode(0); }
+                    }
+                    IconBtn {
+                        icon: "reset"; label: "Revert";
+                        tooltip: "Revert canvas to untouched original";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.editor-revert(); }
+                    }
+                    IconBtn {
+                        icon: "undo"; tooltip: "Undo (Ctrl+Z)";
+                        active: root.editor-can-undo;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.editor-undo(); }
+                    }
+                    IconBtn {
+                        icon: "redo"; tooltip: "Redo (Ctrl+Y)";
+                        active: root.editor-can-redo;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.editor-redo(); }
+                    }
+                }
+
+                // Center: Current filename ONLY (clean, zero cycle arrows!)
+                Text {
+                    x: (parent.width - self.width) / 2;
+                    y: 0px;
+                    height: parent.height;
+                    text: root.file-name;
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 500;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+
+                // Right: Save Copy / Save As + Fullscreen
+                HorizontalLayout {
+                    x: parent.width - self.preferred-width - 12px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: 8px;
+                    IconBtn {
+                        icon: "fit"; tooltip: "Fullscreen (F / F11)";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.toggle-fullscreen(); }
+                    }
+                    PrimaryBtn {
+                        icon: "save";
+                        label: "Save Copy…";
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.edit-save-copy(); }
+                    }
+                }
+            }
+
+            // ─────────────────── Viewer / Gallery Top Command Bar (painted last so tooltips never clip!) ───────────────────
+            if !root.fullscreen-mode && root.app-mode != 2 : Rectangle {
                 x: 0px;
                 y: 0px;
                 width: parent.width;

@@ -208,58 +208,38 @@ pub fn fast_downscale_rgba(
 
     let mut out = vec![0_u8; dw * dh * 4];
     let row_bytes = dw * 4;
+    // Full box-area averaging across every source pixel in [y0..y1] x [x0..x1] for razor-sharp
+    // anti-aliased HiDPI downscaling (fixes muddy 2MP-looking text, faces & textures!).
     out.par_chunks_mut(row_bytes)
         .enumerate()
         .for_each(|(dy, row)| {
             let y0 = dy * sh / dh;
             let y1 = ((dy + 1) * sh / dh).max(y0 + 1).min(sh);
-            // Sample top-left & center-ish pixel pair for crisp, aliasing-free speed.
-            let ym = (y0 + y1 - 1) / 2;
-            let top_row = &rgba[(y0 * sw * 4)..((y0 + 1) * sw * 4)];
-            let mid_row = &rgba[(ym * sw * 4)..((ym + 1) * sw * 4)];
             for dx in 0..dw {
                 let x0 = dx * sw / dw;
                 let x1 = ((dx + 1) * sw / dw).max(x0 + 1).min(sw);
-                let xm = (x0 + x1 - 1) / 2;
-                let i00 = x0 * 4;
-                let i10 = xm * 4;
+                let mut r_sum = 0_u64;
+                let mut g_sum = 0_u64;
+                let mut b_sum = 0_u64;
+                let mut a_sum = 0_u64;
+                let mut count = 0_u64;
+                for sy in y0..y1 {
+                    let row_off = sy * sw * 4;
+                    for sx in x0..x1 {
+                        let i = row_off + sx * 4;
+                        r_sum += u64::from(rgba[i]);
+                        g_sum += u64::from(rgba[i + 1]);
+                        b_sum += u64::from(rgba[i + 2]);
+                        a_sum += u64::from(rgba[i + 3]);
+                        count += 1;
+                    }
+                }
+                let half = count / 2;
                 let dst = dx * 4;
-                row[dst] = u8::try_from(
-                    (u16::from(top_row[i00])
-                        + u16::from(top_row[i10])
-                        + u16::from(mid_row[i00])
-                        + u16::from(mid_row[i10])
-                        + 2)
-                        >> 2,
-                )
-                .unwrap_or(0);
-                row[dst + 1] = u8::try_from(
-                    (u16::from(top_row[i00 + 1])
-                        + u16::from(top_row[i10 + 1])
-                        + u16::from(mid_row[i00 + 1])
-                        + u16::from(mid_row[i10 + 1])
-                        + 2)
-                        >> 2,
-                )
-                .unwrap_or(0);
-                row[dst + 2] = u8::try_from(
-                    (u16::from(top_row[i00 + 2])
-                        + u16::from(top_row[i10 + 2])
-                        + u16::from(mid_row[i00 + 2])
-                        + u16::from(mid_row[i10 + 2])
-                        + 2)
-                        >> 2,
-                )
-                .unwrap_or(0);
-                row[dst + 3] = u8::try_from(
-                    (u16::from(top_row[i00 + 3])
-                        + u16::from(top_row[i10 + 3])
-                        + u16::from(mid_row[i00 + 3])
-                        + u16::from(mid_row[i10 + 3])
-                        + 2)
-                        >> 2,
-                )
-                .unwrap_or(255);
+                row[dst] = u8::try_from((r_sum + half) / count).unwrap_or(0);
+                row[dst + 1] = u8::try_from((g_sum + half) / count).unwrap_or(0);
+                row[dst + 2] = u8::try_from((b_sum + half) / count).unwrap_or(0);
+                row[dst + 3] = u8::try_from((a_sum + half) / count).unwrap_or(255);
             }
         });
 

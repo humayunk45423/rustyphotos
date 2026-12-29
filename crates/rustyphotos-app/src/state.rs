@@ -160,6 +160,8 @@ pub struct LocalPrefs {
     pub autosave_enabled: bool,
     /// Enable High Contrast accessibility palette override.
     pub high_contrast: bool,
+    /// Saved height (px) of the top Adjustments/FX/Crop pane in Edit mode's split dock.
+    pub editor_split_top_h: f32,
     /// Active custom user theme folder name (loaded from `themes\<name>\theme.toml`).
     pub custom_theme_name: String,
     /// Favorited absolute file paths.
@@ -199,6 +201,7 @@ impl Default for LocalPrefs {
             people_enabled: false,
             autosave_enabled: true,
             high_contrast: false,
+            editor_split_top_h: 340.0,
             custom_theme_name: String::new(),
             favorites: HashSet::new(),
         }

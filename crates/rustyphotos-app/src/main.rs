@@ -357,6 +357,12 @@ fn refresh_histogram_only(ui: &MainWindow, st: &AppState) {
 }
 
 fn render_current_view(ui: &MainWindow, st: &mut AppState) {
+    // CRITICAL: Never overwrite an active Edit-mode LayerStack/cropped canvas with Viewer's
+    // uncropped `display_bitmap` when zooming or scrolling (fixes Alt+Scroll crop restore bug!).
+    if ui.get_app_mode() == 2 && st.layer_stack.is_some() {
+        refresh_histogram_only(ui, st);
+        return;
+    }
     let Some(base) = st.base_image.as_ref() else {
         return;
     };
@@ -1374,11 +1380,37 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_set_mode(move |mode| {
             if let Some(ui) = w.upgrade() {
+                let prev = ui.get_app_mode();
                 ui.set_app_mode(mode);
-                if mode == 1
-                    && let Ok(mut st) = s.lock()
-                {
-                    refresh_gallery(&w, &mut st, 0);
+                if let Ok(mut st) = s.lock() {
+                    if prev == 2 && mode != 2 {
+                        // Leaving Edit mode: clear ALL transient tool overlays (Lasso, Pen, Crop, Marquee)
+                        // and restore the pristine untouched Viewer image (zero leaked edit marks!).
+                        st.editor_rt.dragging = false;
+                        st.editor_rt.lasso_pts.clear();
+                        st.editor_rt.pen_pts.clear();
+                        st.editor_rt.drag_rect = None;
+                        st.editor_rt.drag_line = None;
+                        st.editor_rt.crop_frame = None;
+                        st.editor_rt.brush_cursor = None;
+                        ui.set_editor_flyout_open(false);
+                        render_current_view(&ui, &mut st);
+                    }
+                    if mode == 1 {
+                        refresh_gallery(&w, &mut st, 0);
+                    } else if mode == 2 {
+                        // Refresh Edit-mode composite cleanly (keeps existing LayerStack if resuming).
+                        if st.layer_stack.is_none()
+                            && let Some(disp) = &st.display_bitmap
+                        {
+                            st.layer_stack = Some(rustyphotos_codec::LayerStack::from_background(
+                                disp.width,
+                                disp.height,
+                                disp.rgba.clone(),
+                            ));
+                        }
+                        v180_handlers::push_active_layer_view(&w, &st);
+                    }
                 }
             }
         });
@@ -1520,8 +1552,9 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_canvas_wheel(move |dir| {
+            let in_edit = w.upgrade().is_some_and(|u| u.get_app_mode() == 2);
             let wheel_mode = s.lock().ok().map_or(0, |st| st.prefs.wheel_mode);
-            if wheel_mode == 1 {
+            if !in_edit && wheel_mode == 1 {
                 step_image(&w, &s, if dir > 0 { -1 } else { 1 });
             } else if let Some(ui) = w.upgrade()
                 && let Ok(mut st) = s.lock()
@@ -1532,7 +1565,9 @@ fn wire_view_and_actions(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     (st.zoom / 1.25).max(0.15)
                 };
                 update_zoom_ui(&ui, st.zoom);
-                render_current_view(&ui, &mut st);
+                if !in_edit {
+                    render_current_view(&ui, &mut st);
+                }
             }
         });
     }
