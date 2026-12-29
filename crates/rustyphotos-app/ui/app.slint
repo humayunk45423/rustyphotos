@@ -431,6 +431,7 @@ export component MainWindow inherits Window {
                 if (root.show-sort-menu || root.show-group-menu || root.show-filter-menu) {
                     root.show-sort-menu = false; root.show-group-menu = false; root.show-filter-menu = false; return accept;
                 }
+                if (root.show-color-picker) { root.show-color-picker = false; return accept; }
                 if (root.show-custom-filter) { root.show-custom-filter = false; return accept; }
                 if (root.show-rename) { root.show-rename = false; return accept; }
                 if (root.show-settings) { root.show-settings = false; return accept; }
@@ -3456,38 +3457,38 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-
-            // ─────────────────── Photoshop-Style Color Picker Dialog ───────────────────
-            if root.show-color-picker : ColorPickerDialog {
-                x: 0px; y: 0px;
-                width: parent.width;
-                height: parent.height;
-                z: 80;
-                editing-bg: root.cp-editing-bg;
-                current-color: root.cp-current-color;
-                new-color: root.cp-new-color;
-                sv-image: root.cp-sv-image;
-                hue-image: root.cp-hue-image;
-                hue: root.cp-hue;
-                sat: root.cp-sat;
-                bri: root.cp-bri;
-                r-val: root.cp-r;
-                g-val: root.cp-g;
-                b-val: root.cp-b;
-                c-val: root.cp-c;
-                m-val: root.cp-m;
-                y-val: root.cp-y;
-                k-val: root.cp-k;
-                hex-val <=> root.cp-hex;
-                swatches: root.cp-swatches;
-                sv-picked(sa, br) => { root.cp-sv-picked(sa, br); }
-                hue-picked(hu) => { root.cp-hue-picked(hu); }
-                hex-submitted(hx) => { root.cp-hex-submitted(hx); }
-                add-swatch => { root.cp-add-swatch(); }
-                pick-swatch(c) => { root.cp-pick-swatch(c); }
-                confirm => { root.cp-confirm(); }
-                cancel => { root.show-color-picker = false; }
-            }
         }
+    }
+
+    // ─────────────────── Photoshop-Style Color Picker Dialog (TOP LEVEL!) ───────────────────
+    if root.show-color-picker : ColorPickerDialog {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 90;
+        editing-bg: root.cp-editing-bg;
+        current-color: root.cp-current-color;
+        new-color: root.cp-new-color;
+        sv-image: root.cp-sv-image;
+        hue-image: root.cp-hue-image;
+        hue: root.cp-hue;
+        sat: root.cp-sat;
+        bri: root.cp-bri;
+        r-val: root.cp-r;
+        g-val: root.cp-g;
+        b-val: root.cp-b;
+        c-val: root.cp-c;
+        m-val: root.cp-m;
+        y-val: root.cp-y;
+        k-val: root.cp-k;
+        hex-val <=> root.cp-hex;
+        swatches: root.cp-swatches;
+        sv-picked(sa, br) => { root.cp-sv-picked(sa, br); }
+        hue-picked(hu) => { root.cp-hue-picked(hu); }
+        hex-submitted(hx) => { root.cp-hex-submitted(hx); }
+        add-swatch => { root.cp-add-swatch(); }
+        pick-swatch(c) => { root.cp-pick-swatch(c); }
+        confirm => { root.cp-confirm(); }
+        cancel => { root.show-color-picker = false; }
     }
 }
