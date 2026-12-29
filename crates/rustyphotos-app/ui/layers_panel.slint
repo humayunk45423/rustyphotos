@@ -1,0 +1,143 @@
+// Real interactive Layers & History inspector panel inside the Edit dock.
+
+import { Theme } from "tokens.slint";
+import { IconBtn, ChipBtn, AdjSlider } from "controls.slint";
+
+export struct LayerRow {
+    index: int,
+    name: string,
+    visible: bool,
+    active: bool,
+    opacity-pct: int,
+    blend-name: string,
+}
+
+export component LayersPanel inherits VerticalLayout {
+    in property <[LayerRow]> layers: [];
+    in property <float> active-opacity: 1.0;
+    in property <string> active-blend: "Normal";
+    callback add-layer;
+    callback dup-layer;
+    callback del-layer;
+    callback flatten;
+    callback move-layer(int);         // +1 up, -1 down
+    callback select-layer(int);
+    callback toggle-visibility(int);
+    callback opacity-changed(float);
+    callback cycle-blend;
+
+    spacing: 10px;
+
+    HorizontalLayout {
+        spacing: 4px;
+        IconBtn { icon: "plus"; tooltip: "New Layer"; show-border: true; clicked => { root.add-layer(); } }
+        IconBtn { icon: "copy"; tooltip: "Duplicate Layer"; show-border: true; clicked => { root.dup-layer(); } }
+        IconBtn { icon: "arrow-up"; tooltip: "Move Layer Up"; show-border: true; clicked => { root.move-layer(1); } }
+        IconBtn { icon: "arrow-down"; tooltip: "Move Layer Down"; show-border: true; clicked => { root.move-layer(-1); } }
+        IconBtn { icon: "trash"; tooltip: "Delete Layer"; danger: true; show-border: true; clicked => { root.del-layer(); } }
+        ChipBtn { label: "Flat"; clicked => { root.flatten(); } }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Blend:"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+        ChipBtn { horizontal-stretch: 1; label: root.active-blend + " ↻"; clicked => { root.cycle-blend(); } }
+    }
+
+    AdjSlider {
+        label: "Layer Opacity";
+        min-val: 0.0;
+        max-val: 1.0;
+        value: root.active-opacity;
+        value-text: Math.round(root.active-opacity * 100.0) + "%";
+        changed(v) => { root.opacity-changed(v); }
+        reset-requested => { root.opacity-changed(1.0); }
+    }
+
+    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+    for l in root.layers : Rectangle {
+        height: 38px;
+        border-radius: Theme.r-md;
+        background: l.active ? Theme.accent-soft : Theme.card-bg;
+        border-width: 1px;
+        border-color: l.active ? Theme.accent-soft-border : Theme.border-subtle;
+
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 6px;
+
+            IconBtn {
+                icon: l.visible ? "eye" : "eye-off";
+                tooltip: "Toggle visibility";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.toggle-visibility(l.index); }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: l.name;
+                    font-size: 12px;
+                    font-weight: l.active ? 600 : 400;
+                    color: l.active ? Theme.accent : Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: l.blend-name + " · " + l.opacity-pct + "%";
+                    font-size: 10.5px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+        TouchArea {
+            x: 40px;
+            width: parent.width - 40px;
+            height: parent.height;
+            mouse-cursor: pointer;
+            clicked => { root.select-layer(l.index); }
+        }
+    }
+}
+
+export component HistoryPanel inherits VerticalLayout {
+    in property <[string]> steps: [];
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    callback undo;
+    callback redo;
+
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 6px;
+        ChipBtn { horizontal-stretch: 1; label: "Undo (Ctrl+Z)"; selected: root.can-undo; clicked => { root.undo(); } }
+        ChipBtn { horizontal-stretch: 1; label: "Redo (Ctrl+Y)"; selected: root.can-redo; clicked => { root.redo(); } }
+    }
+
+    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+    for s[idx] in root.steps : Rectangle {
+        height: 30px;
+        border-radius: Theme.r-md;
+        background: idx == root.steps.length - 1 ? Theme.accent-soft : Theme.card-bg;
+        border-width: 1px;
+        border-color: Theme.border-subtle;
+        Text {
+            x: 10px;
+            text: (idx + 1) + ". " + s;
+            font-size: 12px;
+            color: idx == root.steps.length - 1 ? Theme.accent : Theme.text-primary;
+            vertical-alignment: center;
+            height: parent.height;
+        }
+    }
+
+    if root.steps.length == 0 : Text {
+        text: "Original Image — drag with any tool on the canvas to record edits.";
+        font-size: 12px;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+}

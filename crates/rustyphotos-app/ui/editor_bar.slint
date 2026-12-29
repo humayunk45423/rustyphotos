@@ -1,19 +1,12 @@
-// Pro Editor Left Tool Bar (19 tool groups from RustyPhotos 1.8.0.md §3)
-// and Top Active-Tool Options Bar. All icons are real MIT Fluent UI System Icons.
+// Real interactive Photoshop/Illustrator Left Tool Bar (19 groups)
+// and dynamic tool-specific Options Bar with sub-tools, sliders & live actions.
 
 import { Theme } from "tokens.slint";
 import { VectorIcon } from "icons.slint";
-import { IconBtn, AdjSlider } from "controls.slint";
-
-export struct ToolItem {
-    id: int,
-    icon: string,
-    label: string,
-    shortcut: string,
-}
+import { IconBtn, ChipBtn, PrimaryBtn } from "controls.slint";
 
 export component EditorToolBar inherits Rectangle {
-    in-out property <int> active-tool: 0;
+    in-out property <int> active-tool: 7;
     in-out property <color> fg-color: #f26b21;
     in-out property <color> bg-color: #ffffff;
     in-out property <bool> quick-mask: false;
@@ -44,26 +37,25 @@ export component EditorToolBar inherits Rectangle {
             IconBtn { icon: "marquee"; tooltip: "Marquee Rect / Ellipse (M)"; active: active-tool == 1; clicked => { root.select-tool(1); } }
             IconBtn { icon: "lasso"; tooltip: "Lasso Free / Poly (L)"; active: active-tool == 2; clicked => { root.select-tool(2); } }
             IconBtn { icon: "wand"; tooltip: "Smart Select / Magic Wand (W)"; active: active-tool == 3; clicked => { root.select-tool(3); } }
-            IconBtn { icon: "crop"; tooltip: "Crop / Perspective / Slice (C)"; active: active-tool == 4; clicked => { root.select-tool(4); } }
+            IconBtn { icon: "crop"; tooltip: "Crop Frame (C)"; active: active-tool == 4; clicked => { root.select-tool(4); } }
             IconBtn { icon: "eyedropper"; tooltip: "Eyedropper / Ruler / Count (I)"; active: active-tool == 5; clicked => { root.select-tool(5); } }
             Rectangle { height: 1px; background: Theme.border-subtle; }
-            IconBtn { icon: "heal"; tooltip: "Spot Heal / Healing / Red Eye (J)"; active: active-tool == 6; clicked => { root.select-tool(6); } }
-            IconBtn { icon: "brush"; tooltip: "Brush / Pencil / Mixer (B)"; active: active-tool == 7; clicked => { root.select-tool(7); } }
-            IconBtn { icon: "stamp"; tooltip: "Clone / Pattern Stamp (S)"; active: active-tool == 8; clicked => { root.select-tool(8); } }
+            IconBtn { icon: "heal"; tooltip: "Spot Heal / Red Eye (J)"; active: active-tool == 6; clicked => { root.select-tool(6); } }
+            IconBtn { icon: "brush"; tooltip: "Brush / Pencil / Color Replace (B)"; active: active-tool == 7; clicked => { root.select-tool(7); } }
+            IconBtn { icon: "stamp"; tooltip: "Clone Stamp (S) — Alt+Click src"; active: active-tool == 8; clicked => { root.select-tool(8); } }
             IconBtn { icon: "history"; tooltip: "History Brush (Y)"; active: active-tool == 9; clicked => { root.select-tool(9); } }
-            IconBtn { icon: "eraser"; tooltip: "Eraser / Background / Magic (E)"; active: active-tool == 10; clicked => { root.select-tool(10); } }
+            IconBtn { icon: "eraser"; tooltip: "Eraser / Magic Eraser (E)"; active: active-tool == 10; clicked => { root.select-tool(10); } }
             IconBtn { icon: "fill"; tooltip: "Gradient / Paint Bucket (G)"; active: active-tool == 11; clicked => { root.select-tool(11); } }
             IconBtn { icon: "blur"; tooltip: "Blur / Sharpen / Smudge"; active: active-tool == 12; clicked => { root.select-tool(12); } }
             IconBtn { icon: "tone"; tooltip: "Dodge / Burn / Sponge (O)"; active: active-tool == 13; clicked => { root.select-tool(13); } }
             Rectangle { height: 1px; background: Theme.border-subtle; }
-            IconBtn { icon: "pen"; tooltip: "Pen / Freeform / Curvature (P)"; active: active-tool == 14; clicked => { root.select-tool(14); } }
-            IconBtn { icon: "text"; tooltip: "Text Horizontal / Vertical (T)"; active: active-tool == 15; clicked => { root.select-tool(15); } }
-            IconBtn { icon: "path-select"; tooltip: "Path / Direct Select (A)"; active: active-tool == 16; clicked => { root.select-tool(16); } }
+            IconBtn { icon: "pen"; tooltip: "Pen Vector Path (P)"; active: active-tool == 14; clicked => { root.select-tool(14); } }
+            IconBtn { icon: "text"; tooltip: "Type Tool (T)"; active: active-tool == 15; clicked => { root.select-tool(15); } }
+            IconBtn { icon: "path-select"; tooltip: "Layer / Path Select (A)"; active: active-tool == 16; clicked => { root.select-tool(16); } }
             IconBtn { icon: "shape"; tooltip: "Shapes & Pathfinder (U)"; active: active-tool == 17; clicked => { root.select-tool(17); } }
-            IconBtn { icon: "hand"; tooltip: "Hand / Rotate / Zoom (H/Z)"; active: active-tool == 18; clicked => { root.select-tool(18); } }
+            IconBtn { icon: "hand"; tooltip: "Hand / Zoom (H / Z)"; active: active-tool == 18; clicked => { root.select-tool(18); } }
             Rectangle { height: 1px; background: Theme.border-subtle; }
 
-            // FG / BG Swatches + Swap (X) + Reset (D)
             Rectangle {
                 height: 36px;
                 background: transparent;
@@ -84,46 +76,56 @@ export component EditorToolBar inherits Rectangle {
                     clicked => { root.swap-colors(); }
                 }
             }
-            IconBtn { icon: "reset"; tooltip: "Default Colors (D)"; clicked => { root.reset-colors(); } }
-            IconBtn { icon: "marquee"; tooltip: "Quick Mask Mode (Q)"; active: root.quick-mask; clicked => { root.toggle-quick-mask(); } }
+            IconBtn { icon: "reset"; tooltip: "Reset Colors (D)"; clicked => { root.reset-colors(); } }
+            IconBtn { icon: "marquee"; tooltip: "Quick Mask Overlay (Q)"; active: root.quick-mask; clicked => { root.toggle-quick-mask(); } }
         }
     }
 }
 
 export component EditorOptionsBar inherits Rectangle {
-    in property <string> active-tool-name: "Move";
+    in property <int> active-tool: 7;
+    in property <string> active-tool-name: "Brush";
+    in-out property <int> sub-tool: 0;
     in-out property <float> brush-size: 28;
     in-out property <float> brush-opacity: 100;
     in-out property <float> wand-tolerance: 24;
+    in-out property <string> text-draft: "RustyPhotos";
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
     in property <string> zoom-text: "Fit";
     in property <bool> ai-used: false;
+    in property <string> tool-hint: "";
     callback undo;
     callback redo;
     callback add-layer;
     callback draw-shape(int);
     callback apply-gradient;
     callback pathfinder(int);
+    callback pen-action(int);     // 0=Stroke, 1=Fill, 2=Clear
+    callback crop-action(int);    // 0=Apply, 1=Cancel
+    callback select-action(int);  // 0=Clear, 1=Invert
+    callback place-text(string);
     callback export-svg;
     callback export-pdf;
     callback save-rpx;
     callback clear-selection;
     callback tool-param-changed;
+    callback clone-pick-mode;
 
-    height: 44px;
+    height: 46px;
     background: Theme.surface-bg;
     border-width: 1px;
     border-color: Theme.border-subtle;
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 8px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
         alignment: start;
 
+        // Active tool pill badge
         Rectangle {
-            height: 26px;
+            height: 28px;
             width: lbl.preferred-width + 16px;
             border-radius: Theme.r-md;
             background: Theme.accent-soft;
@@ -142,34 +144,161 @@ export component EditorOptionsBar inherits Rectangle {
             }
         }
 
-        Text {
-            text: "Size " + Math.round(root.brush-size) + "px";
+        // ── Sub-tools tailored dynamically to active tool! ──
+        if active-tool == 1 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Rect"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Ellipse"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            ChipBtn { label: "Row"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
+            ChipBtn { label: "Col"; selected: root.sub-tool == 3; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 3; } }
+            ChipBtn { label: "Invert"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+        }
+        if active-tool == 2 : HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Drag freehand to select"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            ChipBtn { label: "Invert"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+        }
+        if active-tool == 3 : HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Tol " + Math.round(root.wand-tolerance); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.wand-tolerance = Math.max(4, root.wand-tolerance - 8); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.wand-tolerance = Math.min(140, root.wand-tolerance + 8); } }
+            ChipBtn { label: "Invert"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+        }
+        if active-tool == 4 : HorizontalLayout {
+            spacing: 6px;
+            Text { text: "Drag crop area on canvas"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            PrimaryBtn { icon: "check"; label: "Apply Crop"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(0); } }
+            ChipBtn { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(1); } }
+        }
+        if active-tool == 5 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Eyedropper"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Ruler"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            ChipBtn { label: "Count"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
+        }
+        if active-tool == 6 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Spot Heal"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Red Eye"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(4, root.brush-size - 6); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); } }
+        }
+        if active-tool == 7 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Brush"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Pencil"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            ChipBtn { label: "Color Replace"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
+            Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(2, root.brush-size - 6); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); } }
+        }
+        if active-tool == 8 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Set Source"; y: (parent.height - self.height) / 2; clicked => { root.clone-pick-mode(); } }
+            Text { text: "Size " + Math.round(root.brush-size) + " · Alt+Click src"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(4, root.brush-size - 6); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); } }
+        }
+        if active-tool == 9 || active-tool == 10 : HorizontalLayout {
+            spacing: 4px;
+            if active-tool == 10 : ChipBtn { label: "Eraser"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            if active-tool == 10 : ChipBtn { label: "Magic"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(4, root.brush-size - 6); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); } }
+        }
+        if active-tool == 11 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Gradient"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Bucket"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            Text { text: "Tol " + Math.round(root.wand-tolerance); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+        }
+        if active-tool == 12 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Blur"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Sharpen"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            ChipBtn { label: "Smudge"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
+            Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(4, root.brush-size - 6); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); } }
+        }
+        if active-tool == 13 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Dodge"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Burn"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            ChipBtn { label: "Sponge"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
+            Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+        }
+        if active-tool == 14 : HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Click to place anchor points"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            PrimaryBtn { icon: "pen"; label: "Stroke"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(0); } }
+            ChipBtn { label: "Fill"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
+            ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
+        }
+        if active-tool == 15 : HorizontalLayout {
+            spacing: 6px;
+            Rectangle {
+                width: 170px; height: 28px;
+                border-radius: Theme.r-md;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                y: (parent.height - self.height) / 2;
+                tbox := TextInput {
+                    x: 8px; y: 0px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text <=> root.text-draft;
+                    font-size: 12px;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+            Text { text: Math.round(root.brush-size) + "px"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(16, root.brush-size - 8); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 8); } }
+            Text { text: "Click canvas to place text"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+        }
+        if active-tool == 17 : HorizontalLayout {
+            spacing: 4px;
+            ChipBtn { label: "Rect"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
+            ChipBtn { label: "Round"; selected: root.sub-tool == 1; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 1; } }
+            ChipBtn { label: "Ellipse"; selected: root.sub-tool == 2; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 2; } }
+            ChipBtn { label: "Tri"; selected: root.sub-tool == 3; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 3; } }
+            ChipBtn { label: "Star"; selected: root.sub-tool == 4; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 4; } }
+            ChipBtn { label: "Line"; selected: root.sub-tool == 5; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 5; } }
+            Rectangle { width: 1px; height: 20px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+            ChipBtn { label: "∪"; y: (parent.height - self.height) / 2; clicked => { root.pathfinder(0); } }
+            ChipBtn { label: "−"; y: (parent.height - self.height) / 2; clicked => { root.pathfinder(1); } }
+            ChipBtn { label: "∩"; y: (parent.height - self.height) / 2; clicked => { root.pathfinder(2); } }
+            ChipBtn { label: "⊕"; y: (parent.height - self.height) / 2; clicked => { root.pathfinder(3); } }
+        }
+        if active-tool == 0 || active-tool == 16 || active-tool == 18 : Text {
+            text: active-tool == 0 ? "Drag to move active layer pixels"
+                : (active-tool == 16 ? "Click to pick layer, drag to move" : "Drag to pan · Click to zoom");
             font-size: Theme.fs-meta;
             color: Theme.text-muted;
             vertical-alignment: center;
         }
-        IconBtn { icon: "minus"; tooltip: "Decrease Brush Size ([)"; clicked => { root.brush-size = Math.max(2, root.brush-size - 6); root.tool-param-changed(); } }
-        IconBtn { icon: "plus"; tooltip: "Increase Brush Size (])"; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); root.tool-param-changed(); } }
 
-        Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
-        IconBtn { icon: "shape"; label: "Shape"; tooltip: "Add Vector Shape Layer"; clicked => { root.draw-shape(0); } }
-        IconBtn { icon: "fill"; label: "Grad"; tooltip: "Apply Gradient Fill"; clicked => { root.apply-gradient(); } }
-        IconBtn { icon: "layers"; label: "+Layer"; tooltip: "Add Transparent Layer"; clicked => { root.add-layer(); } }
-        IconBtn { icon: "close"; tooltip: "Clear Selection"; clicked => { root.clear-selection(); } }
-        IconBtn { icon: "save"; label: ".rpx"; tooltip: "Save Non-Destructive Project (.rpx)"; clicked => { root.save-rpx(); } }
-        IconBtn { icon: "document"; label: "PDF"; tooltip: "Export Composite PDF"; clicked => { root.export-pdf(); } }
-        IconBtn { icon: "export"; label: "SVG"; tooltip: "Export Vector Layers SVG"; clicked => { root.export-svg(); } }
+        Rectangle { horizontal-stretch: 1; }
 
         if root.ai-used : Rectangle {
             height: 24px;
-            width: 112px;
+            width: 100px;
             border-radius: Theme.r-md;
             background: Theme.warning.with-alpha(0.18);
             border-width: 1px;
             border-color: Theme.warning.with-alpha(0.45);
             y: (parent.height - self.height) / 2;
             Text {
-                text: "Inpaint Disclosure";
+                text: "Inpaint Used";
                 font-size: 11px;
                 color: Theme.warning;
                 horizontal-alignment: center;
@@ -179,16 +308,17 @@ export component EditorOptionsBar inherits Rectangle {
             }
         }
 
-        Rectangle { horizontal-stretch: 1; }
-
-        IconBtn { icon: "undo"; tooltip: "Undo (Ctrl+Z)"; active: root.can-undo; clicked => { root.undo(); } }
-        IconBtn { icon: "redo"; tooltip: "Redo (Ctrl+Y)"; active: root.can-redo; clicked => { root.redo(); } }
+        IconBtn { icon: "save"; tooltip: "Save .rpx Project Bundle"; y: (parent.height - self.height) / 2; clicked => { root.save-rpx(); } }
+        IconBtn { icon: "document"; tooltip: "Export Composite PDF"; y: (parent.height - self.height) / 2; clicked => { root.export-pdf(); } }
+        IconBtn { icon: "export"; tooltip: "Export Vector SVG"; y: (parent.height - self.height) / 2; clicked => { root.export-svg(); } }
+        IconBtn { icon: "undo"; tooltip: "Undo (Ctrl+Z)"; active: root.can-undo; y: (parent.height - self.height) / 2; clicked => { root.undo(); } }
+        IconBtn { icon: "redo"; tooltip: "Redo (Ctrl+Y)"; active: root.can-redo; y: (parent.height - self.height) / 2; clicked => { root.redo(); } }
         Text {
             text: root.zoom-text;
             font-size: Theme.fs-meta;
             color: Theme.text-muted;
             vertical-alignment: center;
-            min-width: 40px;
+            min-width: 38px;
             horizontal-alignment: right;
         }
     }

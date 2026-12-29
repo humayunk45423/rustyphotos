@@ -4193,6 +4193,7 @@ dependencies = [
 name = "rustyphotos-codec"
 version = "1.8.0"
 dependencies = [
+ "ab_glyph",
  "blake3",
  "image",
  "kamadak-exif",

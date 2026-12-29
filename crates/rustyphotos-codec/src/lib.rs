@@ -39,7 +39,7 @@ pub use forensic_ext::{
     verify_case_log,
 };
 pub use layers::{
-    BLEND_MODE_NAMES, Layer, LayerStack, PathfinderOp, PsdInspection, ShapeKind,
+    BLEND_MODE_NAMES, CanvasOverlay, Layer, LayerStack, PathfinderOp, PsdInspection, ShapeKind,
     blend_mode_from_index, blend_mode_to_index, export_image_pdf, export_text_report_pdf,
     inspect_psd_bytes,
 };

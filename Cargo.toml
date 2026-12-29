@@ -54,6 +54,7 @@ winit = "0.30.13"
 windows = "0.101.0"
 
 # Imaging (pure Rust first; native codecs evaluated behind features)
+ab_glyph = "0.2.33"
 image = { version = "0.25.10", default-features = false }
 zune-jpeg = "0.5.19"
 jxl-oxide = "0.12.6"

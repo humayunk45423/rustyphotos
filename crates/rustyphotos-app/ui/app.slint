@@ -9,6 +9,7 @@ import { GalleryNavRail } from "gallery_nav.slint";
 import { EditorToolBar, EditorOptionsBar } from "editor_bar.slint";
 import { CreateStudioView } from "create_panel.slint";
 import { ForensicToolsCard } from "forensic_tools.slint";
+import { LayersPanel, LayerRow, HistoryPanel } from "layers_panel.slint";
 
 export struct ThumbItem {
     index: int,
@@ -109,6 +110,13 @@ export component MainWindow inherits Window {
     in-out property <int> gallery-nav: 0;
     in-out property <int> editor-tool: 7;
     in-out property <string> editor-tool-name: "Brush";
+    in-out property <int> editor-sub-tool: 0;
+    in-out property <float> editor-wand-tolerance: 28;
+    in-out property <string> editor-text-draft: "RustyPhotos";
+    in-out property <[LayerRow]> editor-layer-rows: [];
+    in-out property <float> editor-layer-opacity: 1.0;
+    in-out property <string> editor-layer-blend: "Normal";
+    in-out property <[string]> editor-history-steps: [];
     in-out property <float> brush-size: 28;
     in-out property <bool> editor-can-undo: false;
     in-out property <bool> editor-can-redo: false;
@@ -271,6 +279,20 @@ export component MainWindow inherits Window {
     callback copy-forensic-report;
     callback gallery-nav-selected(int);
     callback editor-select-tool(int);
+    callback editor-pointer(int, float, float, float, float, bool, bool);
+    callback editor-pen-action(int);
+    callback editor-crop-action(int);
+    callback editor-select-action(int);
+    callback editor-clone-pick-mode;
+    callback editor-toggle-quick-mask;
+    callback layer-dup;
+    callback layer-del;
+    callback layer-flatten;
+    callback layer-move(int);
+    callback layer-select(int);
+    callback layer-toggle-vis(int);
+    callback layer-opacity-changed(float);
+    callback layer-cycle-blend;
     callback editor-undo;
     callback editor-redo;
     callback editor-add-layer;
@@ -410,6 +432,32 @@ export component MainWindow inherits Window {
                 root.editor-redo();
                 return accept;
             }
+            if (event.modifiers.control && (event.text == "d" || event.text == "D")) {
+                root.editor-clear-selection();
+                return accept;
+            }
+            if (root.app-mode == 2 && !event.modifiers.control && !event.modifiers.alt && root.editor-tool != 15) {
+                if (event.text == "v" || event.text == "V") { root.editor-tool = 0; root.editor-select-tool(0); return accept; }
+                if (event.text == "m" || event.text == "M") { root.editor-tool = 1; root.editor-select-tool(1); return accept; }
+                if (event.text == "l" || event.text == "L") { root.editor-tool = 2; root.editor-select-tool(2); return accept; }
+                if (event.text == "w" || event.text == "W") { root.editor-tool = 3; root.editor-select-tool(3); return accept; }
+                if (event.text == "c" || event.text == "C") { root.editor-tool = 4; root.editor-select-tool(4); return accept; }
+                if (event.text == "j" || event.text == "J") { root.editor-tool = 6; root.editor-select-tool(6); return accept; }
+                if (event.text == "b" || event.text == "B") { root.editor-tool = 7; root.editor-select-tool(7); return accept; }
+                if (event.text == "s" || event.text == "S") { root.editor-tool = 8; root.editor-select-tool(8); return accept; }
+                if (event.text == "y" || event.text == "Y") { root.editor-tool = 9; root.editor-select-tool(9); return accept; }
+                if (event.text == "o" || event.text == "O") { root.editor-tool = 13; root.editor-select-tool(13); return accept; }
+                if (event.text == "p" || event.text == "P") { root.editor-tool = 14; root.editor-select-tool(14); return accept; }
+                if (event.text == "t" || event.text == "T") { root.editor-tool = 15; root.editor-select-tool(15); return accept; }
+                if (event.text == "a" || event.text == "A") { root.editor-tool = 16; root.editor-select-tool(16); return accept; }
+                if (event.text == "u" || event.text == "U") { root.editor-tool = 17; root.editor-select-tool(17); return accept; }
+                if (event.text == "h" || event.text == "H" || event.text == "z" || event.text == "Z") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == "x" || event.text == "X") { root.editor-swap-colors(); return accept; }
+                if (event.text == "d" || event.text == "D") { root.editor-reset-colors(); return accept; }
+                if (event.text == "q" || event.text == "Q") { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); return accept; }
+                if (event.text == "[") { root.brush-size = Math.max(2, root.brush-size - 6); return accept; }
+                if (event.text == "]") { root.brush-size = Math.min(200, root.brush-size + 6); return accept; }
+            }
             if (event.modifiers.control && (event.text == "s" || event.text == "S")) {
                 if (root.has-image) { root.edit-save-copy(); }
                 return accept;
@@ -527,8 +575,16 @@ export component MainWindow inherits Window {
 
             // ── Pro Editor Active-Tool Options Bar (Mode 2) ──
             if app-mode == 2 && has-image && !fullscreen-mode : EditorOptionsBar {
+                active-tool: root.editor-tool;
                 active-tool-name: root.editor-tool-name;
+                sub-tool <=> root.editor-sub-tool;
+                wand-tolerance <=> root.editor-wand-tolerance;
+                text-draft <=> root.editor-text-draft;
                 brush-size <=> root.brush-size;
+                pen-action(a) => { root.editor-pen-action(a); }
+                crop-action(a) => { root.editor-crop-action(a); }
+                select-action(a) => { root.editor-select-action(a); }
+                clone-pick-mode => { root.editor-clone-pick-mode(); }
                 can-undo: root.editor-can-undo;
                 can-redo: root.editor-can-redo;
                 zoom-text: root.zoom-label;
@@ -953,7 +1009,7 @@ export component MainWindow inherits Window {
                     select-tool(t) => { root.editor-select-tool(t); }
                     swap-colors => { root.editor-swap-colors(); }
                     reset-colors => { root.editor-reset-colors(); }
-                    toggle-quick-mask => { root.editor-quick-mask = !root.editor-quick-mask; }
+                    toggle-quick-mask => { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); }
                 }
 
                 // ── Mode 0 & 2: Viewer / Live Editor Canvas ──
@@ -965,6 +1021,7 @@ export component MainWindow inherits Window {
 
                     // Pan & wheel-zoom/nav surface
                     if has-image : canvas-touch := TouchArea {
+                        mouse-cursor: root.app-mode == 2 ? (root.editor-tool == 18 ? grab : crosshair) : default;
                         property <length> drag-start-x: 0px;
                         property <length> drag-start-y: 0px;
                         property <length> origin-pan-x: 0px;
@@ -976,10 +1033,20 @@ export component MainWindow inherits Window {
                                 self.drag-start-y = self.mouse-y;
                                 self.origin-pan-x = root.pan-x;
                                 self.origin-pan-y = root.pan-y;
+                                if (root.app-mode == 2 && root.editor-tool != 18) {
+                                    root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
+                                }
+                            }
+                            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                                if (root.app-mode == 2 && root.editor-tool != 18) {
+                                    root.editor-pointer(2, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
+                                }
                             }
                         }
                         moved => {
-                            if (self.pressed && root.zoom-factor > 1.01) {
+                            if (self.pressed && root.app-mode == 2 && root.editor-tool != 18) {
+                                root.editor-pointer(1, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, false, false);
+                            } else if (self.pressed && root.zoom-factor > 1.01) {
                                 root.pan-x = self.origin-pan-x + (self.mouse-x - self.drag-start-x);
                                 root.pan-y = self.origin-pan-y + (self.mouse-y - self.drag-start-y);
                             }
@@ -1169,7 +1236,7 @@ export component MainWindow inherits Window {
 
                 // ── Non-Destructive Edit Dock (Mode 2) ──
                 if app-mode == 2 && has-image : Rectangle {
-                    width: 332px;
+                    width: 356px;
                     clip: true;
                     background: Theme.surface-bg;
 
@@ -1209,9 +1276,11 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 padding: 4px; spacing: 3px;
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adjust"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
-                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Filters"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Adj"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "FX"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Layers"; selected: root.edit-tab == 3; clicked => { root.edit-tab = 3; } }
+                                ModeTab { horizontal-stretch: 1; icon: ""; label: "Hist"; selected: root.edit-tab == 4; clicked => { root.edit-tab = 4; } }
                             }
                         }
 
@@ -1220,7 +1289,7 @@ export component MainWindow inherits Window {
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
-                                width: 280px;
+                                width: 304px;
                                 spacing: 14px;
                                 padding-bottom: 18px;
                                 alignment: start;
@@ -1283,6 +1352,27 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
+                                if edit-tab == 3 : LayersPanel {
+                                    layers: root.editor-layer-rows;
+                                    active-opacity: root.editor-layer-opacity;
+                                    active-blend: root.editor-layer-blend;
+                                    add-layer => { root.editor-add-layer(); }
+                                    dup-layer => { root.layer-dup(); }
+                                    del-layer => { root.layer-del(); }
+                                    flatten => { root.layer-flatten(); }
+                                    move-layer(d) => { root.layer-move(d); }
+                                    select-layer(i) => { root.layer-select(i); }
+                                    toggle-visibility(i) => { root.layer-toggle-vis(i); }
+                                    opacity-changed(v) => { root.layer-opacity-changed(v); }
+                                    cycle-blend => { root.layer-cycle-blend(); }
+                                }
+                                if edit-tab == 4 : HistoryPanel {
+                                    steps: root.editor-history-steps;
+                                    can-undo: root.editor-can-undo;
+                                    can-redo: root.editor-can-redo;
+                                    undo => { root.editor-undo(); }
+                                    redo => { root.editor-redo(); }
+                                }
                                 if edit-tab == 1 : VerticalLayout {
                                     spacing: 10px;
                                     HorizontalLayout {

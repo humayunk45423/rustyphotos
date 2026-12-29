@@ -102,6 +102,7 @@ struct AppState {
     verified_installer: Option<PathBuf>,
     update_cancel: Option<CancelToken>,
     layer_stack: Option<rustyphotos_codec::LayerStack>,
+    editor_rt: v180_handlers::EditorRuntime,
     create_photos: Vec<(u32, u32, Vec<u8>)>,
     create_tpl_idx: usize,
     create_custom_tpl: Option<create_studio::CreateTemplate>,
@@ -138,6 +139,7 @@ impl AppState {
             verified_installer: None,
             update_cancel: None,
             layer_stack: None,
+            editor_rt: v180_handlers::EditorRuntime::default(),
             create_photos: Vec::new(),
             create_tpl_idx: 0,
             create_custom_tpl: None,
@@ -816,6 +818,8 @@ fn request_load(
             prev.cancel();
         }
         st.active_path = Some(path.clone());
+        st.layer_stack = None;
+        st.editor_rt = v180_handlers::EditorRuntime::default();
         st.current_index = st.folder_items.iter().position(|e| e.path == path);
         st.active_cancel = Some(cancel.clone());
         let len = st.folder_items.len();
@@ -1943,15 +1947,20 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.on_edit_save_copy(move || {
         let save_info = s.lock().ok().and_then(|st| {
             let cur = st.current_path()?;
-            let d = st.base_image.as_ref()?;
+            let (bw, bh, brgba) = if let Some(ls) = &st.layer_stack {
+                (ls.width, ls.height, ls.composite_rgba())
+            } else {
+                let d = st.base_image.as_ref()?;
+                (d.width, d.height, d.rgba.clone())
+            };
             let stem = cur.file_stem()?.to_string_lossy().into_owned();
             let default_name = format!("{stem}_edited.png");
             Some((
                 cur.parent().map(Path::to_path_buf),
                 default_name,
-                d.width,
-                d.height,
-                d.rgba.clone(),
+                bw,
+                bh,
+                brgba,
                 st.edits.clone(),
             ))
         });
@@ -1962,7 +1971,9 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             .set_file_name(&default_name)
             .add_filter("PNG Image", &["png"])
             .add_filter("JPEG Image", &["jpg", "jpeg"])
-            .add_filter("WebP Image", &["webp"]);
+            .add_filter("WebP Image", &["webp"])
+            .add_filter("TIFF Image", &["tif", "tiff"])
+            .add_filter("BMP Image", &["bmp"]);
         if let Some(d) = dir {
             dialog = dialog.set_directory(d);
         }

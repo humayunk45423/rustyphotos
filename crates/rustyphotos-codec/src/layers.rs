@@ -1,12 +1,13 @@
-//! Non-destructive layer compositor, 27 blend modes, interactive raster/vector tools,
-//! command-based undo/redo history, `.rpx` project format, minimal PDF 1.4 writer,
-//! SVG exporter, and read-only PSD header/layer inspector.
+//! Full interactive layer compositor, 27 blend modes, 19 Photoshop/Illustrator tool engines,
+//! live overlays (marching ants, Quick Mask, crop grid, Pen Bézier, Count pins),
+//! command-based undo/redo history, `.rpx` bundles, SVG/PDF export, and read-only PSD inspector.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{DynamicImage, ImageBuffer, ImageFormat as ImgFmt, Rgba};
 use rayon::prelude::*;
 use rustyphotos_contracts::BlendMode;
@@ -111,90 +112,49 @@ pub fn blend_mode_to_index(mode: BlendMode) -> i32 {
     }
 }
 
-/// Applies a single channel blend formula in normalized `0.0..=1.0` space.
 #[inline]
 fn blend_channel(b: f32, s: f32, mode: BlendMode) -> f32 {
     match mode {
         BlendMode::Darken => b.min(s),
         BlendMode::Multiply => b * s,
         BlendMode::ColorBurn => {
-            if s <= 0.0001 {
-                0.0
-            } else {
-                (1.0 - (1.0 - b) / s).clamp(0.0, 1.0)
-            }
+            if s <= 0.0001 { 0.0 } else { (1.0 - (1.0 - b) / s).clamp(0.0, 1.0) }
         }
         BlendMode::LinearBurn => (b + s - 1.0).clamp(0.0, 1.0),
         BlendMode::Lighten => b.max(s),
         BlendMode::Screen => 1.0 - (1.0 - b) * (1.0 - s),
         BlendMode::ColorDodge => {
-            if s >= 0.9999 {
-                1.0
-            } else {
-                (b / (1.0 - s)).clamp(0.0, 1.0)
-            }
+            if s >= 0.9999 { 1.0 } else { (b / (1.0 - s)).clamp(0.0, 1.0) }
         }
         BlendMode::LinearDodge => (b + s).clamp(0.0, 1.0),
         BlendMode::Overlay => {
-            if b <= 0.5 {
-                2.0 * b * s
-            } else {
-                1.0 - 2.0 * (1.0 - b) * (1.0 - s)
-            }
+            if b <= 0.5 { 2.0 * b * s } else { 1.0 - 2.0 * (1.0 - b) * (1.0 - s) }
         }
         BlendMode::SoftLight => {
             if s <= 0.5 {
                 b - (1.0 - 2.0 * s) * b * (1.0 - b)
             } else {
-                let d = if b <= 0.25 {
-                    ((16.0 * b - 12.0) * b + 4.0) * b
-                } else {
-                    b.sqrt()
-                };
+                let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
                 b + (2.0 * s - 1.0) * (d - b)
             }
         }
         BlendMode::HardLight => {
-            if s <= 0.5 {
-                2.0 * b * s
-            } else {
-                1.0 - 2.0 * (1.0 - b) * (1.0 - s)
-            }
+            if s <= 0.5 { 2.0 * b * s } else { 1.0 - 2.0 * (1.0 - b) * (1.0 - s) }
         }
         BlendMode::VividLight => {
             if s <= 0.5 {
-                let d = (2.0 * s).max(0.0001);
-                (1.0 - (1.0 - b) / d).clamp(0.0, 1.0)
+                (1.0 - (1.0 - b) / (2.0 * s).max(0.0001)).clamp(0.0, 1.0)
             } else {
-                let d = (2.0 * (1.0 - s)).max(0.0001);
-                (b / d).clamp(0.0, 1.0)
+                (b / (2.0 * (1.0 - s)).max(0.0001)).clamp(0.0, 1.0)
             }
         }
         BlendMode::LinearLight => (b + 2.0 * s - 1.0).clamp(0.0, 1.0),
-        BlendMode::PinLight => {
-            if s <= 0.5 {
-                b.min(2.0 * s)
-            } else {
-                b.max(2.0 * s - 1.0)
-            }
-        }
-        BlendMode::HardMix => {
-            if b + s >= 1.0 {
-                1.0
-            } else {
-                0.0
-            }
-        }
+        BlendMode::PinLight => if s <= 0.5 { b.min(2.0 * s) } else { b.max(2.0 * s - 1.0) },
+        BlendMode::HardMix => if b + s >= 1.0 { 1.0 } else { 0.0 },
         BlendMode::Difference => (b - s).abs(),
         BlendMode::Exclusion => b + s - 2.0 * b * s,
         BlendMode::Subtract => (b - s).clamp(0.0, 1.0),
-        BlendMode::Divide => {
-            if s <= 0.0001 {
-                1.0
-            } else {
-                (b / s).clamp(0.0, 1.0)
-            }
-        }
+        BlendMode::Divide => if s <= 0.0001 { 1.0 } else { (b / s).clamp(0.0, 1.0) },
         _ => s,
     }
 }
@@ -260,24 +220,9 @@ pub fn blend_rgb(
 ) -> (f32, f32, f32) {
     match mode {
         BlendMode::Normal => src,
-        BlendMode::Dissolve => {
-            let h = seed.wrapping_mul(2_654_435_761) & 0xFF;
-            if h < 192 { src } else { base }
-        }
-        BlendMode::DarkerColor => {
-            if lum(src.0, src.1, src.2) < lum(base.0, base.1, base.2) {
-                src
-            } else {
-                base
-            }
-        }
-        BlendMode::LighterColor => {
-            if lum(src.0, src.1, src.2) > lum(base.0, base.1, base.2) {
-                src
-            } else {
-                base
-            }
-        }
+        BlendMode::Dissolve => if (seed.wrapping_mul(2_654_435_761) & 0xFF) < 192 { src } else { base },
+        BlendMode::DarkerColor => if lum(src.0, src.1, src.2) < lum(base.0, base.1, base.2) { src } else { base },
+        BlendMode::LighterColor => if lum(src.0, src.1, src.2) > lum(base.0, base.1, base.2) { src } else { base },
         BlendMode::Hue => {
             let (r, g, b) = set_sat(src.0, src.1, src.2, sat(base.0, base.1, base.2));
             set_lum(r, g, b, lum(base.0, base.1, base.2))
@@ -320,7 +265,7 @@ pub enum ShapeKind {
         /// Number of star points.
         points: u32,
     },
-    /// Straight horizontal line segment.
+    /// Straight line segment.
     Line,
 }
 
@@ -335,6 +280,25 @@ pub enum PathfinderOp {
     Intersect,
     /// Keep non-overlapping regions (A ⊕ B).
     Exclude,
+}
+
+/// Overlay geometry passed when rendering interactive editor preview.
+#[derive(Debug, Clone, Default)]
+pub struct CanvasOverlay<'a> {
+    /// Classic Photoshop Quick Mask red rubylith mode (`Q`).
+    pub quick_mask: bool,
+    /// Live drag rectangle `(x0, y0, x1, y1)` for Marquee / Shape / Crop preview.
+    pub drag_rect: Option<(u32, u32, u32, u32)>,
+    /// Live line segment `(x0, y0, x1, y1)` for Gradient / Ruler / Line preview.
+    pub drag_line: Option<(u32, u32, u32, u32)>,
+    /// Live Pen tool anchor points.
+    pub pen_points: &'a [(f32, f32)],
+    /// Live Count tool marker points.
+    pub count_marks: &'a [(u32, u32)],
+    /// Crop frame with rule-of-thirds guides.
+    pub crop_frame: Option<(u32, u32, u32, u32)>,
+    /// Clone stamp source indicator `(sx, sy)`.
+    pub clone_source: Option<(u32, u32)>,
 }
 
 /// A single non-destructive layer inside a [`LayerStack`].
@@ -356,22 +320,30 @@ pub struct Layer {
     pub rgba: Vec<u8>,
     /// Optional single-channel raster mask (`width * height`, `255` = visible).
     pub mask: Option<Vec<u8>>,
-    /// Vector shape metadata (if this layer was created with Shape/Pen tool).
+    /// Vector shape metadata (for SVG export).
     pub shape_meta: Option<(ShapeKind, [u8; 3])>,
+    /// Optional SVG path string (for Pen vector layers).
+    pub svg_path: Option<String>,
 }
 
-/// Undo/Redo history snapshot entry.
+/// Undo/Redo history snapshot entry (captures entire layer stack for safe crop/layer ops!).
 #[derive(Debug, Clone)]
 pub struct HistoryEntry {
     /// Short operation label shown in History panel.
     pub label: String,
+    /// Canvas width at snapshot time.
+    pub width: u32,
+    /// Canvas height at snapshot time.
+    pub height: u32,
     /// Active layer index at snapshot time.
     pub layer_idx: usize,
-    /// Captured RGBA buffer of the edited layer.
-    pub rgba: Vec<u8>,
+    /// Captured RGBA buffer of the edited layer (fast path) or full layers snapshot.
+    pub full_layers: Option<Vec<Layer>>,
+    /// Fast single-layer RGBA backup when geometry didn't change.
+    pub single_rgba: Vec<u8>,
 }
 
-/// Lightweight document state holding layers, selection mask, FG/BG colors, and undo/redo stacks.
+/// Interactive Photoshop/Illustrator-grade document stack.
 pub struct LayerStack {
     /// Canvas width in pixels.
     pub width: u32,
@@ -383,6 +355,8 @@ pub struct LayerStack {
     pub active_index: usize,
     /// Optional single-channel selection mask (`width * height`, `0..=255`).
     pub selection: Option<Vec<u8>>,
+    /// Untouched original image snapshot for **History Brush (`Y`)**.
+    pub original_rgba: Vec<u8>,
     /// Foreground RGBA color.
     pub fg_color: [u8; 4],
     /// Background RGBA color.
@@ -391,7 +365,7 @@ pub struct LayerStack {
     pub used_ai_or_inpaint: bool,
     /// Next unique layer id.
     next_id: u64,
-    /// Command undo stack (bounded to keep RAM predictable).
+    /// Command undo stack.
     undo_stack: VecDeque<HistoryEntry>,
     /// Command redo stack.
     redo_stack: VecDeque<HistoryEntry>,
@@ -402,6 +376,7 @@ const MAX_UNDO_STEPS: usize = 24;
 impl LayerStack {
     /// Creates a new stack initialized from a single `Background` image layer.
     pub fn from_background(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        let orig = rgba.clone();
         let base = Layer {
             id: 1,
             name: "Background".to_owned(),
@@ -412,6 +387,7 @@ impl LayerStack {
             rgba,
             mask: None,
             shape_meta: None,
+            svg_path: None,
         };
         Self {
             width,
@@ -419,7 +395,8 @@ impl LayerStack {
             layers: vec![base],
             active_index: 0,
             selection: None,
-            fg_color: [242, 107, 33, 255], // Rust accent default
+            original_rgba: orig,
+            fg_color: [242, 107, 33, 255],
             bg_color: [255, 255, 255, 255],
             used_ai_or_inpaint: false,
             next_id: 2,
@@ -443,6 +420,7 @@ impl LayerStack {
             rgba: vec![0_u8; len],
             mask: None,
             shape_meta: None,
+            svg_path: None,
         };
         self.next_id += 1;
         let insert_at = (self.active_index + 1).min(self.layers.len());
@@ -451,11 +429,47 @@ impl LayerStack {
         insert_at
     }
 
+    /// Duplicates the active layer cleanly.
+    pub fn duplicate_active_layer(&mut self) -> Option<usize> {
+        let src = self.layers.get(self.active_index)?.clone();
+        let copy = Layer {
+            id: self.next_id,
+            name: format!("{} Copy", src.name),
+            ..src
+        };
+        self.next_id += 1;
+        let idx = self.active_index + 1;
+        self.layers.insert(idx, copy);
+        self.active_index = idx;
+        Some(idx)
+    }
+
+    /// Flattens all visible layers into one `Background` layer (undoable).
+    pub fn flatten_layers(&mut self) {
+        self.push_full_undo("Flatten Image");
+        let comp = self.composite_rgba();
+        self.layers = vec![Layer {
+            id: self.next_id,
+            name: "Background".to_owned(),
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            locked: false,
+            rgba: comp,
+            mask: None,
+            shape_meta: None,
+            svg_path: None,
+        }];
+        self.next_id += 1;
+        self.active_index = 0;
+    }
+
     /// Removes the active layer (never removes the last remaining layer).
     pub fn delete_active_layer(&mut self) -> bool {
         if self.layers.len() <= 1 || self.active_index >= self.layers.len() {
             return false;
         }
+        self.push_full_undo("Delete Layer");
         self.layers.remove(self.active_index);
         if self.active_index >= self.layers.len() {
             self.active_index = self.layers.len() - 1;
@@ -469,15 +483,13 @@ impl LayerStack {
         if target < 0 || target >= i32::try_from(self.layers.len()).unwrap_or(0) {
             return false;
         }
-        let Ok(t) = usize::try_from(target) else {
-            return false;
-        };
+        let Ok(t) = usize::try_from(target) else { return false };
         self.layers.swap(self.active_index, t);
         self.active_index = t;
         true
     }
 
-    /// Records a snapshot of the active layer before mutating it (enables Undo/Redo).
+    /// Records a fast single-layer snapshot before painting/retouching.
     pub fn push_undo(&mut self, label: &str) {
         if let Some(layer) = self.layers.get(self.active_index) {
             if self.undo_stack.len() >= MAX_UNDO_STEPS {
@@ -485,40 +497,97 @@ impl LayerStack {
             }
             self.undo_stack.push_back(HistoryEntry {
                 label: label.to_owned(),
+                width: self.width,
+                height: self.height,
                 layer_idx: self.active_index,
-                rgba: layer.rgba.clone(),
+                full_layers: None,
+                single_rgba: layer.rgba.clone(),
             });
             self.redo_stack.clear();
         }
     }
 
-    /// Reverts the last recorded layer edit.
+    /// Records a full-document snapshot before structural ops (crop, flatten, pathfinder, delete layer).
+    pub fn push_full_undo(&mut self, label: &str) {
+        if self.undo_stack.len() >= MAX_UNDO_STEPS {
+            self.undo_stack.pop_front();
+        }
+        self.undo_stack.push_back(HistoryEntry {
+            label: label.to_owned(),
+            width: self.width,
+            height: self.height,
+            layer_idx: self.active_index,
+            full_layers: Some(self.layers.clone()),
+            single_rgba: Vec::new(),
+        });
+        self.redo_stack.clear();
+    }
+
+    /// Reverts the last recorded edit.
     pub fn undo(&mut self) -> Option<String> {
         let entry = self.undo_stack.pop_back()?;
-        let layer = self.layers.get_mut(entry.layer_idx)?;
-        let prev_rgba = std::mem::replace(&mut layer.rgba, entry.rgba);
         let label = entry.label.clone();
-        self.redo_stack.push_back(HistoryEntry {
-            label: entry.label,
-            layer_idx: entry.layer_idx,
-            rgba: prev_rgba,
-        });
-        self.active_index = entry.layer_idx;
+        if let Some(saved_layers) = entry.full_layers {
+            let cur = HistoryEntry {
+                label: entry.label,
+                width: self.width,
+                height: self.height,
+                layer_idx: self.active_index,
+                full_layers: Some(std::mem::replace(&mut self.layers, saved_layers)),
+                single_rgba: Vec::new(),
+            };
+            self.width = entry.width;
+            self.height = entry.height;
+            self.active_index = entry.layer_idx.min(self.layers.len().saturating_sub(1));
+            self.selection = None;
+            self.redo_stack.push_back(cur);
+        } else {
+            let layer = self.layers.get_mut(entry.layer_idx)?;
+            let prev_rgba = std::mem::replace(&mut layer.rgba, entry.single_rgba);
+            self.redo_stack.push_back(HistoryEntry {
+                label: entry.label,
+                width: self.width,
+                height: self.height,
+                layer_idx: entry.layer_idx,
+                full_layers: None,
+                single_rgba: prev_rgba,
+            });
+            self.active_index = entry.layer_idx;
+        }
         Some(label)
     }
 
     /// Re-applies the last undone edit.
     pub fn redo(&mut self) -> Option<String> {
         let entry = self.redo_stack.pop_back()?;
-        let layer = self.layers.get_mut(entry.layer_idx)?;
-        let prev_rgba = std::mem::replace(&mut layer.rgba, entry.rgba);
         let label = entry.label.clone();
-        self.undo_stack.push_back(HistoryEntry {
-            label: entry.label,
-            layer_idx: entry.layer_idx,
-            rgba: prev_rgba,
-        });
-        self.active_index = entry.layer_idx;
+        if let Some(saved_layers) = entry.full_layers {
+            let cur = HistoryEntry {
+                label: entry.label,
+                width: self.width,
+                height: self.height,
+                layer_idx: self.active_index,
+                full_layers: Some(std::mem::replace(&mut self.layers, saved_layers)),
+                single_rgba: Vec::new(),
+            };
+            self.width = entry.width;
+            self.height = entry.height;
+            self.active_index = entry.layer_idx.min(self.layers.len().saturating_sub(1));
+            self.selection = None;
+            self.undo_stack.push_back(cur);
+        } else {
+            let layer = self.layers.get_mut(entry.layer_idx)?;
+            let prev_rgba = std::mem::replace(&mut layer.rgba, entry.single_rgba);
+            self.undo_stack.push_back(HistoryEntry {
+                label: entry.label,
+                width: self.width,
+                height: self.height,
+                layer_idx: entry.layer_idx,
+                full_layers: None,
+                single_rgba: prev_rgba,
+            });
+            self.active_index = entry.layer_idx;
+        }
         Some(label)
     }
 
@@ -528,16 +597,11 @@ impl LayerStack {
     }
 
     /// Returns whether undo is available.
-    pub fn can_undo(&self) -> bool {
-        !self.undo_stack.is_empty()
-    }
-
+    pub fn can_undo(&self) -> bool { !self.undo_stack.is_empty() }
     /// Returns whether redo is available.
-    pub fn can_redo(&self) -> bool {
-        !self.redo_stack.is_empty()
-    }
+    pub fn can_redo(&self) -> bool { !self.redo_stack.is_empty() }
 
-    /// Flattens all visible layers using exact blend modes, opacities, and masks in parallel.
+    /// Flattens all visible layers using exact 27 blend modes, opacities, and masks in parallel.
     pub fn composite_rgba(&self) -> Vec<u8> {
         let npx = (self.width as usize).saturating_mul(self.height as usize);
         let mut out = vec![0_u8; npx.saturating_mul(4)];
@@ -548,37 +612,137 @@ impl LayerStack {
             let op = layer.opacity.clamp(0.0, 1.0);
             let mode = layer.blend_mode;
             let mask_ref = layer.mask.as_deref();
-            out.par_chunks_exact_mut(4)
-                .enumerate()
-                .for_each(|(i, dst)| {
-                    let s_off = i * 4;
-                    let mask_mul = mask_ref
-                        .and_then(|m| m.get(i))
-                        .map_or(1.0, |&v| f32::from(v) / 255.0);
-                    let sa = (f32::from(layer.rgba[s_off + 3]) / 255.0) * op * mask_mul;
-                    if sa <= 0.001 {
-                        return;
+            out.par_chunks_exact_mut(4).enumerate().for_each(|(i, dst)| {
+                let s_off = i * 4;
+                let mask_mul = mask_ref
+                    .and_then(|m| m.get(i))
+                    .map_or(1.0, |&v| f32::from(v) / 255.0);
+                let sa = (f32::from(layer.rgba[s_off + 3]) / 255.0) * op * mask_mul;
+                if sa <= 0.001 {
+                    return;
+                }
+                let ba = f32::from(dst[3]) / 255.0;
+                let br = f32::from(dst[0]) / 255.0;
+                let bg = f32::from(dst[1]) / 255.0;
+                let bb = f32::from(dst[2]) / 255.0;
+                let sr = f32::from(layer.rgba[s_off]) / 255.0;
+                let sg = f32::from(layer.rgba[s_off + 1]) / 255.0;
+                let sb = f32::from(layer.rgba[s_off + 2]) / 255.0;
+                let (bl_r, bl_g, bl_b) = blend_rgb((br, bg, bb), (sr, sg, sb), mode, i);
+                let out_a = sa + ba * (1.0 - sa);
+                if out_a <= 0.0001 {
+                    return;
+                }
+                let cr = (sa * (1.0 - ba) * sr + sa * ba * bl_r + ba * (1.0 - sa) * br) / out_a;
+                let cg = (sa * (1.0 - ba) * sg + sa * ba * bl_g + ba * (1.0 - sa) * bg) / out_a;
+                let cb = (sa * (1.0 - ba) * sb + sa * ba * bl_b + ba * (1.0 - sa) * bb) / out_a;
+                dst[0] = clamp_u8(cr * 255.0);
+                dst[1] = clamp_u8(cg * 255.0);
+                dst[2] = clamp_u8(cb * 255.0);
+                dst[3] = clamp_u8(out_a * 255.0);
+            });
+        }
+        out
+    }
+
+    /// Renders composite image PLUS interactive editor overlays (marching ants, Quick Mask,
+    /// crop rule-of-thirds frame, drag boxes, Pen anchors, Count pins, Clone source crosshair).
+    pub fn composite_with_overlays(&self, ov: &CanvasOverlay<'_>) -> Vec<u8> {
+        let mut out = self.composite_rgba();
+        let (w, h) = (self.width as usize, self.height as usize);
+        if w == 0 || h == 0 {
+            return out;
+        }
+        // Selection marching ants & optional Quick Mask red rubylith
+        if let Some(sel) = &self.selection && sel.len() == w * h {
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    let inside = sel[i] >= 128;
+                    if ov.quick_mask && !inside {
+                        let o = i * 4;
+                        out[o] = clamp_u8(f32::from(out[o]) * 0.55 + 235.0 * 0.45);
+                        out[o + 1] = clamp_u8(f32::from(out[o + 1]) * 0.55 + 30.0 * 0.45);
+                        out[o + 2] = clamp_u8(f32::from(out[o + 2]) * 0.55 + 45.0 * 0.45);
+                        out[o + 3] = 255;
+                    } else if inside {
+                        let edge = x == 0
+                            || y == 0
+                            || x + 1 == w
+                            || y + 1 == h
+                            || sel[i - 1] < 128
+                            || sel[i + 1] < 128
+                            || sel[i - w] < 128
+                            || sel[i + w] < 128;
+                        if edge {
+                            let stripe = ((x + y) / 6) % 2 == 0;
+                            let o = i * 4;
+                            let v = if stripe { 255 } else { 15 };
+                            out[o] = v;
+                            out[o + 1] = v;
+                            out[o + 2] = v;
+                            out[o + 3] = 255;
+                        }
                     }
-                    let ba = f32::from(dst[3]) / 255.0;
-                    let br = f32::from(dst[0]) / 255.0;
-                    let bg = f32::from(dst[1]) / 255.0;
-                    let bb = f32::from(dst[2]) / 255.0;
-                    let sr = f32::from(layer.rgba[s_off]) / 255.0;
-                    let sg = f32::from(layer.rgba[s_off + 1]) / 255.0;
-                    let sb = f32::from(layer.rgba[s_off + 2]) / 255.0;
-                    let (bl_r, bl_g, bl_b) = blend_rgb((br, bg, bb), (sr, sg, sb), mode, i);
-                    let out_a = sa + ba * (1.0 - sa);
-                    if out_a <= 0.0001 {
-                        return;
+                }
+            }
+        }
+        // Live crop overlay with rule-of-thirds grid
+        if let Some((cx0, cy0, cx1, cy1)) = ov.crop_frame {
+            let (x0, x1) = (cx0.min(cx1).min(self.width), cx0.max(cx1).min(self.width));
+            let (y0, y1) = (cy0.min(cy1).min(self.height), cy0.max(cy1).min(self.height));
+            for y in 0..h {
+                for x in 0..w {
+                    let (xu, yu) = (x as u32, y as u32);
+                    let o = (y * w + x) * 4;
+                    if xu < x0 || xu > x1 || yu < y0 || yu > y1 {
+                        out[o] /= 3;
+                        out[o + 1] /= 3;
+                        out[o + 2] /= 3;
+                    } else {
+                        let cw = x1.saturating_sub(x0).max(1);
+                        let ch = y1.saturating_sub(y0).max(1);
+                        let border = xu <= x0 + 1 || xu + 1 >= x1 || yu <= y0 + 1 || yu + 1 >= y1;
+                        let third_x = (xu == x0 + cw / 3) || (xu == x0 + (cw * 2) / 3);
+                        let third_y = (yu == y0 + ch / 3) || (yu == y0 + (ch * 2) / 3);
+                        if border {
+                            out[o] = 242; out[o + 1] = 107; out[o + 2] = 33; out[o + 3] = 255;
+                        } else if third_x || third_y {
+                            out[o] = clamp_u8(f32::from(out[o]) * 0.5 + 127.0);
+                            out[o + 1] = clamp_u8(f32::from(out[o + 1]) * 0.5 + 127.0);
+                            out[o + 2] = clamp_u8(f32::from(out[o + 2]) * 0.5 + 127.0);
+                        }
                     }
-                    let cr = (sa * (1.0 - ba) * sr + sa * ba * bl_r + ba * (1.0 - sa) * br) / out_a;
-                    let cg = (sa * (1.0 - ba) * sg + sa * ba * bl_g + ba * (1.0 - sa) * bg) / out_a;
-                    let cb = (sa * (1.0 - ba) * sb + sa * ba * bl_b + ba * (1.0 - sa) * bb) / out_a;
-                    dst[0] = clamp_u8(cr * 255.0);
-                    dst[1] = clamp_u8(cg * 255.0);
-                    dst[2] = clamp_u8(cb * 255.0);
-                    dst[3] = clamp_u8(out_a * 255.0);
-                });
+                }
+            }
+        }
+        // Live drag box (Marquee / Shape)
+        if let Some((dx0, dy0, dx1, dy1)) = ov.drag_rect {
+            draw_rect_outline(&mut out, self.width, self.height, dx0, dy0, dx1, dy1, [242, 107, 33, 255]);
+        }
+        // Live drag line (Gradient / Ruler / Line)
+        if let Some((lx0, ly0, lx1, ly1)) = ov.drag_line {
+            draw_line(&mut out, self.width, self.height, lx0 as f32, ly0 as f32, lx1 as f32, ly1 as f32, [76, 194, 255, 255], 2);
+        }
+        // Live Pen path anchors & segments
+        if !ov.pen_points.is_empty() {
+            for pair in ov.pen_points.windows(2) {
+                draw_line(&mut out, self.width, self.height, pair[0].0, pair[0].1, pair[1].0, pair[1].1, [76, 194, 255, 255], 2);
+            }
+            for &(px, py) in ov.pen_points {
+                draw_filled_circle(&mut out, self.width, self.height, px, py, 5.0, [255, 255, 255, 255]);
+                draw_filled_circle(&mut out, self.width, self.height, px, py, 3.0, [0, 120, 212, 255]);
+            }
+        }
+        // Clone stamp source crosshair
+        if let Some((sx, sy)) = ov.clone_source {
+            draw_line(&mut out, self.width, self.height, sx.saturating_sub(10) as f32, sy as f32, sx.saturating_add(10) as f32, sy as f32, [52, 211, 153, 255], 2);
+            draw_line(&mut out, self.width, self.height, sx as f32, sy.saturating_sub(10) as f32, sx as f32, sy.saturating_add(10) as f32, [52, 211, 153, 255], 2);
+        }
+        // Count pins
+        for &(mx, my) in ov.count_marks {
+            draw_filled_circle(&mut out, self.width, self.height, mx as f32, my as f32, 7.0, [242, 107, 33, 255]);
+            draw_filled_circle(&mut out, self.width, self.height, mx as f32, my as f32, 3.0, [255, 255, 255, 255]);
         }
         out
     }
@@ -590,14 +754,119 @@ impl LayerStack {
             return self.fg_color;
         }
         let i = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
-        if i + 3 < comp.len() {
-            [comp[i], comp[i + 1], comp[i + 2], 255]
-        } else {
-            self.fg_color
+        if i + 3 < comp.len() { [comp[i], comp[i + 1], comp[i + 2], 255] } else { self.fg_color }
+    }
+
+    /// Selects the topmost non-transparent layer at `(x, y)` (Path / Move auto-select `A`).
+    pub fn pick_layer_at(&mut self, x: u32, y: u32) -> Option<usize> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let i = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        for idx in (0..self.layers.len()).rev() {
+            let l = &self.layers[idx];
+            if l.visible && i + 3 < l.rgba.len() && l.rgba[i + 3] > 20 {
+                self.active_index = idx;
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    /// Translates the active layer by `(dx, dy)` pixels (Move tool `V` / `A`).
+    pub fn translate_active_layer(&mut self, dx: i32, dy: i32) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || (dx == 0 && dy == 0) { return; }
+        let (w, h) = (self.width as i32, self.height as i32);
+        let src = layer.rgba.clone();
+        layer.rgba.fill(0);
+        for y in 0..h {
+            let ny = y + dy;
+            if ny < 0 || ny >= h { continue; }
+            for x in 0..w {
+                let nx = x + dx;
+                if nx < 0 || nx >= w { continue; }
+                let so = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+                let doff = ((ny as usize) * (self.width as usize) + (nx as usize)) * 4;
+                layer.rgba[doff..doff + 4].copy_from_slice(&src[so..so + 4]);
+            }
+        }
+    }
+
+    /// Crops ALL layers and original history buffer to `(x0, y0, x1, y1)` (Crop tool `C`).
+    pub fn crop_all_layers(&mut self, x0: u32, y0: u32, x1: u32, y1: u32) -> bool {
+        let (lx, rx) = (x0.min(x1).min(self.width), x0.max(x1).min(self.width));
+        let (ty, by) = (y0.min(y1).min(self.height), y0.max(y1).min(self.height));
+        let nw = rx.saturating_sub(lx);
+        let nh = by.saturating_sub(ty);
+        if nw < 8 || nh < 8 {
+            return false;
+        }
+        self.push_full_undo("Crop");
+        let old_w = self.width as usize;
+        for layer in &mut self.layers {
+            let mut next = vec![0_u8; (nw as usize) * (nh as usize) * 4];
+            for y in 0..nh as usize {
+                let src_row = ((ty as usize + y) * old_w + lx as usize) * 4;
+                let dst_row = y * (nw as usize) * 4;
+                let copy_len = (nw as usize) * 4;
+                if src_row + copy_len <= layer.rgba.len() {
+                    next[dst_row..dst_row + copy_len]
+                        .copy_from_slice(&layer.rgba[src_row..src_row + copy_len]);
+                }
+            }
+            layer.rgba = next;
+        }
+        // Keep original_rgba matching cropped dimensions for History Brush
+        let mut next_orig = vec![0_u8; (nw as usize) * (nh as usize) * 4];
+        for y in 0..nh as usize {
+            let src_row = ((ty as usize + y) * old_w + lx as usize) * 4;
+            let dst_row = y * (nw as usize) * 4;
+            let copy_len = (nw as usize) * 4;
+            if src_row + copy_len <= self.original_rgba.len() {
+                next_orig[dst_row..dst_row + copy_len]
+                    .copy_from_slice(&self.original_rgba[src_row..src_row + copy_len]);
+            }
+        }
+        self.original_rgba = next_orig;
+        self.width = nw;
+        self.height = nh;
+        self.selection = None;
+        true
+    }
+
+    /// Interpolated stroke segment helper so fast drags leave ZERO gaps!
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_segment(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        radius: f32,
+        hardness: f32,
+        opacity: f32,
+        color: [u8; 4],
+        erase: bool,
+        color_replace: bool,
+    ) {
+        let dist = (x1 - x0).hypot(y1 - y0);
+        let step = (radius * 0.28).max(1.5);
+        let steps = (dist / step).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let px = x0 + (x1 - x0) * t;
+            let py = y0 + (y1 - y0) * t;
+            if color_replace {
+                self.color_replace_dab(px, py, radius, hardness, opacity, color);
+            } else {
+                self.stamp_dab(px, py, radius, hardness, opacity, color, erase);
+            }
         }
     }
 
     /// Stamps a soft/hard brush or eraser dab onto the active layer (respects selection!).
+    #[allow(clippy::too_many_arguments)]
     pub fn stamp_dab(
         &mut self,
         cx: f32,
@@ -608,12 +877,8 @@ impl LayerStack {
         color: [u8; 4],
         erase: bool,
     ) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
-            return;
-        };
-        if layer.locked || radius < 0.5 {
-            return;
-        }
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius < 0.5 { return; }
         let (w, h) = (self.width as i32, self.height as i32);
         let r_ceil = radius.ceil() as i32;
         let x0 = (cx.floor() as i32 - r_ceil).max(0);
@@ -626,12 +891,8 @@ impl LayerStack {
 
         for py in y0..=y1 {
             for px in x0..=x1 {
-                let dx = px as f32 - cx;
-                let dy = py as f32 - cy;
-                let dist = (dx * dx + dy * dy).sqrt() / radius;
-                if dist > 1.0 {
-                    continue;
-                }
+                let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
+                if dist > 1.0 { continue; }
                 let falloff = if dist <= hard {
                     1.0
                 } else {
@@ -639,27 +900,21 @@ impl LayerStack {
                     (1.0 - t * t).clamp(0.0, 1.0)
                 };
                 let idx = (py as usize) * (self.width as usize) + (px as usize);
-                let sel_mul = sel
-                    .and_then(|s| s.get(idx))
-                    .map_or(1.0, |&v| f32::from(v) / 255.0);
+                let sel_mul = sel.and_then(|s| s.get(idx)).map_or(1.0, |&v| f32::from(v) / 255.0);
                 let a = falloff * op * sel_mul;
-                if a <= 0.001 {
-                    continue;
-                }
+                if a <= 0.001 { continue; }
                 let off = idx * 4;
                 if erase {
-                    let old_a = f32::from(layer.rgba[off + 3]);
-                    layer.rgba[off + 3] = clamp_u8(old_a * (1.0 - a));
+                    layer.rgba[off + 3] = clamp_u8(f32::from(layer.rgba[off + 3]) * (1.0 - a));
                 } else {
                     let sa = a * (f32::from(color[3]) / 255.0);
                     let da = f32::from(layer.rgba[off + 3]) / 255.0;
                     let oa = sa + da * (1.0 - sa);
                     if oa > 0.0001 {
                         for c in 0..3 {
-                            let s = f32::from(color[c]);
-                            let d = f32::from(layer.rgba[off + c]);
-                            layer.rgba[off + c] =
-                                clamp_u8((s * sa + d * da * (1.0 - sa)) / oa);
+                            layer.rgba[off + c] = clamp_u8(
+                                (f32::from(color[c]) * sa + f32::from(layer.rgba[off + c]) * da * (1.0 - sa)) / oa,
+                            );
                         }
                         layer.rgba[off + 3] = clamp_u8(oa * 255.0);
                     }
@@ -668,19 +923,125 @@ impl LayerStack {
         }
     }
 
+    /// Color Replacement brush: keeps underlying luminance while blending hue/chroma to `color`.
+    pub fn color_replace_dab(&mut self, cx: f32, cy: f32, radius: f32, hardness: f32, opacity: f32, color: [u8; 4]) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius < 0.5 { return; }
+        let (w, h) = (self.width as i32, self.height as i32);
+        let r = radius.ceil() as i32;
+        let (sr, sg, sb) = (f32::from(color[0]) / 255.0, f32::from(color[1]) / 255.0, f32::from(color[2]) / 255.0);
+        for py in (cy.floor() as i32 - r).max(0)..=(cy.ceil() as i32 + r).min(h - 1) {
+            for px in (cx.floor() as i32 - r).max(0)..=(cx.ceil() as i32 + r).min(w - 1) {
+                let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
+                if dist > 1.0 { continue; }
+                let f = if dist <= hardness { 1.0 } else { (1.0 - (dist - hardness) / (1.0 - hardness).max(0.01)).clamp(0.0, 1.0) };
+                let a = f * opacity.clamp(0.01, 1.0);
+                let off = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                let (br, bg, bb) = (f32::from(layer.rgba[off]) / 255.0, f32::from(layer.rgba[off + 1]) / 255.0, f32::from(layer.rgba[off + 2]) / 255.0);
+                let (tr, tg, tb) = set_lum(sr, sg, sb, lum(br, bg, bb));
+                layer.rgba[off] = clamp_u8((br + (tr - br) * a) * 255.0);
+                layer.rgba[off + 1] = clamp_u8((bg + (tg - bg) * a) * 255.0);
+                layer.rgba[off + 2] = clamp_u8((bb + (tb - bb) * a) * 255.0);
+            }
+        }
+    }
+
+    /// Clone Stamp dab (`S`): copies feathered pixels from `(sx, sy)` onto `(dx, dy)`.
+    pub fn clone_dab(&mut self, dx: f32, dy: f32, sx: f32, sy: f32, radius: f32, opacity: f32) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius < 0.5 { return; }
+        let src_buf = layer.rgba.clone();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let r = radius.ceil() as i32;
+        for py in (dy.floor() as i32 - r).max(0)..=(dy.ceil() as i32 + r).min(h - 1) {
+            for px in (dx.floor() as i32 - r).max(0)..=(dx.ceil() as i32 + r).min(w - 1) {
+                let ox = px as f32 - dx;
+                let oy = py as f32 - dy;
+                let dist = ox.hypot(oy) / radius;
+                if dist > 1.0 { continue; }
+                let spx = (sx + ox).round() as i32;
+                let spy = (sy + oy).round() as i32;
+                if spx < 0 || spx >= w || spy < 0 || spy >= h { continue; }
+                let a = (1.0 - dist * dist).clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
+                let so = ((spy as usize) * (self.width as usize) + (spx as usize)) * 4;
+                let doff = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                for c in 0..3 {
+                    layer.rgba[doff + c] = clamp_u8(
+                        f32::from(layer.rgba[doff + c]) * (1.0 - a) + f32::from(src_buf[so + c]) * a,
+                    );
+                }
+            }
+        }
+    }
+
+    /// History Brush dab (`Y`): restores original untouched pixels onto the active layer.
+    pub fn history_brush_dab(&mut self, cx: f32, cy: f32, radius: f32, opacity: f32) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || self.original_rgba.len() != layer.rgba.len() { return; }
+        let (w, h) = (self.width as i32, self.height as i32);
+        let r = radius.ceil() as i32;
+        for py in (cy.floor() as i32 - r).max(0)..=(cy.ceil() as i32 + r).min(h - 1) {
+            for px in (cx.floor() as i32 - r).max(0)..=(cx.ceil() as i32 + r).min(w - 1) {
+                let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
+                if dist > 1.0 { continue; }
+                let a = (1.0 - dist * dist).clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
+                let o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                for c in 0..4 {
+                    layer.rgba[o + c] = clamp_u8(
+                        f32::from(layer.rgba[o + c]) * (1.0 - a) + f32::from(self.original_rgba[o + c]) * a,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Blur (`mode=0`), Sharpen (`mode=1`), or Smudge (`mode=2`) dab.
+    pub fn focus_dab(&mut self, cx: f32, cy: f32, prev_x: f32, prev_y: f32, radius: f32, mode: i32) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius < 1.0 { return; }
+        let src = layer.rgba.clone();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let r = radius.ceil() as i32;
+        let sm_dx = (prev_x - cx).round() as i32;
+        let sm_dy = (prev_y - cy).round() as i32;
+        for py in (cy.floor() as i32 - r).max(1)..=(cy.ceil() as i32 + r).min(h - 2) {
+            for px in (cx.floor() as i32 - r).max(1)..=(cx.ceil() as i32 + r).min(w - 2) {
+                let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
+                if dist > 1.0 { continue; }
+                let o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                if mode == 2 {
+                    let sx = (px + sm_dx).clamp(0, w - 1) as usize;
+                    let sy = (py + sm_dy).clamp(0, h - 1) as usize;
+                    let so = (sy * self.width as usize + sx) * 4;
+                    let a = (1.0 - dist) * 0.45;
+                    for c in 0..3 {
+                        layer.rgba[o + c] = clamp_u8(f32::from(src[o + c]) * (1.0 - a) + f32::from(src[so + c]) * a);
+                    }
+                } else {
+                    for c in 0..3 {
+                        let avg = (f32::from(src[((py - 1) as usize * self.width as usize + px as usize) * 4 + c])
+                            + f32::from(src[((py + 1) as usize * self.width as usize + px as usize) * 4 + c])
+                            + f32::from(src[(py as usize * self.width as usize + (px - 1) as usize) * 4 + c])
+                            + f32::from(src[(py as usize * self.width as usize + (px + 1) as usize) * 4 + c]))
+                            * 0.25;
+                        let cur = f32::from(src[o + c]);
+                        let a = (1.0 - dist) * 0.65;
+                        let target = if mode == 1 { cur + (cur - avg) * 1.1 } else { avg };
+                        layer.rgba[o + c] = clamp_u8(cur * (1.0 - a) + target * a);
+                    }
+                }
+            }
+        }
+    }
+
     /// Telea-inspired fast inward-neighbor Spot Heal patch (zero cloud / zero model needed!).
     pub fn spot_heal(&mut self, cx: u32, cy: u32, radius: u32) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
-            return;
-        };
-        if layer.locked || radius == 0 {
-            return;
-        }
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius == 0 { return; }
         self.used_ai_or_inpaint = true;
         let (w, h) = (self.width as i32, self.height as i32);
         let r = radius as i32;
         let (mut sr, mut sg, mut sb, mut cnt) = (0_f64, 0_f64, 0_f64, 0_f64);
-        // Sample clean ring just outside the defect radius.
         for angle_i in 0..36 {
             let ang = f64::from(angle_i) * std::f64::consts::TAU / 36.0;
             let sx = (cx as i32) + ((r as f64 + 3.0) * ang.cos()).round() as i32;
@@ -693,96 +1054,53 @@ impl LayerStack {
                 cnt += 1.0;
             }
         }
-        if cnt < 1.0 {
-            return;
-        }
+        if cnt < 1.0 { return; }
         let (mr, mg, mb) = (sr / cnt, sg / cnt, sb / cnt);
-        let x0 = (cx as i32 - r).max(0);
-        let x1 = (cx as i32 + r).min(w - 1);
-        let y0 = (cy as i32 - r).max(0);
-        let y1 = (cy as i32 + r).min(h - 1);
-        for py in y0..=y1 {
-            for px in x0..=x1 {
-                let dx = (px - cx as i32) as f32;
-                let dy = (py - cy as i32) as f32;
-                let dist = (dx * dx + dy * dy).sqrt() / r as f32;
-                if dist > 1.0 {
-                    continue;
-                }
+        for py in (cy as i32 - r).max(0)..=(cy as i32 + r).min(h - 1) {
+            for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w - 1) {
+                let dist = ((px - cx as i32) as f32).hypot((py - cy as i32) as f32) / r as f32;
+                if dist > 1.0 { continue; }
                 let blend = (1.0 - dist * dist).clamp(0.0, 1.0);
                 let off = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
-                layer.rgba[off] =
-                    clamp_u8(f32::from(layer.rgba[off]) * (1.0 - blend) + mr as f32 * blend);
-                layer.rgba[off + 1] =
-                    clamp_u8(f32::from(layer.rgba[off + 1]) * (1.0 - blend) + mg as f32 * blend);
-                layer.rgba[off + 2] =
-                    clamp_u8(f32::from(layer.rgba[off + 2]) * (1.0 - blend) + mb as f32 * blend);
+                layer.rgba[off] = clamp_u8(f32::from(layer.rgba[off]) * (1.0 - blend) + mr as f32 * blend);
+                layer.rgba[off + 1] = clamp_u8(f32::from(layer.rgba[off + 1]) * (1.0 - blend) + mg as f32 * blend);
+                layer.rgba[off + 2] = clamp_u8(f32::from(layer.rgba[off + 2]) * (1.0 - blend) + mb as f32 * blend);
             }
         }
     }
 
     /// Suppresses red-eye reflection within a circular region.
     pub fn reduce_red_eye(&mut self, cx: u32, cy: u32, radius: u32) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
-            return;
-        };
-        if layer.locked || radius == 0 {
-            return;
-        }
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius == 0 { return; }
         let (w, h) = (self.width as i32, self.height as i32);
         let r = radius as i32;
         for py in (cy as i32 - r).max(0)..=(cy as i32 + r).min(h - 1) {
             for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w - 1) {
-                let dx = px - cx as i32;
-                let dy = py - cy as i32;
-                if dx * dx + dy * dy > r * r {
-                    continue;
-                }
+                if (px - cx as i32).pow(2) + (py - cy as i32).pow(2) > r * r { continue; }
                 let off = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
-                let (rv, gv, bv) = (
-                    f32::from(layer.rgba[off]),
-                    f32::from(layer.rgba[off + 1]),
-                    f32::from(layer.rgba[off + 2]),
-                );
-                let gb_avg = (gv + bv) * 0.5;
-                if rv > 80.0 && rv > gb_avg * 1.45 {
-                    layer.rgba[off] = clamp_u8(gb_avg * 0.92);
+                let (rv, gv, bv) = (f32::from(layer.rgba[off]), f32::from(layer.rgba[off + 1]), f32::from(layer.rgba[off + 2]));
+                let gb = (gv + bv) * 0.5;
+                if rv > 80.0 && rv > gb * 1.45 {
+                    layer.rgba[off] = clamp_u8(gb * 0.92);
                 }
             }
         }
     }
 
     /// Applies Dodge (`lighten=true`), Burn (`lighten=false`), or Sponge (`desaturate=true`).
-    pub fn tone_dab(
-        &mut self,
-        cx: f32,
-        cy: f32,
-        radius: f32,
-        strength: f32,
-        lighten: bool,
-        desaturate: bool,
-    ) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
-            return;
-        };
-        if layer.locked || radius < 1.0 {
-            return;
-        }
+    pub fn tone_dab(&mut self, cx: f32, cy: f32, radius: f32, strength: f32, lighten: bool, desaturate: bool) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked || radius < 1.0 { return; }
         let (w, h) = (self.width as i32, self.height as i32);
         let r = radius.ceil() as i32;
         for py in (cy as i32 - r).max(0)..=(cy as i32 + r).min(h - 1) {
             for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w - 1) {
-                let dist = ((px as f32 - cx).hypot(py as f32 - cy)) / radius;
-                if dist > 1.0 {
-                    continue;
-                }
+                let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
+                if dist > 1.0 { continue; }
                 let amt = (1.0 - dist) * strength.clamp(0.01, 0.5);
                 let off = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
-                let (rv, gv, bv) = (
-                    f32::from(layer.rgba[off]),
-                    f32::from(layer.rgba[off + 1]),
-                    f32::from(layer.rgba[off + 2]),
-                );
+                let (rv, gv, bv) = (f32::from(layer.rgba[off]), f32::from(layer.rgba[off + 1]), f32::from(layer.rgba[off + 2]));
                 if desaturate {
                     let gray = 0.299 * rv + 0.587 * gv + 0.114 * bv;
                     layer.rgba[off] = clamp_u8(rv + (gray - rv) * amt);
@@ -798,14 +1116,71 @@ impl LayerStack {
         }
     }
 
+    /// Rectangular (`mode=0`), Elliptical (`mode=1`), Row (`mode=2`), or Column (`mode=3`) Marquee selection.
+    pub fn select_marquee(&mut self, x0: u32, y0: u32, x1: u32, y1: u32, mode: i32) {
+        let (lx, rx) = (x0.min(x1).min(self.width), x0.max(x1).min(self.width));
+        let (ty, by) = (y0.min(y1).min(self.height), y0.max(y1).min(self.height));
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut mask = vec![0_u8; w * h];
+        let cx = (lx as f32 + rx as f32) * 0.5;
+        let cy = (ty as f32 + by as f32) * 0.5;
+        let rx_f = ((rx - lx) as f32 * 0.5).max(1.0);
+        let ry_f = ((by - ty) as f32 * 0.5).max(1.0);
+        for y in 0..h {
+            for x in 0..w {
+                let inside = match mode {
+                    1 => ((x as f32 - cx) / rx_f).powi(2) + ((y as f32 - cy) / ry_f).powi(2) <= 1.0,
+                    2 => (y as u32) >= ty && (y as u32) <= ty + 1,
+                    3 => (x as u32) >= lx && (x as u32) <= lx + 1,
+                    _ => (x as u32) >= lx && (x as u32) <= rx && (y as u32) >= ty && (y as u32) <= by,
+                };
+                if inside { mask[y * w + x] = 255; }
+            }
+        }
+        self.selection = Some(mask);
+    }
+
+    /// Rasterizes a freehand/polygonal Lasso selection mask using even-odd scanline test.
+    pub fn select_polygon(&mut self, pts: &[(f32, f32)]) -> usize {
+        if pts.len() < 3 { return 0; }
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut mask = vec![0_u8; w * h];
+        let mut count = 0_usize;
+        for y in 0..h {
+            let fy = y as f32 + 0.5;
+            let mut xs = Vec::new();
+            for i in 0..pts.len() {
+                let (x1, y1) = pts[i];
+                let (x2, y2) = pts[(i + 1) % pts.len()];
+                if (y1 <= fy && y2 > fy) || (y2 <= fy && y1 > fy) {
+                    xs.push(x1 + (fy - y1) * (x2 - x1) / (y2 - y1));
+                }
+            }
+            xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            for pair in xs.chunks_exact(2) {
+                let start = (pair[0].floor() as usize).min(w);
+                let end = (pair[1].ceil() as usize).min(w);
+                for x in start..end {
+                    mask[y * w + x] = 255;
+                    count += 1;
+                }
+            }
+        }
+        self.selection = Some(mask);
+        count
+    }
+
+    /// Inverts active selection mask (`Ctrl+Shift+I`).
+    pub fn invert_selection(&mut self) {
+        if let Some(sel) = &mut self.selection {
+            for v in sel.iter_mut() { *v = 255 - *v; }
+        }
+    }
+
     /// Magic Wand contiguous flood-fill selection mask based on RGB tolerance (`0..=255`).
     pub fn select_magic_wand(&mut self, sx: u32, sy: u32, tolerance: u8) -> usize {
-        if sx >= self.width || sy >= self.height {
-            return 0;
-        }
-        let Some(layer) = self.layers.get(self.active_index) else {
-            return 0;
-        };
+        if sx >= self.width || sy >= self.height { return 0; }
+        let Some(layer) = self.layers.get(self.active_index) else { return 0 };
         let (w, h) = (self.width as usize, self.height as usize);
         let mut mask = vec![0_u8; w * h];
         let mut visited = vec![false; w * h];
@@ -814,14 +1189,11 @@ impl LayerStack {
         let sg = i32::from(layer.rgba[seed_idx * 4 + 1]);
         let sb = i32::from(layer.rgba[seed_idx * 4 + 2]);
         let tol = i32::from(tolerance);
-
         let mut stack = vec![(sx as usize, sy as usize)];
         let mut count = 0_usize;
         while let Some((x, y)) = stack.pop() {
             let idx = y * w + x;
-            if visited[idx] {
-                continue;
-            }
+            if visited[idx] { continue; }
             visited[idx] = true;
             let o = idx * 4;
             let dr = (i32::from(layer.rgba[o]) - sr).abs();
@@ -830,101 +1202,163 @@ impl LayerStack {
             if dr.max(dg.max(db)) <= tol {
                 mask[idx] = 255;
                 count += 1;
-                if x > 0 {
-                    stack.push((x - 1, y));
-                }
-                if x + 1 < w {
-                    stack.push((x + 1, y));
-                }
-                if y > 0 {
-                    stack.push((x, y - 1));
-                }
-                if y + 1 < h {
-                    stack.push((x, y + 1));
-                }
+                if x > 0 { stack.push((x - 1, y)); }
+                if x + 1 < w { stack.push((x + 1, y)); }
+                if y > 0 { stack.push((x, y - 1)); }
+                if y + 1 < h { stack.push((x, y + 1)); }
             }
         }
         self.selection = Some(mask);
         count
     }
 
-    /// Combines two binary masks with Pathfinder boolean operations (`Union`, `Subtract`, `Intersect`, `Exclude`).
-    pub fn pathfinder_combine(a: &[u8], b: &[u8], op: PathfinderOp) -> Vec<u8> {
-        a.iter()
-            .zip(b.iter())
-            .map(|(&va, &vb)| {
-                let ia = va >= 128;
-                let ib = vb >= 128;
-                let out = match op {
-                    PathfinderOp::Union => ia || ib,
-                    PathfinderOp::Subtract => ia && !ib,
-                    PathfinderOp::Intersect => ia && ib,
-                    PathfinderOp::Exclude => ia ^ ib,
-                };
-                if out { 255 } else { 0 }
-            })
-            .collect()
+    /// Paint Bucket (`erase=false`) or Magic Eraser (`erase=true`) flood fill.
+    pub fn flood_fill_or_erase(&mut self, sx: u32, sy: u32, tolerance: u8, color: [u8; 4], erase: bool) -> usize {
+        let count = self.select_magic_wand(sx, sy, tolerance);
+        let Some(sel) = self.selection.take() else { return 0 };
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return 0 };
+        if layer.locked { return 0; }
+        for (i, &m) in sel.iter().enumerate() {
+            if m >= 128 {
+                let o = i * 4;
+                if erase {
+                    layer.rgba[o + 3] = 0;
+                } else {
+                    layer.rgba[o..o + 4].copy_from_slice(&color);
+                }
+            }
+        }
+        count
     }
 
-    /// Renders a crisp linear gradient onto the active layer (Gradient tool `G`).
-    pub fn fill_linear_gradient(&mut self, c0: [u8; 4], c1: [u8; 4], vertical: bool) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
-            return;
-        };
-        if layer.locked {
-            return;
+    /// Combines two binary masks with Pathfinder boolean operations (`Union`, `Subtract`, `Intersect`, `Exclude`).
+    pub fn pathfinder_combine(a: &[u8], b: &[u8], op: PathfinderOp) -> Vec<u8> {
+        a.iter().zip(b.iter()).map(|(&va, &vb)| {
+            let ia = va >= 128;
+            let ib = vb >= 128;
+            let out = match op {
+                PathfinderOp::Union => ia || ib,
+                PathfinderOp::Subtract => ia && !ib,
+                PathfinderOp::Intersect => ia && ib,
+                PathfinderOp::Exclude => ia ^ ib,
+            };
+            if out { 255 } else { 0 }
+        }).collect()
+    }
+
+    /// Applies real Pathfinder boolean op across the top two layers in the stack!
+    pub fn apply_pathfinder_top_two(&mut self, op: PathfinderOp) -> bool {
+        if self.layers.len() < 2 { return false; }
+        self.push_full_undo("Pathfinder");
+        let b_layer = self.layers.pop().unwrap_or_else(|| unreachable!());
+        let a_layer = self.layers.pop().unwrap_or_else(|| unreachable!());
+        let mask_a: Vec<u8> = a_layer.rgba.chunks_exact(4).map(|p| p[3]).collect();
+        let mask_b: Vec<u8> = b_layer.rgba.chunks_exact(4).map(|p| p[3]).collect();
+        let combined = Self::pathfinder_combine(&mask_a, &mask_b, op);
+        let mut out = vec![0_u8; a_layer.rgba.len()];
+        for (i, &m) in combined.iter().enumerate() {
+            if m >= 128 {
+                let o = i * 4;
+                if a_layer.rgba[o + 3] >= 128 {
+                    out[o..o + 4].copy_from_slice(&a_layer.rgba[o..o + 4]);
+                } else {
+                    out[o..o + 4].copy_from_slice(&b_layer.rgba[o..o + 4]);
+                }
+            }
         }
-        let (w, h) = (self.width as usize, self.height as usize);
-        let denom = if vertical { h.max(2) - 1 } else { w.max(2) - 1 } as f32;
-        for y in 0..h {
-            for x in 0..w {
-                let t = if vertical { y as f32 } else { x as f32 } / denom;
-                let off = (y * w + x) * 4;
+        self.layers.push(Layer {
+            id: self.next_id,
+            name: format!("Pathfinder ({op:?})"),
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            locked: false,
+            rgba: out,
+            mask: None,
+            shape_meta: None,
+            svg_path: None,
+        });
+        self.next_id += 1;
+        self.active_index = self.layers.len() - 1;
+        true
+    }
+
+    /// Renders a directional linear gradient from `(x0, y0)` to `(x1, y1)` onto the active layer.
+    pub fn fill_gradient_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c0: [u8; 4], c1: [u8; 4]) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        if layer.locked { return; }
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len_sq = (dx * dx + dy * dy).max(1.0);
+        let sel = self.selection.as_deref();
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let idx = (y as usize) * (self.width as usize) + (x as usize);
+                if sel.and_then(|s| s.get(idx)).is_some_and(|&v| v < 128) {
+                    continue;
+                }
+                let t = (((x as f32 - x0) * dx + (y as f32 - y0) * dy) / len_sq).clamp(0.0, 1.0);
+                let off = idx * 4;
                 for c in 0..4 {
-                    layer.rgba[off + c] =
-                        clamp_u8(f32::from(c0[c]) * (1.0 - t) + f32::from(c1[c]) * t);
+                    layer.rgba[off + c] = clamp_u8(f32::from(c0[c]) * (1.0 - t) + f32::from(c1[c]) * t);
                 }
             }
         }
     }
 
-    /// Draws a clean filled vector shape layer onto the active layer (Shape tool `U`).
-    pub fn draw_shape(&mut self, kind: ShapeKind, color: [u8; 4]) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
+    /// Renders a crisp linear gradient vertically or horizontally.
+    pub fn fill_linear_gradient(&mut self, c0: [u8; 4], c1: [u8; 4], vertical: bool) {
+        if vertical {
+            self.fill_gradient_line(0.0, 0.0, 0.0, self.height as f32, c0, c1);
+        } else {
+            self.fill_gradient_line(0.0, 0.0, self.width as f32, 0.0, c0, c1);
+        }
+    }
+
+    /// Draws a vector shape fitted inside drag bounding box `(x0, y0) → (x1, y1)`.
+    pub fn draw_shape_bbox(&mut self, kind: ShapeKind, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 4]) {
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        let (lx, rx) = (x0.min(x1), x0.max(x1));
+        let (ty, by) = (y0.min(y1), y0.max(y1));
+        let (cx, cy) = ((lx + rx) as f32 * 0.5, (ty + by) as f32 * 0.5);
+        let hw = ((rx - lx) as f32 * 0.5).max(4.0);
+        let hh = ((by - ty) as f32 * 0.5).max(4.0);
+        if matches!(kind, ShapeKind::Line) {
+            draw_line(&mut layer.rgba, self.width, self.height, x0 as f32, y0 as f32, x1 as f32, y1 as f32, color, 4);
+            layer.shape_meta = Some((kind, [color[0], color[1], color[2]]));
             return;
-        };
-        let (w, h) = (self.width as f32, self.height as f32);
-        let (cx, cy) = (w * 0.5, h * 0.5);
-        let rad = w.min(h) * 0.28;
-        for y in 0..self.height {
-            for x in 0..self.width {
+        }
+        for y in ty.min(self.height)..=by.min(self.height.saturating_sub(1)) {
+            for x in lx.min(self.width)..=rx.min(self.width.saturating_sub(1)) {
                 let (px, py) = (x as f32, y as f32);
                 let inside = match kind {
-                    ShapeKind::Rect => (px - cx).abs() <= rad && (py - cy).abs() <= rad * 0.72,
+                    ShapeKind::Rect => true,
                     ShapeKind::RoundedRect { radius } => {
-                        let hw = rad;
-                        let hh = rad * 0.72;
-                        let dx = (px - cx).abs() - (hw - radius).max(0.0);
-                        let dy = (py - cy).abs() - (hh - radius).max(0.0);
-                        dx.max(0.0).hypot(dy.max(0.0)) <= radius
+                        let r = radius.min(hw).min(hh);
+                        let dx = (px - cx).abs() - (hw - r).max(0.0);
+                        let dy = (py - cy).abs() - (hh - r).max(0.0);
+                        dx.max(0.0).hypot(dy.max(0.0)) <= r
                     }
-                    ShapeKind::Ellipse => (px - cx).hypot(py - cy) <= rad,
+                    ShapeKind::Ellipse => ((px - cx) / hw).powi(2) + ((py - cy) / hh).powi(2) <= 1.0,
                     ShapeKind::Triangle => {
-                        let ny = (py - (cy - rad)) / (rad * 2.0);
-                        ny >= 0.0 && ny <= 1.0 && (px - cx).abs() <= ny * rad
+                        let ny = (py - ty as f32) / (hh * 2.0);
+                        ny >= 0.0 && ny <= 1.0 && (px - cx).abs() <= ny * hw
                     }
                     ShapeKind::Polygon { sides } => {
-                        let ang = (py - cy).atan2(px - cx);
+                        let nx = (px - cx) / hw;
+                        let ny = (py - cy) / hh;
+                        let ang = ny.atan2(nx);
                         let sector = std::f32::consts::TAU / sides.max(3) as f32;
                         let local = ((ang % sector) + sector) % sector - sector * 0.5;
-                        (px - cx).hypot(py - cy) * local.cos() <= rad * 0.85
+                        nx.hypot(ny) * local.cos() <= 0.85
                     }
                     ShapeKind::Star { points } => {
-                        let ang = (py - cy).atan2(px - cx);
+                        let nx = (px - cx) / hw;
+                        let ny = (py - cy) / hh;
+                        let ang = ny.atan2(nx);
                         let r_wave = 0.45 + 0.55 * (ang * points.max(3) as f32).cos().abs();
-                        (px - cx).hypot(py - cy) <= rad * r_wave
+                        nx.hypot(ny) <= r_wave
                     }
-                    ShapeKind::Line => (py - cy).abs() <= 4.0 && (px - cx).abs() <= rad,
+                    ShapeKind::Line => false,
                 };
                 if inside {
                     let off = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
@@ -935,7 +1369,96 @@ impl LayerStack {
         layer.shape_meta = Some((kind, [color[0], color[1], color[2]]));
     }
 
-    /// Exports an SVG representation of vector shape layers.
+    /// Convenience centered shape draw.
+    pub fn draw_shape(&mut self, kind: ShapeKind, color: [u8; 4]) {
+        let (w, h) = (self.width, self.height);
+        self.draw_shape_bbox(kind, w / 4, h / 4, (w * 3) / 4, (h * 3) / 4, color);
+    }
+
+    /// Strokes a Pen path across anchor points onto the active layer and records SVG path data.
+    pub fn stroke_pen_path(&mut self, pts: &[(f32, f32)], color: [u8; 4], width_px: i32) {
+        if pts.len() < 2 { return; }
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        let mut d = format!("M {:.1} {:.1}", pts[0].0, pts[0].1);
+        for pair in pts.windows(2) {
+            draw_line(&mut layer.rgba, self.width, self.height, pair[0].0, pair[0].1, pair[1].0, pair[1].1, color, width_px.max(1));
+            let _ = write!(d, " L {:.1} {:.1}", pair[1].0, pair[1].1);
+        }
+        layer.svg_path = Some(d);
+    }
+
+    /// Fills a closed Pen path polygon onto the active layer and records SVG path data.
+    pub fn fill_pen_path(&mut self, pts: &[(f32, f32)], color: [u8; 4]) {
+        if pts.len() < 3 { return; }
+        let old_sel = self.selection.take();
+        self.select_polygon(pts);
+        let mask = self.selection.take();
+        self.selection = old_sel;
+        let Some(m) = mask else { return };
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return };
+        for (i, &v) in m.iter().enumerate() {
+            if v >= 128 {
+                let o = i * 4;
+                layer.rgba[o..o + 4].copy_from_slice(&color);
+            }
+        }
+        let mut d = format!("M {:.1} {:.1}", pts[0].0, pts[0].1);
+        for p in &pts[1..] {
+            let _ = write!(d, " L {:.1} {:.1}", p.0, p.1);
+        }
+        d.push_str(" Z");
+        layer.svg_path = Some(d);
+    }
+
+    /// Renders crisp anti-aliased text onto the active layer using Windows system TrueType font (`ab_glyph`).
+    pub fn render_text_on_active(&mut self, text: &str, start_x: f32, start_y: f32, size_px: f32, color: [u8; 4]) -> bool {
+        let font_paths = [
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+            r"C:\Windows\Fonts\consola.ttf",
+        ];
+        let Some(bytes) = font_paths.iter().find_map(|p| fs::read(p).ok()) else {
+            return false;
+        };
+        let Ok(font) = FontRef::try_from_slice(&bytes) else {
+            return false;
+        };
+        let Some(layer) = self.layers.get_mut(self.active_index) else { return false };
+        let scale = PxScale::from(size_px.max(12.0));
+        let scaled = font.as_scaled(scale);
+        let mut pen_x = start_x;
+        let baseline = start_y + scaled.ascent();
+        for ch in text.chars() {
+            let gid = font.glyph_id(ch);
+            let adv = scaled.h_advance(gid);
+            let glyph = gid.with_scale_and_position(scale, point(pen_x, baseline));
+            if let Some(outlined) = font.outline_glyph(glyph) {
+                let bb = outlined.px_bounds();
+                outlined.draw(|gx, gy, cov| {
+                    let px = bb.min.x as i32 + gx as i32;
+                    let py = bb.min.y as i32 + gy as i32;
+                    if px >= 0 && px < self.width as i32 && py >= 0 && py < self.height as i32 {
+                        let o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                        let sa = cov * (f32::from(color[3]) / 255.0);
+                        let da = f32::from(layer.rgba[o + 3]) / 255.0;
+                        let oa = sa + da * (1.0 - sa);
+                        if oa > 0.001 {
+                            for c in 0..3 {
+                                layer.rgba[o + c] = clamp_u8(
+                                    (f32::from(color[c]) * sa + f32::from(layer.rgba[o + c]) * da * (1.0 - sa)) / oa,
+                                );
+                            }
+                            layer.rgba[o + 3] = clamp_u8(oa * 255.0);
+                        }
+                    }
+                });
+            }
+            pen_x += adv;
+        }
+        true
+    }
+
+    /// Exports an SVG representation of vector shape & Pen path layers.
     pub fn export_svg(&self, path: &Path) -> Result<()> {
         let mut svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
@@ -944,71 +1467,35 @@ impl LayerStack {
         let (cx, cy) = (self.width as f32 * 0.5, self.height as f32 * 0.5);
         let rad = self.width.min(self.height) as f32 * 0.28;
         for layer in &self.layers {
-            if !layer.visible {
-                continue;
-            }
-            if let Some((kind, rgb)) = &layer.shape_meta {
+            if !layer.visible { continue; }
+            if let Some(d) = &layer.svg_path {
+                let _ = writeln!(svg, "  <path d=\"{d}\" fill=\"#f26b21\" stroke=\"#f26b21\" stroke-width=\"2\" opacity=\"{:.2}\"/>", layer.opacity);
+            } else if let Some((kind, rgb)) = &layer.shape_meta {
                 let hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
                 let elem = match kind {
-                    ShapeKind::Rect => format!(
-                        "  <rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n",
-                        cx - rad,
-                        cy - rad * 0.72,
-                        rad * 2.0,
-                        rad * 1.44,
-                        layer.opacity
-                    ),
-                    ShapeKind::RoundedRect { radius } => format!(
-                        "  <rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"{radius:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n",
-                        cx - rad,
-                        cy - rad * 0.72,
-                        rad * 2.0,
-                        rad * 1.44,
-                        layer.opacity
-                    ),
-                    ShapeKind::Ellipse => format!(
-                        "  <circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{rad:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n",
-                        layer.opacity
-                    ),
-                    _ => format!(
-                        "  <!-- Vector layer '{}' -->\n  <circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n",
-                        layer.name,
-                        rad * 0.85,
-                        layer.opacity
-                    ),
+                    ShapeKind::Rect => format!("  <rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n", cx - rad, cy - rad * 0.72, rad * 2.0, rad * 1.44, layer.opacity),
+                    ShapeKind::RoundedRect { radius } => format!("  <rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"{radius:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n", cx - rad, cy - rad * 0.72, rad * 2.0, rad * 1.44, layer.opacity),
+                    ShapeKind::Ellipse => format!("  <circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{rad:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n", layer.opacity),
+                    _ => format!("  <circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill=\"{hex}\" opacity=\"{:.2}\"/>\n", rad * 0.85, layer.opacity),
                 };
                 svg.push_str(&elem);
             }
         }
         svg.push_str("</svg>\n");
-        fs::write(path, svg).map_err(|e| CodecError::Decode {
-            path: path.to_path_buf(),
-            message: e.to_string(),
-        })
+        fs::write(path, svg).map_err(|e| CodecError::Decode { path: path.to_path_buf(), message: e.to_string() })
     }
 
     /// Saves this document losslessly as an `.rpx` directory bundle (`manifest.json` + layer PNGs).
     pub fn save_rpx(&self, rpx_dir: &Path) -> Result<()> {
-        fs::create_dir_all(rpx_dir).map_err(|e| CodecError::Decode {
-            path: rpx_dir.to_path_buf(),
-            message: e.to_string(),
-        })?;
+        fs::create_dir_all(rpx_dir).map_err(|e| CodecError::Decode { path: rpx_dir.to_path_buf(), message: e.to_string() })?;
         let mut manifest_layers = Vec::with_capacity(self.layers.len());
         for (i, l) in self.layers.iter().enumerate() {
             let fname = format!("layer_{i:03}.png");
             let lpath = rpx_dir.join(&fname);
-            let Some(img) = ImageBuffer::<Rgba<u8>, _>::from_raw(self.width, self.height, l.rgba.clone())
-            else {
-                return Err(CodecError::Decode {
-                    path: lpath,
-                    message: "invalid layer buffer".to_owned(),
-                });
+            let Some(img) = ImageBuffer::<Rgba<u8>, _>::from_raw(self.width, self.height, l.rgba.clone()) else {
+                return Err(CodecError::Decode { path: lpath, message: "invalid layer buffer".to_owned() });
             };
-            img.save_with_format(&lpath, ImgFmt::Png)
-                .map_err(|e| CodecError::Decode {
-                    path: lpath,
-                    message: e.to_string(),
-                })?;
+            img.save_with_format(&lpath, ImgFmt::Png).map_err(|e| CodecError::Decode { path: lpath, message: e.to_string() })?;
             manifest_layers.push(RpxLayerMeta {
                 id: l.id,
                 name: l.name.clone(),
@@ -1027,37 +1514,21 @@ impl LayerStack {
             used_ai_or_inpaint: self.used_ai_or_inpaint,
             layers: manifest_layers,
         };
-        let json = serde_json::to_string_pretty(&manifest).map_err(|e| CodecError::Decode {
-            path: rpx_dir.to_path_buf(),
-            message: e.to_string(),
-        })?;
+        let json = serde_json::to_string_pretty(&manifest).map_err(|e| CodecError::Decode { path: rpx_dir.to_path_buf(), message: e.to_string() })?;
         let mpath = rpx_dir.join("manifest.json");
-        fs::write(&mpath, json).map_err(|e| CodecError::Decode {
-            path: mpath,
-            message: e.to_string(),
-        })
+        fs::write(&mpath, json).map_err(|e| CodecError::Decode { path: mpath, message: e.to_string() })
     }
 
     /// Loads a `.rpx` project bundle back into a [`LayerStack`].
     pub fn load_rpx(rpx_dir: &Path) -> Result<Self> {
         let mpath = rpx_dir.join("manifest.json");
-        let raw = fs::read_to_string(&mpath).map_err(|e| CodecError::Decode {
-            path: mpath.clone(),
-            message: e.to_string(),
-        })?;
-        let manifest: RpxManifest =
-            serde_json::from_str(&raw).map_err(|e| CodecError::Decode {
-                path: mpath,
-                message: e.to_string(),
-            })?;
+        let raw = fs::read_to_string(&mpath).map_err(|e| CodecError::Decode { path: mpath.clone(), message: e.to_string() })?;
+        let manifest: RpxManifest = serde_json::from_str(&raw).map_err(|e| CodecError::Decode { path: mpath, message: e.to_string() })?;
         let mut layers = Vec::with_capacity(manifest.layers.len());
         let mut max_id = 1_u64;
         for lm in manifest.layers {
             let lpath = rpx_dir.join(&lm.file);
-            let dyn_img = image::open(&lpath).map_err(|e| CodecError::Decode {
-                path: lpath,
-                message: e.to_string(),
-            })?;
+            let dyn_img = image::open(&lpath).map_err(|e| CodecError::Decode { path: lpath, message: e.to_string() })?;
             let rgba = dyn_img.to_rgba8().into_raw();
             max_id = max_id.max(lm.id + 1);
             layers.push(Layer {
@@ -1070,14 +1541,17 @@ impl LayerStack {
                 rgba,
                 mask: None,
                 shape_meta: None,
+                svg_path: None,
             });
         }
+        let orig = layers.first().map_or_else(Vec::new, |l| l.rgba.clone());
         Ok(Self {
             width: manifest.width,
             height: manifest.height,
             layers,
             active_index: 0,
             selection: None,
+            original_rgba: orig,
             fg_color: [242, 107, 33, 255],
             bg_color: [255, 255, 255, 255],
             used_ai_or_inpaint: manifest.used_ai_or_inpaint,
@@ -1085,6 +1559,46 @@ impl LayerStack {
             undo_stack: VecDeque::new(),
             redo_stack: VecDeque::new(),
         })
+    }
+}
+
+fn draw_line(buf: &mut [u8], w: u32, h: u32, x0: f32, y0: f32, x1: f32, y1: f32, color: [u8; 4], thickness: i32) {
+    let steps = (x1 - x0).hypot(y1 - y0).ceil().max(1.0) as usize;
+    let r = (thickness / 2).max(0);
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let px = (x0 + (x1 - x0) * t).round() as i32;
+        let py = (y0 + (y1 - y0) * t).round() as i32;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let (xx, yy) = (px + dx, py + dy);
+                if xx >= 0 && xx < w as i32 && yy >= 0 && yy < h as i32 {
+                    let o = ((yy as usize) * (w as usize) + (xx as usize)) * 4;
+                    buf[o..o + 4].copy_from_slice(&color);
+                }
+            }
+        }
+    }
+}
+
+fn draw_rect_outline(buf: &mut [u8], w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 4]) {
+    let (lx, rx) = (x0.min(x1), x0.max(x1));
+    let (ty, by) = (y0.min(y1), y0.max(y1));
+    draw_line(buf, w, h, lx as f32, ty as f32, rx as f32, ty as f32, color, 2);
+    draw_line(buf, w, h, lx as f32, by as f32, rx as f32, by as f32, color, 2);
+    draw_line(buf, w, h, lx as f32, ty as f32, lx as f32, by as f32, color, 2);
+    draw_line(buf, w, h, rx as f32, ty as f32, rx as f32, by as f32, color, 2);
+}
+
+fn draw_filled_circle(buf: &mut [u8], w: u32, h: u32, cx: f32, cy: f32, radius: f32, color: [u8; 4]) {
+    let r = radius.ceil() as i32;
+    for py in (cy as i32 - r).max(0)..=(cy as i32 + r).min(h as i32 - 1) {
+        for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w as i32 - 1) {
+            if (px as f32 - cx).hypot(py as f32 - cy) <= radius {
+                let o = ((py as usize) * (w as usize) + (px as usize)) * 4;
+                buf[o..o + 4].copy_from_slice(&color);
+            }
+        }
     }
 }
 
@@ -1134,10 +1648,7 @@ pub struct PsdInspection {
 pub fn inspect_psd_bytes(bytes: &[u8]) -> Result<PsdInspection> {
     let dummy = Path::new("document.psd");
     if bytes.len() < 26 || &bytes[0..4] != b"8BPS" {
-        return Err(CodecError::Decode {
-            path: dummy.to_path_buf(),
-            message: "Invalid PSD signature (expected 8BPS)".to_owned(),
-        });
+        return Err(CodecError::Decode { path: dummy.to_path_buf(), message: "Invalid PSD signature (expected 8BPS)".to_owned() });
     }
     let version = u16::from_be_bytes([bytes[4], bytes[5]]);
     let channels = u16::from_be_bytes([bytes[12], bytes[13]]);
@@ -1146,141 +1657,39 @@ pub fn inspect_psd_bytes(bytes: &[u8]) -> Result<PsdInspection> {
     let depth = u16::from_be_bytes([bytes[22], bytes[23]]);
     let mode_num = u16::from_be_bytes([bytes[24], bytes[25]]);
     let color_mode = match mode_num {
-        0 => "Bitmap",
-        1 => "Grayscale",
-        2 => "Indexed",
-        3 => "RGB",
-        4 => "CMYK",
-        7 => "Multichannel",
-        8 => "Duotone",
-        9 => "Lab",
-        _ => "Unknown",
+        0 => "Bitmap", 1 => "Grayscale", 2 => "Indexed", 3 => "RGB", 4 => "CMYK",
+        7 => "Multichannel", 8 => "Duotone", 9 => "Lab", _ => "Unknown",
     };
     let mut unsupported = Vec::new();
-    if version != 1 {
-        unsupported.push("PSB (Large Document Format v2) preview-only".to_owned());
-    }
-    if depth != 8 {
-        unsupported.push(format!("{depth}-bit depth flattened to 8-bit on preview"));
-    }
-    if mode_num != 3 {
-        unsupported.push(format!("Color mode '{color_mode}' has partial fidelity"));
-    }
+    if version != 1 { unsupported.push("PSB (Large Document Format v2) preview-only".to_owned()); }
+    if depth != 8 { unsupported.push(format!("{depth}-bit depth flattened to 8-bit on preview")); }
+    if mode_num != 3 { unsupported.push(format!("Color mode '{color_mode}' has partial fidelity")); }
     let mut layer_count = 0_usize;
-    let layer_names = Vec::new();
-    // Skip Color Mode Data + Image Resources safely to read Layer Count
     if bytes.len() > 34 {
         let cm_len = u32::from_be_bytes([bytes[26], bytes[27], bytes[28], bytes[29]]) as usize;
         let ir_off = 30_usize.saturating_add(cm_len);
         if ir_off + 4 <= bytes.len() {
-            let ir_len = u32::from_be_bytes([
-                bytes[ir_off],
-                bytes[ir_off + 1],
-                bytes[ir_off + 2],
-                bytes[ir_off + 3],
-            ]) as usize;
+            let ir_len = u32::from_be_bytes([bytes[ir_off], bytes[ir_off + 1], bytes[ir_off + 2], bytes[ir_off + 3]]) as usize;
             let lm_off = ir_off.saturating_add(4).saturating_add(ir_len);
             if lm_off + 10 <= bytes.len() {
-                let raw_cnt = i16::from_be_bytes([bytes[lm_off + 8], bytes[lm_off + 9]]);
-                layer_count = usize::from(raw_cnt.unsigned_abs());
+                layer_count = usize::from(i16::from_be_bytes([bytes[lm_off + 8], bytes[lm_off + 9]]).unsigned_abs());
                 if layer_count > 0 {
-                    unsupported.push(
-                        "PSD layer styles, smart objects & adjustment layers are read-only metadata"
-                            .to_owned(),
-                    );
+                    unsupported.push("PSD layer styles, smart objects & adjustment layers are read-only metadata".to_owned());
                 }
             }
         }
     }
-    Ok(PsdInspection {
-        width,
-        height,
-        channels,
-        depth,
-        color_mode,
-        layer_count,
-        layer_names,
-        unsupported_notes: unsupported,
-    })
+    Ok(PsdInspection { width, height, channels, depth, color_mode, layer_count, layer_names: Vec::new(), unsupported_notes: unsupported })
 }
 
 /// Writes a valid pure-Rust single-image PDF 1.4 file (JPEG DCTDecode XObject).
 pub fn export_image_pdf(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<()> {
     let Some(buf) = ImageBuffer::<Rgba<u8>, _>::from_raw(width, height, rgba.to_vec()) else {
-        return Err(CodecError::Decode {
-            path: path.to_path_buf(),
-            message: "invalid RGBA buffer".to_owned(),
-        });
+        return Err(CodecError::Decode { path: path.to_path_buf(), message: "invalid RGBA buffer".to_owned() });
     };
     let mut jpeg = Vec::new();
     let mut cursor = std::io::Cursor::new(&mut jpeg);
-    DynamicImage::ImageRgba8(buf)
-        .to_rgb8()
-        .write_to(&mut cursor, ImgFmt::Jpeg)
-        .map_err(|e| CodecError::Decode {
-            path: path.to_path_buf(),
-            message: e.to_string(),
-        })?;
-    let mut pdf = Vec::new();
-    let mut offsets = Vec::new();
-    pdf.extend_from_slice(b"%PDF-1.4\n");
-
-    let push_obj = |pdf: &mut Vec<u8>, offsets: &mut Vec<usize>, num: u32, body: &[u8]| {
-        offsets.push(pdf.len());
-        let _ = pdf.extend_from_slice(format!("{num} 0 obj\n").as_bytes());
-        pdf.extend_from_slice(body);
-        pdf.extend_from_slice(b"\nendobj\n");
-    };
-
-    push_obj(&mut pdf, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
-    push_obj(&mut pdf, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    let page_dict = format!(
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>"
-    );
-    push_obj(&mut pdf, &mut offsets, 3, page_dict.as_bytes());
-
-    offsets.push(pdf.len());
-    let img_hdr = format!(
-        "4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
-        jpeg.len()
-    );
-    pdf.extend_from_slice(img_hdr.as_bytes());
-    pdf.extend_from_slice(&jpeg);
-    pdf.extend_from_slice(b"\nendstream\nendobj\n");
-
-    let content = format!("q {width} 0 0 {height} 0 0 cm /Im0 Do Q");
-    let c_obj = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
-    push_obj(&mut pdf, &mut offsets, 5, c_obj.as_bytes());
-
-    let xref_pos = pdf.len();
-    let _ = pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
-    for off in &offsets {
-        let _ = pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
-    }
-    let mut trailer = String::new();
-    let _ = write!(
-        trailer,
-        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
-        offsets.len() + 1
-    );
-    pdf.extend_from_slice(trailer.as_bytes());
-    fs::write(path, pdf).map_err(|e| CodecError::Decode {
-        path: path.to_path_buf(),
-        message: e.to_string(),
-    })
-}
-
-/// Writes a valid pure-Rust multi-line plain-text Forensic Report PDF 1.4 file.
-pub fn export_text_report_pdf(path: &Path, title: &str, report_text: &str) -> Result<()> {
-    let mut stream = String::from("BT\n/F1 12 Tf\n40 760 Td\n");
-    let safe_title = pdf_escape(title);
-    let _ = writeln!(stream, "({safe_title}) Tj\n/F1 8 Tf\n0 -20 Td\n11 TL");
-    for line in report_text.lines().take(62) {
-        let truncated: String = line.chars().take(102).collect();
-        let _ = writeln!(stream, "({}) Tj T*", pdf_escape(&truncated));
-    }
-    stream.push_str("ET\n");
-
+    DynamicImage::ImageRgba8(buf).to_rgb8().write_to(&mut cursor, ImgFmt::Jpeg).map_err(|e| CodecError::Decode { path: path.to_path_buf(), message: e.to_string() })?;
     let mut pdf = Vec::new();
     let mut offsets = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.4\n");
@@ -1292,37 +1701,51 @@ pub fn export_text_report_pdf(path: &Path, title: &str, report_text: &str) -> Re
     };
     push_obj(&mut pdf, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
     push_obj(&mut pdf, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    push_obj(
-        &mut pdf,
-        &mut offsets,
-        3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    );
-    push_obj(
-        &mut pdf,
-        &mut offsets,
-        4,
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
-    );
-    let c_body = format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len());
-    push_obj(&mut pdf, &mut offsets, 5, c_body.as_bytes());
-
+    let page_dict = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+    push_obj(&mut pdf, &mut offsets, 3, page_dict.as_bytes());
+    offsets.push(pdf.len());
+    pdf.extend_from_slice(format!("4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n", jpeg.len()).as_bytes());
+    pdf.extend_from_slice(&jpeg);
+    pdf.extend_from_slice(b"\nendstream\nendobj\n");
+    let content = format!("q {width} 0 0 {height} 0 0 cm /Im0 Do Q");
+    let c_obj = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
+    push_obj(&mut pdf, &mut offsets, 5, c_obj.as_bytes());
     let xref_pos = pdf.len();
     pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
-    for off in &offsets {
-        pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    for off in &offsets { pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes()); }
+    pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len() + 1).as_bytes());
+    fs::write(path, pdf).map_err(|e| CodecError::Decode { path: path.to_path_buf(), message: e.to_string() })
+}
+
+/// Writes a valid pure-Rust multi-line plain-text Forensic Report PDF 1.4 file.
+pub fn export_text_report_pdf(path: &Path, title: &str, report_text: &str) -> Result<()> {
+    let mut stream = String::from("BT\n/F1 12 Tf\n40 760 Td\n");
+    let _ = writeln!(stream, "({}) Tj\n/F1 8 Tf\n0 -20 Td\n11 TL", pdf_escape(title));
+    for line in report_text.lines().take(62) {
+        let truncated: String = line.chars().take(102).collect();
+        let _ = writeln!(stream, "({}) Tj T*", pdf_escape(&truncated));
     }
-    pdf.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
-            offsets.len() + 1
-        )
-        .as_bytes(),
-    );
-    fs::write(path, pdf).map_err(|e| CodecError::Decode {
-        path: path.to_path_buf(),
-        message: e.to_string(),
-    })
+    stream.push_str("ET\n");
+    let mut pdf = Vec::new();
+    let mut offsets = Vec::new();
+    pdf.extend_from_slice(b"%PDF-1.4\n");
+    let push_obj = |pdf: &mut Vec<u8>, offsets: &mut Vec<usize>, num: u32, body: &[u8]| {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{num} 0 obj\n").as_bytes());
+        pdf.extend_from_slice(body);
+        pdf.extend_from_slice(b"\nendobj\n");
+    };
+    push_obj(&mut pdf, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
+    push_obj(&mut pdf, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    push_obj(&mut pdf, &mut offsets, 3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
+    push_obj(&mut pdf, &mut offsets, 4, b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    let c_body = format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len());
+    push_obj(&mut pdf, &mut offsets, 5, c_body.as_bytes());
+    let xref_pos = pdf.len();
+    pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
+    for off in &offsets { pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes()); }
+    pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len() + 1).as_bytes());
+    fs::write(path, pdf).map_err(|e| CodecError::Decode { path: path.to_path_buf(), message: e.to_string() })
 }
 
 fn pdf_escape(s: &str) -> String {
@@ -1340,9 +1763,7 @@ fn pdf_escape(s: &str) -> String {
 }
 
 #[inline]
-fn clamp_u8(v: f32) -> u8 {
-    v.round().clamp(0.0, 255.0) as u8
-}
+fn clamp_u8(v: f32) -> u8 { v.round().clamp(0.0, 255.0) as u8 }
 
 #[cfg(test)]
 mod tests {
@@ -1351,9 +1772,7 @@ mod tests {
     #[test]
     fn all_27_blend_modes_roundtrip_and_multiply() {
         assert_eq!(BLEND_MODE_NAMES.len(), 27);
-        for i in 0..27 {
-            assert_eq!(blend_mode_to_index(blend_mode_from_index(i)), i);
-        }
+        for i in 0..27 { assert_eq!(blend_mode_to_index(blend_mode_from_index(i)), i); }
         let m = blend_rgb((0.5, 0.5, 0.5), (0.5, 0.5, 0.5), BlendMode::Multiply, 0);
         assert!((m.0 - 0.25).abs() < 0.001);
         let d = blend_rgb((0.8, 0.2, 0.4), (0.3, 0.7, 0.4), BlendMode::Difference, 0);
@@ -1361,17 +1780,44 @@ mod tests {
     }
 
     #[test]
-    fn layers_undo_redo_and_magic_wand() {
-        let mut stack = LayerStack::from_background(8, 8, vec![120, 120, 120, 255].repeat(64));
+    fn interactive_tools_work_for_real() {
+        let mut stack = LayerStack::from_background(32, 32, vec![120, 120, 120, 255].repeat(32 * 32));
+        // Stroke segment leaves no gap
         stack.push_undo("Brush");
-        stack.stamp_dab(4.0, 4.0, 2.0, 0.8, 1.0, [255, 0, 0, 255], false);
-        assert_eq!(stack.layers[0].rgba[(4 * 8 + 4) * 4], 255);
+        stack.stroke_segment(2.0, 10.0, 20.0, 10.0, 2.0, 0.9, 1.0, [255, 0, 0, 255], false, false);
+        assert_eq!(stack.layers[0].rgba[(10 * 32 + 12) * 4], 255);
+        // History brush restores original pixel
+        stack.history_brush_dab(12.0, 10.0, 3.0, 1.0);
+        assert!(stack.layers[0].rgba[(10 * 32 + 12) * 4] < 160);
+        // Clone stamp copies pixel
+        stack.clone_dab(25.0, 25.0, 5.0, 10.0, 2.0, 1.0);
+        assert!(stack.layers[0].rgba[(25 * 32 + 25) * 4] > 200);
+        // Marquee + Lasso + Invert
+        stack.select_marquee(2, 2, 10, 10, 0);
+        assert!(stack.selection.as_ref().is_some_and(|s| s[5 * 32 + 5] == 255));
+        stack.invert_selection();
+        assert!(stack.selection.as_ref().is_some_and(|s| s[5 * 32 + 5] == 0));
+        stack.select_polygon(&[(2.0, 2.0), (14.0, 2.0), (8.0, 14.0)]);
+        assert!(stack.selection.as_ref().is_some_and(|s| s[5 * 32 + 8] == 255));
+        // Move layer
+        stack.translate_active_layer(2, 0);
+        // Crop all layers + Undo restores exact dimensions
+        assert!(stack.crop_all_layers(0, 0, 16, 16));
+        assert_eq!((stack.width, stack.height), (16, 16));
         assert!(stack.undo().is_some());
-        assert_eq!(stack.layers[0].rgba[(4 * 8 + 4) * 4], 120);
-        assert!(stack.redo().is_some());
-        assert_eq!(stack.layers[0].rgba[(4 * 8 + 4) * 4], 255);
-        let count = stack.select_magic_wand(0, 0, 5);
-        assert!(count > 30);
+        assert_eq!((stack.width, stack.height), (32, 32));
+        // Pathfinder top 2 layers
+        stack.add_layer("Shape A");
+        stack.draw_shape_bbox(ShapeKind::Rect, 2, 2, 14, 14, [255, 0, 0, 255]);
+        stack.add_layer("Shape B");
+        stack.draw_shape_bbox(ShapeKind::Rect, 8, 8, 20, 20, [0, 0, 255, 255]);
+        assert!(stack.apply_pathfinder_top_two(PathfinderOp::Subtract));
+        // Pen path stroke
+        stack.stroke_pen_path(&[(2.0, 2.0), (20.0, 20.0)], [0, 255, 0, 255], 2);
+        assert!(stack.layers.last().and_then(|l| l.svg_path.as_ref()).is_some());
+        // Flood fill / Magic erase
+        let n = stack.flood_fill_or_erase(0, 0, 5, [0, 0, 0, 0], true);
+        assert!(n > 0);
     }
 
     #[test]
@@ -1386,7 +1832,7 @@ mod tests {
 
     #[test]
     fn rpx_save_load_and_pdf_export_work() {
-        let dir = std::env::temp_dir().join("rustyphotos_rpx_unit_test");
+        let dir = std::env::temp_dir().join("rustyphotos_rpx_unit_test_v2");
         let _ = fs::remove_dir_all(&dir);
         let stack = LayerStack::from_background(4, 4, vec![200, 100, 50, 255].repeat(16));
         stack.save_rpx(&dir).expect("save_rpx");
@@ -1395,8 +1841,7 @@ mod tests {
         assert_eq!(loaded.layers.len(), 1);
         let pdf = dir.join("out.pdf");
         export_image_pdf(&pdf, 4, 4, &loaded.composite_rgba()).expect("export_pdf");
-        let raw = fs::read(&pdf).expect("read pdf");
-        assert!(raw.starts_with(b"%PDF-1.4"));
+        assert!(fs::read(&pdf).expect("read").starts_with(b"%PDF-1.4"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1412,8 +1857,6 @@ mod tests {
         fake[22..24].copy_from_slice(&8_u16.to_be_bytes());
         fake[24..26].copy_from_slice(&3_u16.to_be_bytes());
         let info = inspect_psd_bytes(&fake).expect("psd");
-        assert_eq!(info.width, 1920);
-        assert_eq!(info.height, 1080);
-        assert_eq!(info.color_mode, "RGB");
+        assert_eq!((info.width, info.height, info.color_mode), (1920, 1080, "RGB"));
     }
 }
