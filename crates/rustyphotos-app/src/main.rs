@@ -303,10 +303,14 @@ fn apply_forensic_to_ui(ui: &MainWindow, r: &ForensicReport) {
         "{:.3} / 8.000 bits/B",
         r.shannon_entropy
     )));
+    #[allow(clippy::cast_possible_truncation)]
+    let ent_ratio = (r.shannon_entropy / 8.0).clamp(0.0, 1.0) as f32;
+    ui.set_forensic_entropy_ratio(ent_ratio);
+    ui.set_forensic_trailing_clean(r.trailing_bytes == 0);
     let trailing = if r.trailing_bytes > 0 {
-        format!("{} bytes  (APPENDED!)", r.trailing_bytes)
+        format!("{} bytes appended", r.trailing_bytes)
     } else {
-        "0 bytes (clean)".to_owned()
+        "Clean · 0 bytes".to_owned()
     };
     ui.set_forensic_trailing(SharedString::from(trailing));
     ui.set_forensic_markers(SharedString::from(if r.markers_found.is_empty() {

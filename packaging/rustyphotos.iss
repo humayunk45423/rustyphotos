@@ -3,7 +3,7 @@
 ; Non-negotiable: Per-user install by default; never hijack file associations silently.
 
 #define AppName "RustyPhotos"
-#define AppVersion "1.4.0"
+#define AppVersion "1.5.0"
 #define AppPublisher "Humayoun Kobir"
 #define AppURL "https://github.com/humayunk45423/rustyphotos"
 #define AppExeName "rustyphotos.exe"

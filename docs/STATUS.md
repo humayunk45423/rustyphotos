@@ -1,7 +1,13 @@
 # RustyPhotos Project Status
 
 **Last updated:** 2026-12-29  
-**Current Release:** `v1.4.0` (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.3.1` archived on Releases)
+**Current Release:** `v1.5.0` (`v1.0.0`–`v1.4.0` archived on Releases)
+
+## Shipped in `v1.5.0`
+- [x] **Two-column Windows 11 `Settings` modal** (prototyped in Stitch): nav rail (`Appearance`, `Viewer`, `Performance`, `Privacy`, `About & Updates`), live theme/accent mini-preview card, native animated `ToggleSwitch` controls
+- [x] **Visual Forensic Inspector upgrades**: unified integrity card, Trailing Bytes status pill (`Clean · 0 bytes`), color-coded Shannon Entropy bar gauge, `12px` Consolas hashes/dumps
+- [x] **Gallery count pill badges** & refined Stitch Fluent 2 tonal neutrals (`#121214` / `#18181b` / `#222226` / `#323238` / `#f66018`)
+- [x] Keeps `v1.4.0` 83–102 ms instant launch, zero black toast, maximized-`Gallery` fix, exact original logo everywhere
 
 ## Shipped in `v1.4.0`
 - [x] **83–102 ms instant launch** (`winit` + `software` default renderer, parallel `<= 2560px` display downscale, lazy full-res on zoom > `1.5×`, `180 ms` thumbnail yield) — down from `1,316–1,439 ms` on `femtovg-wgpu`

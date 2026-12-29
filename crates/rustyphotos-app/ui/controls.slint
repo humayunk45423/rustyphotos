@@ -7,39 +7,44 @@ export global Theme {
     in-out property <bool> dark: true;
     in-out property <int> accent-preset: 0; // 0=Rust Orange, 1=Windows Blue, 2=Emerald, 3=Violet, 4=Graphite
 
-    out property <color> canvas-bg: dark ? #131315 : #f3f3f5;
-    out property <color> surface-bg: dark ? #1e1e21 : #fbfbfc;
-    out property <color> card-bg: dark ? #27272b : #ffffff;
-    out property <color> hover-bg: dark ? #323238 : #ececef;
-    out property <color> pressed-bg: dark ? #3c3c44 : #e0e0e5;
-    out property <color> border-subtle: dark ? #34343a : #e0e0e6;
+    out property <color> canvas-bg: dark ? #121214 : #f4f4f5;
+    out property <color> surface-bg: dark ? #18181b : #fafafa;
+    out property <color> card-bg: dark ? #222226 : #ffffff;
+    out property <color> hover-bg: dark ? #2a2a2f : #ececef;
+    out property <color> pressed-bg: dark ? #333339 : #e0e0e5;
+    out property <color> border-subtle: dark ? #323238 : #e0e0e6;
     out property <color> border-strong: dark ? #484852 : #c8c8d0;
-    out property <color> text-primary: dark ? #f5f5f7 : #16161a;
-    out property <color> text-muted: dark ? #a4a4ad : #5d5d66;
+    out property <color> text-primary: dark ? #f4f4f5 : #18181b;
+    out property <color> text-muted: dark ? #a1a1aa : #52525b;
+
+    out property <color> success: dark ? #22c55e : #15803d;
+    out property <color> success-soft: dark ? #143622 : #dcfce7;
+    out property <color> warning: dark ? #f59e0b : #b45309;
+    out property <color> danger-soft: dark ? #3b1d1f : #fdecec;
 
     out property <color> accent: accent-preset == 0
-        ? (dark ? #f5822a : #c94e14)
+        ? (dark ? #f66018 : #c94e14)
         : (accent-preset == 1
             ? (dark ? #4cc2ff : #0067c0)
             : (accent-preset == 2
-                ? (dark ? #3ccf91 : #0f8a57)
+                ? (dark ? #10b981 : #0f8a57)
                 : (accent-preset == 3
                     ? (dark ? #a78bfa : #6d28d9)
                     : (dark ? #c2c2cc : #3b3b44))));
 
     out property <color> accent-soft: accent-preset == 0
-        ? (dark ? #382113 : #fcece2)
+        ? (dark ? #361d10 : #fcece2)
         : (accent-preset == 1
             ? (dark ? #163042 : #e6f2fc)
             : (accent-preset == 2
-                ? (dark ? #143326 : #e4f7ee)
+                ? (dark ? #123328 : #e4f7ee)
                 : (accent-preset == 3
                     ? (dark ? #261d40 : #f0ebfc)
                     : (dark ? #2c2c33 : #ececf0))));
 
     out property <color> accent-text: (accent-preset == 0 && !dark) || (accent-preset == 1 && !dark) || (accent-preset == 2 && !dark) || (accent-preset == 3 && !dark) || (accent-preset == 4 && !dark)
         ? #ffffff
-        : (accent-preset == 0 ? #140903 : #0b0b0e);
+        : (accent-preset == 0 ? #1c0800 : #0b0b0e);
 
     out property <color> danger: #e5484d;
     out property <color> heart-active: #ff5c8a;
@@ -316,6 +321,92 @@ export component ChipBtn inherits Rectangle {
 
     touch := TouchArea {
         accessible-role: button;
+        accessible-label: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ToggleSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: checked ? Theme.accent : (Theme.dark ? #333339 : #d4d4d8);
+    border-width: 1px;
+    border-color: checked ? Theme.accent : Theme.border-strong;
+
+    animate background { duration: 100ms; easing: ease-out; }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        y: (parent.height - self.height) / 2;
+        x: checked ? parent.width - self.width - 4px : 4px;
+        background: checked ? Theme.accent-text : (Theme.dark ? #f4f4f5 : #ffffff);
+
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+
+    TouchArea {
+        accessible-role: switch;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component SettingsNavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 8px;
+    background: selected
+        ? Theme.card-bg
+        : (touch.has-hover ? Theme.hover-bg : transparent);
+
+    animate background { duration: 90ms; easing: ease-out; }
+
+    if selected : Rectangle {
+        x: 0px;
+        y: 8px;
+        width: 3px;
+        height: 20px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        VectorIcon {
+            kind: root.icon;
+            icon-size: 16px;
+            y: (parent.height - self.height) / 2;
+            icon-color: selected ? Theme.accent : Theme.text-muted;
+        }
+        Text {
+            text: root.label;
+            font-family: "Segoe UI Variable Text";
+            font-size: 13px;
+            font-weight: selected ? 600 : 400;
+            color: selected ? Theme.text-primary : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        accessible-role: tab;
         accessible-label: root.label;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }

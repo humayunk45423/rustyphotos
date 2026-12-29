@@ -3,6 +3,19 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-29
+
+### Added
+- **Two-column Windows 11 `Settings` modal** (designed in Stitch): left navigation rail (`Appearance`, `Viewer`, `Performance`, `Privacy`, `About & Updates`) with active Rust Orange indicator, spacious right pane, **live mini-preview card** reflecting the active Theme & Accent preset in real time, and animated native **`ToggleSwitch`** controls for Filmstrip, Loop Folder, and Confirm Delete.
+- **Visual Forensic Inspector upgrades (`Inspector → Advanced`):**
+  - Unified integrity card with **Magic Signature & MIME**, green/red **Trailing Bytes status pill** (`Clean · 0 bytes` vs `N bytes appended`), and a **visual Shannon Entropy bar gauge** (color-coded green / amber / Rust Orange).
+  - Bumped `SHA-256`, `BLAKE3`, Container Structure, Embedded Text, and Raw EXIF blocks to crisp **`12px` `Consolas`**.
+- **Explorer Gallery group count pill badges:** crisp rounded item-count badges beside each group header.
+
+### Changed
+- Adopted refined **Stitch Fluent 2 tonal neutrals** (`#121214` canvas, `#18181b` surface, `#222226` card, `#323238` hairline border, `#f66018` Rust Orange accent, plus semantic green/amber/danger tokens) across Dark and Light modes.
+- Added crisp vector icons (`palette`, `bolt`, `shield`) for the Settings navigation rail.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

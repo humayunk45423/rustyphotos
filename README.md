@@ -1,6 +1,6 @@
 # RustyPhotos
 
-> **Status:** `v1.4.0` — 83–102 ms instant-launch Windows 11 Fluent 2 photo viewer, Explorer-grade Gallery (Sort/Group/Filter/Rename), live non-destructive editor, DFIR/CTF forensic Inspector, Settings modal with accent presets, and SHA-256-verified GitHub self-updater.
+> **Status:** `v1.5.0` — Stitch-refined Windows 11 Fluent 2 UI with two-column Settings modal + live theme preview, visual Forensic entropy gauge & integrity pills, 83–102 ms instant open, Explorer-grade Gallery, non-destructive editor, and SHA-256-verified GitHub self-updater.
 
 Fast, offline-first, open-source photo viewer, library, non-destructive editor, vector studio, and memories/video app for Windows — written in Rust.
 

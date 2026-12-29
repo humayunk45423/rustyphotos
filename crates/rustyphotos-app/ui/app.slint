@@ -4,7 +4,7 @@
 
 import { ScrollView, Palette } from "std-widgets.slint";
 import { VectorIcon } from "icons.slint";
-import { Theme, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn } from "controls.slint";
+import { Theme, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn, ToggleSwitch, SettingsNavItem } from "controls.slint";
 
 export struct ThumbItem {
     index: int,
@@ -53,6 +53,7 @@ export component MainWindow inherits Window {
     in-out property <int> info-tab: 0;              // 0=General, 1=Advanced
     in-out property <bool> show-info: false;
     in-out property <bool> show-settings: false;
+    in-out property <int> settings-tab: 0;          // 0=Appearance, 1=Viewer, 2=Performance, 3=Privacy, 4=About
     in-out property <bool> show-rename: false;
     in-out property <bool> show-gallery-filters: false;
     in-out property <bool> slideshow-active: false;
@@ -67,7 +68,7 @@ export component MainWindow inherits Window {
 
     // About & Manual GitHub Self-Updater state
     in-out property <bool> show-updates: false;
-    in-out property <string> app-version: "1.4.0";
+    in-out property <string> app-version: "1.5.0";
     in-out property <int> update-phase: 0; // 0=idle, 1=checking, 2=uptodate, 3=available, 4=downloading, 5=ready, 6=error
     in-out property <string> update-status: "Offline by default. Click below to check GitHub Releases.";
     in-out property <string> update-new-version: "";
@@ -119,7 +120,9 @@ export component MainWindow inherits Window {
     in-out property <string> forensic-sha256: "—";
     in-out property <string> forensic-blake3: "—";
     in-out property <string> forensic-entropy: "—";
-    in-out property <string> forensic-trailing: "0 bytes";
+    in-out property <float> forensic-entropy-ratio: 0.0;
+    in-out property <string> forensic-trailing: "Clean · 0 bytes";
+    in-out property <bool> forensic-trailing-clean: true;
     in-out property <string> forensic-markers: "—";
     in-out property <string> forensic-hex: "";
     in-out property <string> forensic-structure: "";
@@ -818,11 +821,26 @@ export component MainWindow inherits Window {
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
                                         }
-                                        Text {
-                                            text: grp.count + " items";
-                                            font-size: 12px;
-                                            color: Theme.text-muted;
-                                            vertical-alignment: center;
+                                        Rectangle {
+                                            height: 22px;
+                                            min-width: 28px;
+                                            border-radius: 11px;
+                                            y: (parent.height - self.height) / 2;
+                                            background: Theme.card-bg;
+                                            border-width: 1px;
+                                            border-color: Theme.border-subtle;
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 8px;
+                                                alignment: center;
+                                                Text {
+                                                    text: grp.count + "";
+                                                    font-size: 11px;
+                                                    font-weight: 600;
+                                                    color: Theme.text-muted;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
                                         }
                                         Rectangle { horizontal-stretch: 1; background: transparent; }
                                     }
@@ -1595,13 +1613,80 @@ export component MainWindow inherits Window {
                                             clicked => { root.copy-forensic-report(); }
                                         }
 
-                                        InfoRow { label: "Magic Signature & MIME"; value: root.forensic-magic; }
-                                        HorizontalLayout {
-                                            spacing: 12px;
-                                            InfoRow { horizontal-stretch: 1; label: "Shannon Entropy"; value: root.forensic-entropy; }
-                                            InfoRow { horizontal-stretch: 1; label: "Trailing Bytes"; value: root.forensic-trailing; }
+                                        // Magic Signature & Integrity Pills (Stitch v1.5.0)
+                                        Rectangle {
+                                            border-radius: 10px;
+                                            background: Theme.card-bg;
+                                            border-width: 1px;
+                                            border-color: Theme.border-subtle;
+                                            VerticalLayout {
+                                                padding: 12px;
+                                                spacing: 10px;
+
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 2px;
+                                                        Text { text: "Magic Signature"; font-size: 11px; color: Theme.text-muted; }
+                                                        Text { text: root.forensic-magic; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                                    }
+                                                    Rectangle {
+                                                        height: 24px;
+                                                        border-radius: 12px;
+                                                        y: (parent.height - self.height) / 2;
+                                                        background: root.forensic-trailing-clean ? Theme.success-soft : Theme.danger-soft;
+                                                        border-width: 1px;
+                                                        border-color: root.forensic-trailing-clean ? Theme.success : Theme.danger;
+                                                        HorizontalLayout {
+                                                            padding-left: 10px;
+                                                            padding-right: 10px;
+                                                            alignment: center;
+                                                            Text {
+                                                                text: root.forensic-trailing;
+                                                                font-size: 11px;
+                                                                font-weight: 600;
+                                                                color: root.forensic-trailing-clean ? Theme.success : Theme.danger;
+                                                                vertical-alignment: center;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Visual Shannon Entropy Gauge Bar
+                                                VerticalLayout {
+                                                    spacing: 5px;
+                                                    HorizontalLayout {
+                                                        Text { text: "Shannon Entropy"; font-size: 11px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                                        Text {
+                                                            text: root.forensic-entropy;
+                                                            font-family: "Consolas";
+                                                            font-size: 12px;
+                                                            font-weight: 600;
+                                                            color: Theme.text-primary;
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        height: 8px;
+                                                        border-radius: 4px;
+                                                        background: Theme.dark ? #333339 : #e4e4e7;
+                                                        clip: true;
+                                                        Rectangle {
+                                                            x: 0;
+                                                            height: parent.height;
+                                                            width: parent.width * Math.clamp(root.forensic-entropy-ratio, 0.0, 1.0);
+                                                            border-radius: 4px;
+                                                            background: root.forensic-entropy-ratio > 0.96
+                                                                ? Theme.accent
+                                                                : (root.forensic-entropy-ratio > 0.87 ? Theme.warning : Theme.success);
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle { height: 1px; background: Theme.border-subtle; }
+                                                InfoRow { label: "Detected Markers"; value: root.forensic-markers; }
+                                            }
                                         }
-                                        InfoRow { label: "Detected Markers"; value: root.forensic-markers; }
 
                                         // SHA-256 with Copy button
                                         VerticalLayout {
@@ -1621,7 +1706,7 @@ export component MainWindow inherits Window {
                                                     padding: 10px;
                                                     Text {
                                                         text: root.forensic-sha256;
-                                                        font-family: "Consolas"; font-size: 11.5px;
+                                                        font-family: "Consolas"; font-size: 12px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
@@ -1646,7 +1731,7 @@ export component MainWindow inherits Window {
                                                     padding: 10px;
                                                     Text {
                                                         text: root.forensic-blake3;
-                                                        font-family: "Consolas"; font-size: 11.5px;
+                                                        font-family: "Consolas"; font-size: 12px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
@@ -1680,7 +1765,7 @@ export component MainWindow inherits Window {
                                                     padding: 10px;
                                                     Text {
                                                         text: root.forensic-structure;
-                                                        font-family: "Consolas"; font-size: 11.5px;
+                                                        font-family: "Consolas"; font-size: 12px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
@@ -1697,7 +1782,7 @@ export component MainWindow inherits Window {
                                                     padding: 10px;
                                                     Text {
                                                         text: root.forensic-text;
-                                                        font-family: "Consolas"; font-size: 11.5px;
+                                                        font-family: "Consolas"; font-size: 12px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
@@ -1714,7 +1799,7 @@ export component MainWindow inherits Window {
                                                     padding: 10px;
                                                     Text {
                                                         text: root.forensic-raw-exif;
-                                                        font-family: "Consolas"; font-size: 11.5px;
+                                                        font-family: "Consolas"; font-size: 12px;
                                                         color: Theme.text-primary; wrap: word-wrap;
                                                     }
                                                 }
@@ -1858,16 +1943,17 @@ export component MainWindow inherits Window {
         }
     }
 
-    // ─────────────────── Dedicated Settings Modal ───────────────────
+    // ─────────────────── Two-Column Windows 11 Settings Modal (Stitch v1.5.0) ───────────────────
     if root.show-settings : Rectangle {
-        background: #00000066;
+        background: #00000077;
 
         TouchArea { clicked => { root.show-settings = false; } }
 
         Rectangle {
-            width: 590px;
-            height: 600px;
-            border-radius: 12px;
+            width: 800px;
+            height: 560px;
+            border-radius: 16px;
+            clip: true;
             background: Theme.surface-bg;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -1876,232 +1962,442 @@ export component MainWindow inherits Window {
 
             TouchArea {} // Swallow clicks inside modal
 
-            VerticalLayout {
-                padding: 22px;
-                spacing: 14px;
+            HorizontalLayout {
+                // Left Navigation Rail
+                Rectangle {
+                    width: 212px;
+                    background: Theme.canvas-bg;
 
-                // Header
-                HorizontalLayout {
-                    spacing: 10px;
-                    Image {
-                        source: @image-url("../../../assets/logo-64.png");
-                        width: 34px; height: 34px;
-                        y: (parent.height - self.height) / 2;
-                    }
+                    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border-subtle; }
+
                     VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        Text {
-                            text: "Settings";
-                            font-family: "Segoe UI Variable Display";
-                            font-size: 20px; font-weight: 600;
-                            color: Theme.text-primary;
+                        padding: 14px;
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-bottom: 10px;
+                            spacing: 10px;
+                            Image {
+                                source: @image-url("../../../assets/logo-64.png");
+                                width: 28px; height: 28px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: "Settings";
+                                font-family: "Segoe UI Variable Display";
+                                font-size: 18px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
                         }
+
+                        SettingsNavItem { icon: "palette"; label: "Appearance"; selected: root.settings-tab == 0; clicked => { root.settings-tab = 0; } }
+                        SettingsNavItem { icon: "image"; label: "Viewer"; selected: root.settings-tab == 1; clicked => { root.settings-tab = 1; } }
+                        SettingsNavItem { icon: "bolt"; label: "Performance"; selected: root.settings-tab == 2; clicked => { root.settings-tab = 2; } }
+                        SettingsNavItem { icon: "shield"; label: "Privacy"; selected: root.settings-tab == 3; clicked => { root.settings-tab = 3; } }
+                        SettingsNavItem { icon: "info"; label: "About & Updates"; selected: root.settings-tab == 4; clicked => { root.settings-tab = 4; } }
+
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+
                         Text {
-                            text: "Appearance, viewer behavior, performance & offline privacy";
-                            font-size: 12px; color: Theme.text-muted;
+                            text: "v" + root.app-version + " · GPL-3.0";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: left;
+                            wrap: word-wrap;
                         }
-                    }
-                    IconBtn {
-                        icon: "close";
-                        show-border: true;
-                        y: (parent.height - self.height) / 2;
-                        clicked => { root.show-settings = false; }
                     }
                 }
 
-                Rectangle { height: 1px; background: Theme.border-subtle; }
+                // Right Content Pane
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    padding: 22px;
+                    spacing: 16px;
 
-                ScrollView {
-                    vertical-stretch: 1;
-                    horizontal-scrollbar-policy: always-off;
-
-                    VerticalLayout {
-                        width: 526px;
-                        spacing: 18px;
-                        alignment: start;
-
-                        // Appearance
+                    // Pane header
+                    HorizontalLayout {
+                        spacing: 10px;
                         VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "Appearance"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Theme"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Auto (Windows)"; selected: root.theme-mode-index == 0; clicked => { root.theme-mode-index = 0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Light"; selected: root.theme-mode-index == 1; clicked => { root.theme-mode-index = 1; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Dark"; selected: root.theme-mode-index == 2; clicked => { root.theme-mode-index = 2; root.settings-changed(); } }
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: root.settings-tab == 0 ? "Appearance"
+                                    : (root.settings-tab == 1 ? "Viewer"
+                                    : (root.settings-tab == 2 ? "Performance"
+                                    : (root.settings-tab == 3 ? "Privacy" : "About & Updates")));
+                                font-family: "Segoe UI Variable Display";
+                                font-size: 22px; font-weight: 600;
+                                color: Theme.text-primary;
                             }
+                            Text {
+                                text: root.settings-tab == 0 ? "Theme, accent color, card density, and filmstrip"
+                                    : (root.settings-tab == 1 ? "Scroll wheel action, slideshow pacing, and navigation"
+                                    : (root.settings-tab == 2 ? "Thumbnail cache sizing and instant-open behavior"
+                                    : (root.settings-tab == 3 ? "Local offline data storage and safety prompts"
+                                    : "Version info, license, and SHA-256 verified updates")));
+                                font-size: 12px; color: Theme.text-muted;
+                            }
+                        }
+                        IconBtn {
+                            icon: "close";
+                            show-border: true;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.show-settings = false; }
+                        }
+                    }
 
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Accent Preset"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                for preset[pi] in [
-                                    { label: "Rust", col: #e86f1c },
-                                    { label: "Blue", col: #0078d4 },
-                                    { label: "Emerald", col: #10a36b },
-                                    { label: "Violet", col: #7c3aed },
-                                    { label: "Graphite", col: #6b7280 },
-                                ] : Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 32px;
-                                    border-radius: 8px;
-                                    border-width: root.accent-preset == pi ? 2px : 1px;
-                                    border-color: root.accent-preset == pi ? Theme.accent : Theme.border-subtle;
-                                    background: root.accent-preset == pi ? Theme.accent-soft : Theme.card-bg;
+                    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                    // Tab 0: Appearance (with Live Mini-Preview Card)
+                    if root.settings-tab == 0 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        // Live Mini-Preview Card
+                        Rectangle {
+                            height: 112px;
+                            border-radius: 12px;
+                            clip: true;
+                            background: Theme.canvas-bg;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+
+                            VerticalLayout {
+                                // Mini top bar
+                                Rectangle {
+                                    height: 28px;
+                                    background: Theme.surface-bg;
                                     HorizontalLayout {
-                                        padding-left: 6px; padding-right: 6px; spacing: 5px; alignment: center;
-                                        Rectangle {
-                                            width: 12px; height: 12px; border-radius: 6px;
-                                            background: preset.col;
-                                            y: (parent.height - self.height) / 2;
-                                        }
-                                        Text {
-                                            text: preset.label;
-                                            font-size: 11.5px;
-                                            font-weight: root.accent-preset == pi ? 600 : 400;
-                                            color: Theme.text-primary;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.accent-preset = pi; root.settings-changed(); }
+                                        padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                        Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; y: (parent.height - self.height) / 2; }
+                                        Text { text: "RustyPhotos Preview"; font-size: 11px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; }
+                                        Rectangle { width: 42px; height: 16px; border-radius: 4px; background: Theme.accent; y: (parent.height - self.height) / 2; }
                                     }
                                 }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Gallery Cards"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Compact"; selected: root.gallery-card-size == 0; clicked => { root.gallery-card-size = 0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Medium"; selected: root.gallery-card-size == 1; clicked => { root.gallery-card-size = 1; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Large"; selected: root.gallery-card-size == 2; clicked => { root.gallery-card-size = 2; root.settings-changed(); } }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Filmstrip Bar"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Shown"; selected: root.show-filmstrip; clicked => { root.show-filmstrip = true; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Hidden"; selected: !root.show-filmstrip; clicked => { root.show-filmstrip = false; root.settings-changed(); } }
+                                Rectangle { height: 1px; background: Theme.border-subtle; }
+                                HorizontalLayout {
+                                    vertical-stretch: 1;
+                                    padding: 12px;
+                                    spacing: 10px;
+                                    for mp[mi] in [0, 1, 2] : Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: 8px;
+                                        background: Theme.card-bg;
+                                        border-width: mi == 1 ? 2px : 1px;
+                                        border-color: mi == 1 ? Theme.accent : Theme.border-subtle;
+                                        HorizontalLayout {
+                                            padding: 8px; spacing: 6px; alignment: center;
+                                            Image { source: @image-url("../../../assets/logo-64.png"); width: 22px; height: 22px; opacity: mi == 1 ? 1.0 : 0.45; y: (parent.height - self.height) / 2; }
+                                            Rectangle { width: 32px; height: 6px; border-radius: 3px; background: mi == 1 ? Theme.accent : Theme.border-strong; y: (parent.height - self.height) / 2; }
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        Rectangle { height: 1px; background: Theme.border-subtle; }
+                        // Theme row
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Theme"; font-size: 13px; color: Theme.text-primary; width: 124px; vertical-alignment: center; }
+                            ChipBtn { horizontal-stretch: 1; label: "Auto (Windows)"; selected: root.theme-mode-index == 0; clicked => { root.theme-mode-index = 0; root.settings-changed(); } }
+                            ChipBtn { horizontal-stretch: 1; label: "Light"; selected: root.theme-mode-index == 1; clicked => { root.theme-mode-index = 1; root.settings-changed(); } }
+                            ChipBtn { horizontal-stretch: 1; label: "Dark"; selected: root.theme-mode-index == 2; clicked => { root.theme-mode-index = 2; root.settings-changed(); } }
+                        }
 
-                        // Viewer behavior
-                        VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "Viewer"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Mouse Wheel"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Zoom Image"; selected: root.wheel-mode == 0; clicked => { root.wheel-mode = 0; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Next / Previous"; selected: root.wheel-mode == 1; clicked => { root.wheel-mode = 1; root.settings-changed(); } }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Slideshow"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                for s in [2, 3, 5, 10] : ChipBtn {
-                                    horizontal-stretch: 1;
-                                    label: s + "s";
-                                    selected: root.slideshow-secs == s;
-                                    clicked => { root.slideshow-secs = s; root.settings-changed(); }
+                        // Accent swatches row
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Accent Color"; font-size: 13px; color: Theme.text-primary; width: 124px; vertical-alignment: center; }
+                            for preset[pi] in [
+                                { label: "Rust", col: #ea580c },
+                                { label: "Blue", col: #0078d4 },
+                                { label: "Emerald", col: #10b981 },
+                                { label: "Violet", col: #8b5cf6 },
+                                { label: "Graphite", col: #6b7280 },
+                            ] : Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px;
+                                border-radius: 8px;
+                                border-width: root.accent-preset == pi ? 2px : 1px;
+                                border-color: root.accent-preset == pi ? Theme.accent : Theme.border-subtle;
+                                background: root.accent-preset == pi ? Theme.accent-soft : Theme.card-bg;
+                                HorizontalLayout {
+                                    padding-left: 6px; padding-right: 6px; spacing: 5px; alignment: center;
+                                    Rectangle {
+                                        width: 12px; height: 12px; border-radius: 6px;
+                                        background: preset.col;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                    Text {
+                                        text: preset.label;
+                                        font-size: 11.5px;
+                                        font-weight: root.accent-preset == pi ? 600 : 400;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                    }
                                 }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Loop Folder"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "On"; selected: root.loop-folder; clicked => { root.loop-folder = true; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Off"; selected: !root.loop-folder; clicked => { root.loop-folder = false; root.settings-changed(); } }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.accent-preset = pi; root.settings-changed(); }
+                                }
                             }
                         }
 
-                        Rectangle { height: 1px; background: Theme.border-subtle; }
+                        // Gallery cards size
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Gallery Cards"; font-size: 13px; color: Theme.text-primary; width: 124px; vertical-alignment: center; }
+                            ChipBtn { horizontal-stretch: 1; label: "Compact"; selected: root.gallery-card-size == 0; clicked => { root.gallery-card-size = 0; root.settings-changed(); } }
+                            ChipBtn { horizontal-stretch: 1; label: "Medium"; selected: root.gallery-card-size == 1; clicked => { root.gallery-card-size = 1; root.settings-changed(); } }
+                            ChipBtn { horizontal-stretch: 1; label: "Large"; selected: root.gallery-card-size == 2; clicked => { root.gallery-card-size = 2; root.settings-changed(); } }
+                        }
 
-                        // Performance & Cache
-                        VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "Performance & Cache"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
-
+                        // Filmstrip toggle card
+                        Rectangle {
+                            height: 54px;
+                            border-radius: 10px;
+                            background: Theme.card-bg;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
                             HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "RAM Cache"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                for c in [200, 500, 1000] : ChipBtn {
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    label: c + " thumbs";
-                                    selected: root.cache-limit == c;
-                                    clicked => { root.cache-limit = c; root.settings-changed(); }
+                                    alignment: center;
+                                    Text { text: "Filmstrip Bar"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Show thumbnail strip beneath the photo in Viewer mode"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.show-filmstrip;
+                                    toggled(v) => { root.show-filmstrip = v; root.settings-changed(); }
                                 }
                             }
+                        }
 
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Tab 1: Viewer
+                    if root.settings-tab == 1 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 14px; spacing: 10px;
+                                Text { text: "Mouse Wheel Action"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ChipBtn { horizontal-stretch: 1; label: "Zoom Image"; selected: root.wheel-mode == 0; clicked => { root.wheel-mode = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Next / Previous Photo"; selected: root.wheel-mode == 1; clicked => { root.wheel-mode = 1; root.settings-changed(); } }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 14px; spacing: 10px;
+                                Text { text: "Slideshow Interval"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    for s in [2, 3, 5, 10] : ChipBtn {
+                                        horizontal-stretch: 1;
+                                        label: s + " seconds";
+                                        selected: root.slideshow-secs == s;
+                                        clicked => { root.slideshow-secs = s; root.settings-changed(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 60px; border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Disk Cache"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Loop Folder Navigation"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Wrap seamlessly from the last photo back to the first"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.loop-folder;
+                                    toggled(v) => { root.loop-folder = v; root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Tab 2: Performance
+                    if root.settings-tab == 2 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            VerticalLayout {
+                                padding: 14px; spacing: 10px;
+                                Text { text: "RAM Thumbnail Cache"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                Text { text: "Maximum decoded thumbnails kept warm in memory for instant scrolling."; font-size: 11.5px; color: Theme.text-muted; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    for c in [200, 500, 1000] : ChipBtn {
+                                        horizontal-stretch: 1;
+                                        label: c + " thumbs";
+                                        selected: root.cache-limit == c;
+                                        clicked => { root.cache-limit = c; root.settings-changed(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                    Text { text: "Disk Thumbnail Cache"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                    Text { text: "Stored locally in %LOCALAPPDATA%\\RustyPhotos\\thumbcache"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
                                 IconBtn {
-                                    icon: "trash"; label: "Clear Thumbnail Cache"; show-border: true;
+                                    icon: "trash"; label: "Clear Cache"; show-border: true;
+                                    y: (parent.height - self.height) / 2;
                                     clicked => { root.clear-cache(); }
                                 }
-                                Rectangle { horizontal-stretch: 1; background: transparent; }
                             }
                         }
 
-                        Rectangle { height: 1px; background: Theme.border-subtle; }
-
-                        // Privacy & Safety
-                        VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "Privacy & Safety"; font-family: "Segoe UI Variable Display"; font-size: 14px; font-weight: 600; color: Theme.text-primary; }
-
+                        Rectangle {
+                            border-radius: 10px; background: Theme.success-soft; border-width: 1px; border-color: Theme.success;
                             HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Confirm Delete"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
-                                ChipBtn { horizontal-stretch: 1; label: "Always Ask"; selected: root.confirm-delete-enabled; clicked => { root.confirm-delete-enabled = true; root.settings-changed(); } }
-                                ChipBtn { horizontal-stretch: 1; label: "Skip Prompt"; selected: !root.confirm-delete-enabled; clicked => { root.confirm-delete-enabled = false; root.settings-changed(); } }
+                                padding: 12px; spacing: 10px;
+                                VectorIcon { kind: "bolt"; icon-size: 18px; icon-color: Theme.success; y: (parent.height - self.height) / 2; }
+                                Text {
+                                    text: "Instant-launch engine active (winit + software, ~83–102 ms cold open). Set SLINT_BACKEND=winit-femtovg-wgpu to opt into GPU mode.";
+                                    font-size: 12px; color: Theme.text-primary; wrap: word-wrap; horizontal-stretch: 1;
+                                }
                             }
+                        }
 
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Tab 3: Privacy
+                    if root.settings-tab == 3 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        Rectangle {
+                            height: 62px; border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
                             HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "Local Data"; font-size: 13px; color: Theme.text-muted; width: 120px; vertical-alignment: center; }
+                                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Text { text: "Confirm Before Delete"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Always ask before moving files to the Windows Recycle Bin"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.confirm-delete-enabled;
+                                    toggled(v) => { root.confirm-delete-enabled = v; root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                    Text { text: "Local App Data Folder"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                    Text { text: "Settings, favorites, and thumbnail cache stay strictly on this PC"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
                                 IconBtn {
-                                    icon: "folder"; label: "Open Data Folder"; show-border: true;
+                                    icon: "folder"; label: "Open Folder"; show-border: true;
+                                    y: (parent.height - self.height) / 2;
                                     clicked => { root.open-data-folder(); }
                                 }
-                                Rectangle { horizontal-stretch: 1; background: transparent; }
                             }
                         }
 
-                        Rectangle { height: 1px; background: Theme.border-subtle; }
-
-                        // About & Updates
-                        HorizontalLayout {
-                            spacing: 10px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding: 14px; spacing: 10px;
+                                VectorIcon { kind: "shield"; icon-size: 18px; icon-color: Theme.accent; y: (parent.height - self.height) / 2; }
                                 Text {
-                                    text: "RustyPhotos  v" + root.app-version;
-                                    font-size: 14px; font-weight: 600; color: Theme.text-primary;
-                                }
-                                Text {
-                                    text: "GPL-3.0-or-later  •  100% offline by default, zero telemetry";
-                                    font-size: 12px; color: Theme.text-muted;
-                                }
-                            }
-                            PrimaryBtn {
-                                icon: "download";
-                                label: "Check Updates";
-                                y: (parent.height - self.height) / 2;
-                                clicked => {
-                                    root.show-settings = false;
-                                    root.show-updates = true;
+                                    text: "100% offline by default. Zero telemetry, zero accounts, zero background network calls. Originals are never modified.";
+                                    font-size: 12px; color: Theme.text-muted; wrap: word-wrap; horizontal-stretch: 1;
                                 }
                             }
                         }
+
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Tab 4: About & Updates
+                    if root.settings-tab == 4 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        Rectangle {
+                            border-radius: 12px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding: 18px; spacing: 14px;
+                                Image {
+                                    source: @image-url("../../../assets/logo-256.png");
+                                    width: 56px; height: 56px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center; spacing: 3px;
+                                    Text { text: "RustyPhotos  v" + root.app-version; font-family: "Segoe UI Variable Display"; font-size: 19px; font-weight: 600; color: Theme.text-primary; }
+                                    Text { text: "GPL-3.0-or-later · Offline-first Windows photo app"; font-size: 12px; color: Theme.text-muted; }
+                                    Text { text: "Built in Rust + Slint · Zero telemetry · Originals never modified"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            border-radius: 10px; background: Theme.card-bg; border-width: 1px; border-color: Theme.border-subtle;
+                            HorizontalLayout {
+                                padding: 14px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                    Text { text: "GitHub Releases Updater"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                                    Text { text: "Manual SHA-256-verified updates on click only"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                PrimaryBtn {
+                                    icon: "download";
+                                    label: "Check Updates";
+                                    y: (parent.height - self.height) / 2;
+                                    clicked => {
+                                        root.show-settings = false;
+                                        root.show-updates = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
+
+                    // Footer bar
+                    Rectangle { height: 1px; background: Theme.border-subtle; }
+                    Text {
+                        text: "RustyPhotos v" + root.app-version + " · GPL-3.0-or-later · Offline by default";
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
                     }
                 }
             }
