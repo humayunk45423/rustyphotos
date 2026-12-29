@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RustyPhotos v1.8.0 â€” Fluent 2 Button &amp; Control System Spec</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    :root {
+      /* Surface & Accent Tokens (Light Mode First â€” Portable to Slint) */
+      --rp-surface-app: #F4F4F5;
+      --rp-surface-card: #FFFFFF;
+      --rp-surface-subtle: #FAFAFA;
+      --rp-surface-hover: #E4E4E7;
+      --rp-accent-primary: #A33900;
+      --rp-accent-hover: #CC4900;
+      --rp-accent-soft-bg: rgba(163, 57, 0, 0.10);
+      --rp-accent-soft-border: rgba(163, 57, 0, 0.22);
+
+      /* Crisp Subtle Borders â€” NEVER harsh black outlines */
+      --rp-border-light: rgba(0, 0, 0, 0.08);
+      --rp-border-light-strong: rgba(0, 0, 0, 0.14);
+      --rp-border-dark: rgba(255, 255, 255, 0.10);
+
+      /* Control Heights & Padding */
+      --rp-topbar-h: 64px;
+      --rp-ctrl-h-sm: 32px;
+      --rp-ctrl-h-md: 36px;
+      --rp-ctrl-h-lg: 44px;
+      --rp-track-pad: 4px;
+      --rp-pad-x-sm: 12px;
+      --rp-pad-x-md: 14px;
+      --rp-pad-x-lg: 16px;
+
+      /* Concentric Corner Radii: inner = max(0, outer - padding) */
+      --rp-radius-none: 0px;
+      --rp-radius-xs: 4px;
+      --rp-radius-sm: 8px;
+      --rp-radius-md: 12px;
+      --rp-radius-lg: 16px;
+    }
+
+    .rp-border { border: 1px solid var(--rp-border-light); }
+    .rp-border-b { border-bottom: 1px solid var(--rp-border-light); }
+    .rp-border-t { border-top: 1px solid var(--rp-border-light); }
+    .rp-border-strong { border: 1px solid var(--rp-border-light-strong); }
+    .rp-border-dark-preview { border: 1px solid var(--rp-border-dark); }
+    .rp-accent-soft {
+      background-color: var(--rp-accent-soft-bg);
+      border: 1px solid var(--rp-accent-soft-border);
+      color: var(--rp-accent-primary);
+    }
+    .rp-topbar { height: var(--rp-topbar-h); }
+    .rp-ctrl-md { height: var(--rp-ctrl-h-md); }
+    .rp-ctrl-lg { height: var(--rp-ctrl-h-lg); }
+
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased selection:bg-light-primary selection:text-light-on-primary">
+  <div class="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
+
+    <!-- 1. TOP COMMAND BAR (Full Width, 64px) -->
+    <header class="rp-topbar px-gutter-lg bg-light-surface-container-low rp-border-b flex items-center justify-between gap-gutter-md shrink-0">
+      <!-- Left: Brand + Generous Segmented Mode Switcher + Open -->
+      <div class="flex items-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-xs shrink-0">
+          <div class="w-8 h-8 rounded bg-light-primary flex items-center justify-center text-light-on-primary">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 3l2.5 5.5M21 12l-5.5 2.5M12 21l-2.5-5.5M3 12l5.5-2.5" />
+            </svg>
+          </div>
+          <div class="flex items-baseline gap-gutter-2xs">
+            <span class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">RustyPhotos</span>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">v1.8.0</span>
+          </div>
+        </div>
+
+        <!-- Segmented Mode Switcher: outer 12px, 4px pad, inner 8px pill, generous padding -->
+        <div role="tablist" aria-label="Workspace mode" class="inline-flex items-center p-gutter-2xs rounded-md bg-light-surface rp-border gap-gutter-2xs">
+          <button role="tab" aria-selected="true" tabindex="0" class="rp-ctrl-md px-gutter-md rounded bg-light-primary text-light-on-primary inline-flex items-center justify-center">
+            <span class="font-label text-label-md" data-design-text-token="label-md">Viewer</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="rp-ctrl-md px-gutter-md rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-high inline-flex items-center justify-center">
+            <span class="font-label text-label-md" data-design-text-token="label-md">Gallery</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="rp-ctrl-md px-gutter-md rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-high inline-flex items-center justify-center">
+            <span class="font-label text-label-md" data-design-text-token="label-md">Edit</span>
+          </button>
+        </div>
+
+        <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-surface-container rp-border text-light-on-surface hover:bg-light-surface-container-high inline-flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant" aria-hidden="true">folder_open</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Open</span>
+        </button>
+      </div>
+
+      <!-- Center: Two Subtle Grouped Toolbar Docks (20px Icons) -->
+      <div class="flex items-center gap-gutter-sm">
+        <nav aria-label="Transform actions" class="inline-flex items-center p-gutter-2xs rounded-md bg-light-surface rp-border gap-gutter-2xs">
+          <button type="button" aria-label="Favorite" class="w-9 h-9 rounded text-light-primary hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+          </button>
+          <button type="button" aria-label="Rotate CCW" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rotate_left</span>
+          </button>
+          <button type="button" aria-label="Rotate CW" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rotate_right</span>
+          </button>
+          <button type="button" aria-label="Flip Horizontal" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">flip</span>
+          </button>
+          <button type="button" aria-label="Flip Vertical" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">swap_vert</span>
+          </button>
+        </nav>
+
+        <nav aria-label="File actions" class="inline-flex items-center p-gutter-2xs rounded-md bg-light-surface rp-border gap-gutter-2xs">
+          <button type="button" aria-label="Rename" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">edit</span>
+          </button>
+          <button type="button" aria-label="Slideshow" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_arrow</span>
+          </button>
+          <button type="button" aria-label="Copy" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">content_copy</span>
+          </button>
+          <button type="button" aria-label="Reveal in Explorer" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">open_in_new</span>
+          </button>
+          <button type="button" aria-label="Delete" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">delete</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Right: Fullscreen + Soft-Accent Info + Settings + Light -->
+      <div class="flex items-center gap-gutter-xs">
+        <button type="button" aria-label="Fullscreen" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-high inline-flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">fullscreen</span>
+        </button>
+        <button type="button" aria-pressed="true" class="rp-ctrl-md px-gutter-sm rounded rp-accent-soft inline-flex items-center gap-gutter-2xs">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">info</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Info</span>
+        </button>
+        <button type="button" aria-label="Settings" class="w-9 h-9 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-high inline-flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+        </button>
+        <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container rp-border text-light-on-surface hover:bg-light-surface-container-high inline-flex items-center gap-gutter-2xs">
+          <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">light_mode</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Specification Sheet Grid -->
+    <main class="flex-1 p-gutter-xl grid grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- Spec Sheet Header Row -->
+      <div class="col-span-12 flex items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-2xs">
+          <h1 class="font-headline text-headline-lg text-light-on-surface" data-design-text-token="headline-lg">Fluent 2 Button &amp; Control System Spec</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">Slint / Rust implementation reference â€” CSS custom properties, subtle rgba borders, concentric radii, and 44px / 120% scale tolerances.</p>
+        </div>
+        <div class="flex items-center gap-gutter-sm font-mono text-mono-xs text-light-on-surface-variant">
+          <span class="px-gutter-sm py-gutter-2xs rounded bg-light-surface-container rp-border" data-design-text-token="mono-xs">Light: rgba(0,0,0,0.08)</span>
+          <span class="px-gutter-sm py-gutter-2xs rounded bg-dark-surface-container text-dark-on-surface rp-border-dark-preview" data-design-text-token="mono-xs">Dark: rgba(255,255,255,0.10)</span>
+        </div>
+      </div>
+
+      <!-- 2. BUTTON MATRIX & CONCENTRIC CORNER RADII (Left 7 cols) -->
+      <section aria-label="Button matrix" class="col-span-7 p-gutter-lg rounded-lg bg-light-surface-container rp-border flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Button Matrix &amp; States</h2>
+          <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">h: 36px std Â· r: 8px Â· pad: 12â€“16px</span>
+        </div>
+
+        <!-- Matrix Table -->
+        <div class="rounded-md bg-light-surface-container-low rp-border overflow-hidden">
+          <div class="grid grid-cols-5 gap-gutter-sm px-gutter-md py-gutter-xs rp-border-b font-label text-label-sm text-light-on-surface-variant">
+            <span>Control</span>
+            <span>Default</span>
+            <span>Hover</span>
+            <span>Active / Pressed</span>
+            <span>Spec Token</span>
+          </div>
+
+          <!-- Primary -->
+          <div class="grid grid-cols-5 gap-gutter-sm px-gutter-md py-gutter-sm rp-border-b items-center">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Primary</span>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-md">Open Folder</button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-primary-container text-light-on-primary font-label text-label-md">Open Folder</button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-primary text-light-on-primary ring-2 ring-light-primary/30 font-label text-label-md">Open Folder</button>
+            </div>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">36px Â· px-16</span>
+          </div>
+
+          <!-- Secondary Outline -->
+          <div class="grid grid-cols-5 gap-gutter-sm px-gutter-md py-gutter-sm rp-border-b items-center">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Secondary</span>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-surface-container rp-border text-light-on-surface font-label text-label-md">Cancel</button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-surface-container-high rp-border-strong text-light-on-surface font-label text-label-md">Cancel</button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-surface rp-border-strong text-light-on-surface font-label text-label-md">Cancel</button>
+            </div>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">0.08 border</span>
+          </div>
+
+          <!-- Ghost Icon -->
+          <div class="grid grid-cols-5 gap-gutter-sm px-gutter-md py-gutter-sm rp-border-b items-center">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Ghost Icon</span>
+            <div>
+              <button type="button" aria-label="Rotate default" class="w-9 h-9 rounded text-light-on-surface-variant inline-flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rotate_right</span>
+              </button>
+            </div>
+            <div>
+              <button type="button" aria-label="Rotate hover" class="w-9 h-9 rounded bg-light-surface-container-high text-light-on-surface inline-flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rotate_right</span>
+              </button>
+            </div>
+            <div>
+              <button type="button" aria-label="Rotate active" class="w-9 h-9 rounded rp-accent-soft inline-flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rotate_right</span>
+              </button>
+            </div>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">36Ã—36 Â· 20px</span>
+          </div>
+
+          <!-- Chip / Toggle -->
+          <div class="grid grid-cols-5 gap-gutter-sm px-gutter-md py-gutter-sm rp-border-b items-center">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Chip / Toggle</span>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container rp-border text-light-on-surface-variant font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">star</span>
+                <span>Fav</span>
+              </button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container-high rp-border text-light-on-surface font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">star</span>
+                <span>Fav</span>
+              </button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded rp-accent-soft font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+                <span>Fav</span>
+              </button>
+            </div>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">soft accent</span>
+          </div>
+
+          <!-- Dropdowns (Sort, Group, Filter) -->
+          <div class="grid grid-cols-5 gap-gutter-sm px-gutter-md py-gutter-sm items-center">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Dropdown</span>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container rp-border text-light-on-surface font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span>Sort</span>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">arrow_drop_down</span>
+              </button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container-high rp-border text-light-on-surface font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span>Group</span>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">arrow_drop_down</span>
+              </button>
+            </div>
+            <div>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded rp-accent-soft font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span>Filter</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_drop_down</span>
+              </button>
+            </div>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">36px Â· px-12</span>
+          </div>
+        </div>
+
+        <!-- Concentric Corner Radii Strip -->
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Concentric Corner Radii</span>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">innerRadius = max(0, outerRadius - 4px pad)</span>
+          </div>
+          <div class="grid grid-cols-5 gap-gutter-xs">
+            <div class="p-gutter-2xs rounded-none bg-light-surface rp-border flex flex-col gap-gutter-2xs">
+              <div class="h-8 rounded-none bg-light-surface-container rp-border flex items-center justify-center font-mono text-mono-xs text-light-on-surface">0 â†’ 0</div>
+            </div>
+            <div class="p-gutter-2xs rounded-sm bg-light-surface rp-border flex flex-col gap-gutter-2xs">
+              <div class="h-8 rounded-none bg-light-surface-container rp-border flex items-center justify-center font-mono text-mono-xs text-light-on-surface">4 â†’ 0</div>
+            </div>
+            <div class="p-gutter-2xs rounded bg-light-surface rp-border flex flex-col gap-gutter-2xs">
+              <div class="h-8 rounded-sm bg-light-surface-container rp-border flex items-center justify-center font-mono text-mono-xs text-light-on-surface">8 â†’ 4</div>
+            </div>
+            <div class="p-gutter-2xs rounded-md bg-light-surface rp-border flex flex-col gap-gutter-2xs">
+              <div class="h-8 rounded bg-light-surface-container rp-border flex items-center justify-center font-mono text-mono-xs text-light-on-surface">12 â†’ 8</div>
+            </div>
+            <div class="p-gutter-2xs rounded-lg bg-light-surface rp-border flex flex-col gap-gutter-2xs">
+              <div class="h-8 rounded-md bg-light-surface-container rp-border flex items-center justify-center font-mono text-mono-xs text-light-on-surface">16 â†’ 12</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unified Height & Concentric Radius Live Preview Bar -->
+        <div class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Live Preview Bar (Uniform 36px Height Â· 8px Inner / 12px Outer)</span>
+          <div class="p-gutter-2xs rounded-md bg-light-surface rp-border flex items-center justify-between gap-gutter-xs">
+            <div class="flex items-center gap-gutter-2xs">
+              <button type="button" class="rp-ctrl-md px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-md inline-flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
+                <span>Open Folder</span>
+              </button>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container rp-border text-light-on-surface font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span>Sort</span>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">arrow_drop_down</span>
+              </button>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded bg-light-surface-container rp-border text-light-on-surface font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span>Group</span>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">arrow_drop_down</span>
+              </button>
+              <button type="button" class="rp-ctrl-md px-gutter-sm rounded rp-accent-soft font-label text-label-md inline-flex items-center gap-gutter-2xs">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">filter_list</span>
+                <span>Filter</span>
+              </button>
+            </div>
+            <button type="button" aria-label="Favorite" class="w-9 h-9 rounded bg-light-surface-container rp-border text-light-primary inline-flex items-center justify-center">
+              <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right 5 Cols: Section 3 + Section 4 -->
+      <div class="col-span-5 flex flex-col gap-gutter-lg">
+
+        <!-- 3. SEGMENTED CONTROLS & INSPECTOR HEADERS (44px Large Density & 120% Text Scale) -->
+        <section aria-label="Segmented controls and headers" class="p-gutter-lg rounded-lg bg-light-surface-container rp-border flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Segmented Headers</h2>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">44px Large Â· 120% scale</span>
+          </div>
+
+          <!-- Header 1: Inspector + General | Advanced -->
+          <div class="p-gutter-sm rounded-md bg-light-surface-container-low rp-border flex items-center justify-between gap-gutter-sm">
+            <span class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Inspector</span>
+            <div role="tablist" aria-label="Inspector tabs" class="inline-flex items-center p-gutter-2xs rounded-md bg-light-surface rp-border gap-gutter-2xs">
+              <button role="tab" aria-selected="false" class="rp-ctrl-lg px-gutter-md rounded text-light-on-surface-variant font-label text-title-md inline-flex items-center justify-center">General</button>
+              <button role="tab" aria-selected="true" class="rp-ctrl-lg px-gutter-md rounded bg-light-surface-container rp-border text-light-on-surface font-label text-title-md inline-flex items-center justify-center">Advanced</button>
+            </div>
+          </div>
+
+          <!-- Header 2: Edit Photo + Adjust | Filters | Crop -->
+          <div class="p-gutter-sm rounded-md bg-light-surface-container-low rp-border flex items-center justify-between gap-gutter-sm">
+            <span class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Edit Photo</span>
+            <div role="tablist" aria-label="Edit tabs" class="inline-flex items-center p-gutter-2xs rounded-md bg-light-surface rp-border gap-gutter-2xs">
+              <button role="tab" aria-selected="true" class="rp-ctrl-lg px-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-title-md inline-flex items-center justify-center">Adjust</button>
+              <button role="tab" aria-selected="false" class="rp-ctrl-lg px-gutter-sm rounded text-light-on-surface-variant font-label text-title-md inline-flex items-center justify-center">Filters</button>
+              <button role="tab" aria-selected="false" class="rp-ctrl-lg px-gutter-sm rounded text-light-on-surface-variant font-label text-title-md inline-flex items-center justify-center">Crop</button>
+            </div>
+          </div>
+
+          <!-- Header 3: Settings + Presets | Colors & Glass | Layout & Type -->
+          <div class="p-gutter-sm rounded-md bg-light-surface-container-low rp-border flex flex-col gap-gutter-xs">
+            <span class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Settings</span>
+            <div role="tablist" aria-label="Settings tabs" class="grid grid-cols-3 p-gutter-2xs rounded-md bg-light-surface rp-border gap-gutter-2xs">
+              <button role="tab" aria-selected="false" class="rp-ctrl-lg px-gutter-xs rounded text-light-on-surface-variant font-label text-label-md inline-flex items-center justify-center text-center">Presets</button>
+              <button role="tab" aria-selected="false" class="rp-ctrl-lg px-gutter-xs rounded text-light-on-surface-variant font-label text-label-md inline-flex items-center justify-center text-center">Colors &amp; Glass</button>
+              <button role="tab" aria-selected="true" class="rp-ctrl-lg px-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md inline-flex items-center justify-center text-center">Layout &amp; Type</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. SETTINGS -> LAYOUT & TYPE CARD -->
+        <section aria-label="Settings Layout and Type" class="p-gutter-lg rounded-lg bg-light-surface-container rp-border flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between pb-gutter-2xs rp-border-b">
+            <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Settings â†’ Layout &amp; Type</h2>
+            <span class="font-mono text-mono-xs text-light-on-surface-variant" data-design-text-token="mono-xs">Subtle rows</span>
+          </div>
+
+          <!-- Corner Radius -->
+          <div class="py-gutter-xs rp-border-b flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">Corner Radius</span>
+            <div class="inline-flex items-center p-gutter-2xs rounded bg-light-surface rp-border gap-gutter-2xs">
+              <button type="button" class="px-gutter-xs py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">0</button>
+              <button type="button" class="px-gutter-xs py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">4</button>
+              <button type="button" class="px-gutter-xs py-gutter-2xs rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm">8</button>
+              <button type="button" class="px-gutter-xs py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">12</button>
+              <button type="button" class="px-gutter-xs py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">16</button>
+            </div>
+          </div>
+
+          <!-- Toolbar Density -->
+          <div class="py-gutter-xs rp-border-b flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">Toolbar Density</span>
+            <div class="inline-flex items-center p-gutter-2xs rounded bg-light-surface rp-border gap-gutter-2xs">
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">Std (36)</button>
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm">Large (44)</button>
+            </div>
+          </div>
+
+          <!-- Text Size -->
+          <div class="py-gutter-xs rp-border-b flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">Text Size</span>
+            <div class="inline-flex items-center p-gutter-2xs rounded bg-light-surface rp-border gap-gutter-2xs">
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">100%</button>
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm">120%</button>
+            </div>
+          </div>
+
+          <!-- Gallery Cards -->
+          <div class="py-gutter-xs rp-border-b flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">Gallery Cards</span>
+            <div class="inline-flex items-center p-gutter-2xs rounded bg-light-surface rp-border gap-gutter-2xs">
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">Compact</button>
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm bg-light-surface-container rp-border text-light-on-surface font-label text-label-sm">Medium</button>
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded-sm text-light-on-surface-variant font-label text-label-sm">Large</button>
+            </div>
+          </div>
+
+          <!-- Toggle Switches -->
+          <div class="py-gutter-xs rp-border-b flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">Filmstrip Bar &amp; Tooltips</span>
+            <button type="button" role="switch" aria-checked="true" aria-label="Filmstrip Bar and Tooltips" class="relative inline-flex items-center w-11 h-6 rounded-full bg-light-primary shrink-0">
+              <span class="inline-block w-4 h-4 rounded-full bg-light-on-primary translate-x-6"></span>
+            </button>
+          </div>
+
+          <!-- Live Preview Strip -->
+          <div class="pt-gutter-2xs flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Live Preview</span>
+            <div class="inline-flex items-center gap-gutter-2xs p-gutter-2xs rounded-md bg-light-surface rp-border">
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded bg-light-primary text-light-on-primary font-label text-label-sm">Apply</button>
+              <button type="button" class="px-gutter-sm py-gutter-2xs rounded bg-light-surface-container rp-border text-light-on-surface font-label text-label-sm">Reset</button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+    </main>
+
+  </div>
+</body>
+</html>

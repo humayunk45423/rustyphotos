@@ -91,7 +91,7 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.7.0";
+    in-out property <string> app-version: "1.7.1";
     in-out property <int> update-phase: 0; // 0=idle, 1=checking, 2=uptodate, 3=available, 4=downloading, 5=ready, 6=error
     in-out property <string> update-status: "Offline by default. Click below to check GitHub Releases.";
     in-out property <string> update-new-version: "";
@@ -1055,16 +1055,16 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // Editor Sub-Tabs
+                        // Editor Sub-Tabs (overflow-proof Stitch track: tab-h + 8px pad!)
                         Rectangle {
-                            height: Math.max(36px, Theme.btn-h);
+                            height: Theme.track-h;
                             border-radius: Theme.r-lg;
                             background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
                             HorizontalLayout {
-                                padding: 3px; spacing: 3px;
+                                padding: 4px; spacing: 3px;
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Adjust"; selected: root.edit-tab == 0; clicked => { root.edit-tab = 0; } }
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Filters"; selected: root.edit-tab == 1; clicked => { root.edit-tab = 1; } }
                                 ModeTab { horizontal-stretch: 1; icon: ""; label: "Crop"; selected: root.edit-tab == 2; clicked => { root.edit-tab = 2; } }
@@ -1278,16 +1278,16 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { horizontal-stretch: 1; background: transparent; }
                             Rectangle {
-                                width: 204px;
-                                height: 36px;
+                                width: Math.max(206px, 206px * Theme.font-scale);
+                                height: Theme.track-h;
                                 horizontal-stretch: 0;
-                                border-radius: Theme.r-md;
-                                background: Theme.effective-dark ? #161619 : #ececf0;
+                                border-radius: Theme.r-lg;
+                                background: Theme.well-bg;
                                 border-width: 1px;
                                 border-color: Theme.border-subtle;
 
                                 HorizontalLayout {
-                                    padding: 3px;
+                                    padding: 4px;
                                     spacing: 3px;
                                     ModeTab {
                                         horizontal-stretch: 1;
@@ -1863,20 +1863,20 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // Segmented Mode Switcher
+                        // Segmented Mode Switcher (scales cleanly at 85%–120% text & 34/38/42px density!)
                         Rectangle {
-                            width: 256px;
-                            height: 40px;
+                            width: Math.max(272px, 272px * Theme.font-scale);
+                            height: Theme.track-h;
                             horizontal-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             border-radius: Theme.r-lg;
-                            background: Theme.effective-dark ? #161619 : #ececf0;
+                            background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
                             HorizontalLayout {
-                                padding: 3px;
-                                spacing: 2px;
+                                padding: 4px;
+                                spacing: 3px;
                                 ModeTab {
                                     horizontal-stretch: 1;
                                     icon: "image"; label: "Viewer";
@@ -1915,16 +1915,16 @@ export component MainWindow inherits Window {
 
                         // Dock 1: Favorite + Rotate & Flip
                         Rectangle {
-                            height: 44px;
+                            height: Theme.btn-h + 8px;
                             y: (parent.height - self.height) / 2;
                             border-radius: Theme.r-lg;
-                            background: Theme.effective-dark ? #161619 : #f0f0f4;
+                            background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
                             HorizontalLayout {
-                                padding-left: 3px;
-                                padding-right: 3px;
+                                padding-left: 4px;
+                                padding-right: 4px;
                                 spacing: 2px;
 
                                 IconBtn {
@@ -1965,16 +1965,16 @@ export component MainWindow inherits Window {
 
                         // Dock 2: File & View Actions
                         Rectangle {
-                            height: 44px;
+                            height: Theme.btn-h + 8px;
                             y: (parent.height - self.height) / 2;
                             border-radius: Theme.r-lg;
-                            background: Theme.effective-dark ? #161619 : #f0f0f4;
+                            background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
 
                             HorizontalLayout {
-                                padding-left: 3px;
-                                padding-right: 3px;
+                                padding-left: 4px;
+                                padding-right: 4px;
                                 spacing: 2px;
 
                                 IconBtn {
@@ -2168,7 +2168,7 @@ export component MainWindow inherits Window {
 
         Rectangle {
             width: 860px;
-            height: 600px;
+            height: 656px;
             border-radius: Theme.r-xl;
             clip: true;
             background: Theme.base-surface;
@@ -2285,14 +2285,14 @@ export component MainWindow inherits Window {
 
                         // 3-way Theme Studio switcher: Presets | Colors & Glass | Layout & Type
                         Rectangle {
-                            width: 420px;
-                            height: Math.max(38px, Theme.btn-h);
+                            width: Math.max(430px, Math.min(586px, 430px * Theme.font-scale));
+                            height: Theme.track-h;
                             border-radius: Theme.r-lg;
                             background: Theme.well-bg;
                             border-width: 1px;
                             border-color: Theme.border-subtle;
                             HorizontalLayout {
-                                padding: 3px;
+                                padding: 4px;
                                 spacing: 3px;
                                 ModeTab { horizontal-stretch: 1; icon: "palette"; label: "Presets"; selected: root.appearance-tab == 0; clicked => { root.appearance-tab = 0; } }
                                 ModeTab { horizontal-stretch: 1; icon: "sliders"; label: "Colors & Glass"; selected: root.appearance-tab == 1; clicked => { root.appearance-tab = 1; } }
@@ -2567,9 +2567,9 @@ export component MainWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Text { text: "Toolbar Density"; font-size: 12.5px; color: Theme.text-primary; width: 108px; vertical-alignment: center; }
-                                    ChipBtn { horizontal-stretch: 1; label: "Compact (36px)"; selected: root.toolbar-density == 0; clicked => { root.toolbar-density = 0; root.settings-changed(); } }
-                                    ChipBtn { horizontal-stretch: 1; label: "Standard (40px)"; selected: root.toolbar-density == 1; clicked => { root.toolbar-density = 1; root.settings-changed(); } }
-                                    ChipBtn { horizontal-stretch: 1; label: "Large (44px)"; selected: root.toolbar-density == 2; clicked => { root.toolbar-density = 2; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Compact (34px)"; selected: root.toolbar-density == 0; clicked => { root.toolbar-density = 0; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Standard (38px)"; selected: root.toolbar-density == 1; clicked => { root.toolbar-density = 1; root.settings-changed(); } }
+                                    ChipBtn { horizontal-stretch: 1; label: "Large (42px)"; selected: root.toolbar-density == 2; clicked => { root.toolbar-density = 2; root.settings-changed(); } }
                                 }
 
                                 HorizontalLayout {
@@ -2607,13 +2607,13 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                // Live Unified Preview Strip
+                                // Live Unified Preview Strip (ALL 3 buttons share EXACT height & radius!)
                                 Rectangle {
-                                    height: 62px; border-radius: Theme.r-xl; background: Theme.well-bg; border-width: 1px; border-color: Theme.border-strong;
+                                    height: Theme.btn-h + 24px; border-radius: Theme.r-lg; background: Theme.well-bg; border-width: 1px; border-color: Theme.border-subtle;
                                     HorizontalLayout {
-                                        padding-left: 14px; padding-right: 14px; spacing: 10px;
-                                        Text { text: "Live Preview"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; horizontal-stretch: 1; }
-                                        ChipBtn { label: "Sample"; selected: true; y: (parent.height - self.height) / 2; }
+                                        padding-left: 14px; padding-right: 14px; spacing: 8px;
+                                        Text { text: "Live Preview"; font-size: 12.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; horizontal-stretch: 1; }
+                                        ChipBtn { label: "Sample"; height: Theme.btn-h; selected: true; y: (parent.height - self.height) / 2; }
                                         IconBtn { label: "Action"; show-border: true; y: (parent.height - self.height) / 2; }
                                         PrimaryBtn { icon: "check"; label: "Primary"; y: (parent.height - self.height) / 2; }
                                     }

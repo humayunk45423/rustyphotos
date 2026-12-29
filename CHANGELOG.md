@@ -3,6 +3,16 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.7.1] - 2026-12-29
+
+### Fixed
+- **Rebuilt button & segmented-control system from Google Stitch export (`docs/design/ControlSystemSpec.html`):**
+  - **Zero segmented-tab overflow at ANY density or text scale:** Introduced `Theme.tab-h` (`28/30/34px`) + `Theme.track-h = tab-h + 8px` (`4px` equal padding) and font-scaled container widths on `Viewer | Gallery | Edit`, `General | Advanced`, `Adjust | Filters | Crop`, and `Presets | Colors & Glass | Layout & Type`. Active pills never pop out of their track even at `Large` + `120%` text + `16px Soft` corners!
+  - **Soft Fluent 2 translucent hairline borders:** Replaced harsh dark light-mode borders with Stitch's `rgba(0,0,0,0.085)` light / `rgba(255,255,255,0.10)` dark borders and soft `accent-soft-border` active rings.
+  - **Uniform `Live Preview` button heights & concentric radii:** `Sample`, `Action`, and `Primary` now share the exact same `Theme.btn-h` height and `Theme.r-md` radius.
+  - **Grouped toolbar pill docks scale with density:** Fixed `height: Theme.btn-h + 8px` on both top-bar pill docks so icons never touch top/bottom borders in `Large` mode.
+  - **More breathing room in Settings (`600px → 656px`).**
+
 ## [1.7.0] - 2026-12-29
 
 ### Added
