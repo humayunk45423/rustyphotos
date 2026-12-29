@@ -1,83 +1,329 @@
-// Real interactive Photoshop/Illustrator Left Tool Bar (19 groups)
-// and dynamic tool-specific Options Bar with sub-tools, sliders & live actions.
+// Authentic Photoshop-style 1-Col / 2-Col Collapsible Left Tool Bar (with » / « toggle,
+// corner flyout triangles, unclipped floating tooltip outside Flickable, overlapping FG/BG
+// color swatches opening the full Color Picker dialog, Swap/Reset, and Quick Mask)
+// PLUS dynamic tool-specific Options Bar.
 
 import { Theme } from "tokens.slint";
 import { VectorIcon } from "icons.slint";
 import { IconBtn, ChipBtn, PrimaryBtn } from "controls.slint";
 
+component ToolTile inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> active: false;
+    in property <bool> has-sub: false;
+    callback clicked;
+    callback hovered(string, length);
+    callback unhovered;
+
+    width: 34px;
+    height: 32px;
+    border-radius: Theme.r-md;
+    border-width: active ? 1px : 0px;
+    border-color: active ? Theme.accent-soft-border : transparent;
+    background: active
+        ? Theme.accent-soft
+        : (ta.pressed ? Theme.pressed-bg : (ta.has-hover ? Theme.hover-bg : transparent));
+
+    VectorIcon {
+        kind: root.icon;
+        icon-size: 19px;
+        icon-color: root.active ? Theme.accent : Theme.text-primary;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+
+    // Subtle Photoshop-style corner flyout triangle on multi-tool slots
+    if root.has-sub : Path {
+        x: parent.width - 7px;
+        y: parent.height - 7px;
+        width: 5px;
+        height: 5px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 5; viewbox-height: 5;
+        fill: root.active ? Theme.accent : Theme.text-muted;
+        commands: "M 5 0 L 5 5 L 0 5 Z";
+    }
+
+    ta := TouchArea {
+        accessible-role: button;
+        accessible-label: root.tip;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover) {
+                root.hovered(root.tip, root.absolute-position.y);
+            } else {
+                root.unhovered();
+            }
+        }
+    }
+}
+
 export component EditorToolBar inherits Rectangle {
     in-out property <int> active-tool: 7;
+    in-out property <bool> two-col: true; // Default authentic Photoshop 2-column compact bar!
     in-out property <color> fg-color: #f26b21;
     in-out property <color> bg-color: #ffffff;
     in-out property <bool> quick-mask: false;
+    property <string> hover-tip: "";
+    property <length> hover-abs-y: 0px;
     callback select-tool(int);
     callback swap-colors;
     callback reset-colors;
+    callback open-fg-picker;
+    callback open-bg-picker;
     callback toggle-quick-mask;
 
-    width: 48px;
+    width: two-col ? 80px : 46px;
     background: Theme.surface-bg;
     border-width: 1px;
     border-color: Theme.border-subtle;
+    // Allow unclipped floating tooltip outside right edge!
+    clip: false;
 
-    Flickable {
-        x: 0px; y: 0px;
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
         width: parent.width;
         height: parent.height;
-        content-height: col.preferred-height + 16px;
-        content-width: parent.width;
+        padding-top: 4px;
+        spacing: 2px;
 
-        col := VerticalLayout {
-            x: 6px;
-            y: 8px;
-            width: 36px;
-            spacing: 4px;
-
-            IconBtn { icon: "select-move"; tooltip: "Move / Artboard (V)"; active: active-tool == 0; clicked => { root.select-tool(0); } }
-            IconBtn { icon: "marquee"; tooltip: "Marquee Rect / Ellipse (M)"; active: active-tool == 1; clicked => { root.select-tool(1); } }
-            IconBtn { icon: "lasso"; tooltip: "Lasso Free / Poly (L)"; active: active-tool == 2; clicked => { root.select-tool(2); } }
-            IconBtn { icon: "wand"; tooltip: "Smart Select / Magic Wand (W)"; active: active-tool == 3; clicked => { root.select-tool(3); } }
-            IconBtn { icon: "crop"; tooltip: "Crop Frame (C)"; active: active-tool == 4; clicked => { root.select-tool(4); } }
-            IconBtn { icon: "eyedropper"; tooltip: "Eyedropper / Ruler / Count (I)"; active: active-tool == 5; clicked => { root.select-tool(5); } }
-            Rectangle { height: 1px; background: Theme.border-subtle; }
-            IconBtn { icon: "heal"; tooltip: "Spot Heal / Red Eye (J)"; active: active-tool == 6; clicked => { root.select-tool(6); } }
-            IconBtn { icon: "brush"; tooltip: "Brush / Pencil / Color Replace (B)"; active: active-tool == 7; clicked => { root.select-tool(7); } }
-            IconBtn { icon: "stamp"; tooltip: "Clone Stamp (S) — Alt+Click src"; active: active-tool == 8; clicked => { root.select-tool(8); } }
-            IconBtn { icon: "history"; tooltip: "History Brush (Y)"; active: active-tool == 9; clicked => { root.select-tool(9); } }
-            IconBtn { icon: "eraser"; tooltip: "Eraser / Magic Eraser (E)"; active: active-tool == 10; clicked => { root.select-tool(10); } }
-            IconBtn { icon: "fill"; tooltip: "Gradient / Paint Bucket (G)"; active: active-tool == 11; clicked => { root.select-tool(11); } }
-            IconBtn { icon: "blur"; tooltip: "Blur / Sharpen / Smudge"; active: active-tool == 12; clicked => { root.select-tool(12); } }
-            IconBtn { icon: "tone"; tooltip: "Dodge / Burn / Sponge (O)"; active: active-tool == 13; clicked => { root.select-tool(13); } }
-            Rectangle { height: 1px; background: Theme.border-subtle; }
-            IconBtn { icon: "pen"; tooltip: "Pen Vector Path (P)"; active: active-tool == 14; clicked => { root.select-tool(14); } }
-            IconBtn { icon: "text"; tooltip: "Type Tool (T)"; active: active-tool == 15; clicked => { root.select-tool(15); } }
-            IconBtn { icon: "path-select"; tooltip: "Layer / Path Select (A)"; active: active-tool == 16; clicked => { root.select-tool(16); } }
-            IconBtn { icon: "shape"; tooltip: "Shapes & Pathfinder (U)"; active: active-tool == 17; clicked => { root.select-tool(17); } }
-            IconBtn { icon: "hand"; tooltip: "Hand / Zoom (H / Z)"; active: active-tool == 18; clicked => { root.select-tool(18); } }
-            Rectangle { height: 1px; background: Theme.border-subtle; }
-
+        // Classic Photoshop » / « 1-col / 2-col collapse toggle
+        HorizontalLayout {
+            height: 20px;
+            alignment: start;
+            padding-left: 6px;
             Rectangle {
-                height: 36px;
-                background: transparent;
-                Rectangle {
-                    x: 12px; y: 12px; width: 18px; height: 18px;
-                    border-radius: 3px; background: root.bg-color;
-                    border-width: 1px; border-color: Theme.border-strong;
+                width: 22px; height: 18px;
+                border-radius: 3px;
+                background: col-ta.has-hover ? Theme.hover-bg : transparent;
+                Text {
+                    text: root.two-col ? "«" : "»";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width; height: parent.height;
                 }
-                Rectangle {
-                    x: 4px; y: 4px; width: 18px; height: 18px;
-                    border-radius: 3px; background: root.fg-color;
-                    border-width: 1px; border-color: Theme.border-strong;
-                }
-                TouchArea {
+                col-ta := TouchArea {
                     accessible-role: button;
-                    accessible-label: "Swap Foreground and Background Colors (X)";
+                    accessible-label: "Toggle 1 or 2 column toolbar";
                     mouse-cursor: pointer;
-                    clicked => { root.swap-colors(); }
+                    clicked => { root.two-col = !root.two-col; }
                 }
             }
-            IconBtn { icon: "reset"; tooltip: "Reset Colors (D)"; clicked => { root.reset-colors(); } }
-            IconBtn { icon: "marquee"; tooltip: "Quick Mask Overlay (Q)"; active: root.quick-mask; clicked => { root.toggle-quick-mask(); } }
+        }
+
+        // Scrollable Tool Grid
+        Flickable {
+            vertical-stretch: 1;
+            width: parent.width;
+            content-width: parent.width;
+            content-height: grid-box.preferred-height + 16px;
+
+            grid-box := VerticalLayout {
+                padding-left: 5px;
+                padding-right: 5px;
+                padding-top: 2px;
+                spacing: 3px;
+
+                // ── 2-COLUMN PHOTOSHOP COMPACT MODE (Exact Photoshop Pair Order!) ──
+                if root.two-col : VerticalLayout {
+                    spacing: 3px;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "select-move"; tip: "Move / Artboard (V)"; has-sub: true; active: active-tool == 0; clicked => { root.select-tool(0); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "marquee"; tip: "Marquee Select (M)"; has-sub: true; active: active-tool == 1; clicked => { root.select-tool(1); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "lasso"; tip: "Lasso Select (L)"; has-sub: true; active: active-tool == 2; clicked => { root.select-tool(2); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "wand"; tip: "Magic Wand (W)"; has-sub: true; active: active-tool == 3; clicked => { root.select-tool(3); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "crop"; tip: "Crop Frame (C)"; has-sub: true; active: active-tool == 4; clicked => { root.select-tool(4); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "eyedropper"; tip: "Eyedropper / Ruler / Count (I)"; has-sub: true; active: active-tool == 5; clicked => { root.select-tool(5); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    Rectangle { height: 1px; background: Theme.border-subtle; }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "heal"; tip: "Spot Heal / Red Eye (J)"; has-sub: true; active: active-tool == 6; clicked => { root.select-tool(6); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "brush"; tip: "Brush / Pencil / Color Replace (B)"; has-sub: true; active: active-tool == 7; clicked => { root.select-tool(7); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "stamp"; tip: "Clone Stamp (S) — Alt+Click src"; has-sub: true; active: active-tool == 8; clicked => { root.select-tool(8); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "history"; tip: "History Brush (Y)"; has-sub: true; active: active-tool == 9; clicked => { root.select-tool(9); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "eraser"; tip: "Eraser / Magic Eraser (E)"; has-sub: true; active: active-tool == 10; clicked => { root.select-tool(10); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "fill"; tip: "Gradient / Paint Bucket (G)"; has-sub: true; active: active-tool == 11; clicked => { root.select-tool(11); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "blur"; tip: "Blur / Sharpen / Smudge"; has-sub: true; active: active-tool == 12; clicked => { root.select-tool(12); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "tone"; tip: "Dodge / Burn / Sponge (O)"; has-sub: true; active: active-tool == 13; clicked => { root.select-tool(13); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    Rectangle { height: 1px; background: Theme.border-subtle; }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "pen"; tip: "Pen Vector Path (P)"; has-sub: true; active: active-tool == 14; clicked => { root.select-tool(14); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "text"; tip: "Type Tool (T)"; has-sub: true; active: active-tool == 15; clicked => { root.select-tool(15); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "path-select"; tip: "Layer / Path Select (A)"; has-sub: true; active: active-tool == 16; clicked => { root.select-tool(16); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "shape"; tip: "Shapes & Pathfinder (U)"; has-sub: true; active: active-tool == 17; clicked => { root.select-tool(17); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ToolTile { icon: "hand"; tip: "Hand Pan (H)"; active: active-tool == 18; clicked => { root.select-tool(18); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "zoom-in"; tip: "Zoom (Z) — Alt+Click out"; active: active-tool == 19; clicked => { root.select-tool(19); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                }
+
+                // ── 1-COLUMN NARROW MODE ──
+                if !root.two-col : VerticalLayout {
+                    spacing: 2px;
+                    ToolTile { icon: "select-move"; tip: "Move / Artboard (V)"; has-sub: true; active: active-tool == 0; clicked => { root.select-tool(0); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "marquee"; tip: "Marquee Select (M)"; has-sub: true; active: active-tool == 1; clicked => { root.select-tool(1); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "lasso"; tip: "Lasso Select (L)"; has-sub: true; active: active-tool == 2; clicked => { root.select-tool(2); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "wand"; tip: "Magic Wand (W)"; has-sub: true; active: active-tool == 3; clicked => { root.select-tool(3); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "crop"; tip: "Crop Frame (C)"; has-sub: true; active: active-tool == 4; clicked => { root.select-tool(4); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "eyedropper"; tip: "Eyedropper / Ruler / Count (I)"; has-sub: true; active: active-tool == 5; clicked => { root.select-tool(5); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "heal"; tip: "Spot Heal / Red Eye (J)"; has-sub: true; active: active-tool == 6; clicked => { root.select-tool(6); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "brush"; tip: "Brush / Pencil / Color Replace (B)"; has-sub: true; active: active-tool == 7; clicked => { root.select-tool(7); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "stamp"; tip: "Clone Stamp (S)"; has-sub: true; active: active-tool == 8; clicked => { root.select-tool(8); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "history"; tip: "History Brush (Y)"; has-sub: true; active: active-tool == 9; clicked => { root.select-tool(9); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "eraser"; tip: "Eraser / Magic Eraser (E)"; has-sub: true; active: active-tool == 10; clicked => { root.select-tool(10); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "fill"; tip: "Gradient / Paint Bucket (G)"; has-sub: true; active: active-tool == 11; clicked => { root.select-tool(11); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "blur"; tip: "Blur / Sharpen / Smudge"; has-sub: true; active: active-tool == 12; clicked => { root.select-tool(12); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "tone"; tip: "Dodge / Burn / Sponge (O)"; has-sub: true; active: active-tool == 13; clicked => { root.select-tool(13); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "pen"; tip: "Pen Vector Path (P)"; has-sub: true; active: active-tool == 14; clicked => { root.select-tool(14); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "text"; tip: "Type Tool (T)"; has-sub: true; active: active-tool == 15; clicked => { root.select-tool(15); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "path-select"; tip: "Layer / Path Select (A)"; has-sub: true; active: active-tool == 16; clicked => { root.select-tool(16); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "shape"; tip: "Shapes & Pathfinder (U)"; has-sub: true; active: active-tool == 17; clicked => { root.select-tool(17); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "hand"; tip: "Hand Pan (H)"; active: active-tool == 18; clicked => { root.select-tool(18); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "zoom-in"; tip: "Zoom (Z)"; active: active-tool == 19; clicked => { root.select-tool(19); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                // ── Exact Photoshop Overlapping FG / BG Color Swatches + Swap (⇄) + Default (D) ──
+                Rectangle {
+                    height: root.two-col ? 52px : 46px;
+                    background: transparent;
+
+                    // Background color swatch (click opens Color Picker!)
+                    Rectangle {
+                        x: root.two-col ? 28px : 14px;
+                        y: 18px;
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 3px;
+                        background: root.bg-color;
+                        border-width: 1.5px;
+                        border-color: Theme.border-strong;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            accessible-role: button;
+                            accessible-label: "Set Background Color";
+                            clicked => { root.open-bg-picker(); }
+                        }
+                    }
+                    // Foreground color swatch (click opens Color Picker!)
+                    Rectangle {
+                        x: root.two-col ? 12px : 4px;
+                        y: 4px;
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 3px;
+                        background: root.fg-color;
+                        border-width: 1.5px;
+                        border-color: Theme.border-strong;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            accessible-role: button;
+                            accessible-label: "Set Foreground Color";
+                            clicked => { root.open-fg-picker(); }
+                        }
+                    }
+                    // Swap micro button (X)
+                    Rectangle {
+                        x: root.two-col ? 42px : 26px;
+                        y: 2px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 3px;
+                        background: sw-ta.has-hover ? Theme.hover-bg : transparent;
+                        Text {
+                            text: "⇄";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: parent.width; height: parent.height;
+                        }
+                        sw-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.swap-colors(); }
+                        }
+                    }
+                    // Default B/W reset micro button (D)
+                    Rectangle {
+                        x: root.two-col ? 4px : 0px;
+                        y: 34px;
+                        width: 14px;
+                        height: 14px;
+                        background: transparent;
+                        Rectangle { x: 4px; y: 4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #666666; }
+                        Rectangle { x: 0px; y: 0px; width: 8px; height: 8px; background: #000000; border-width: 1px; border-color: #999999; }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.reset-colors(); }
+                        }
+                    }
+                }
+
+                // Quick Mask Toggle (Q)
+                HorizontalLayout {
+                    alignment: center;
+                    ToolTile {
+                        icon: "marquee";
+                        tip: "Quick Mask Mode (Q)";
+                        active: root.quick-mask;
+                        clicked => { root.toggle-quick-mask(); }
+                        hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; }
+                        unhovered => { root.hover-tip = ""; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── UNCLIPPED Floating Tooltip Pill rendered OUTSIDE the Flickable to the RIGHT! ──
+    if root.hover-tip != "" : Rectangle {
+        x: parent.width + 8px;
+        y: Math.max(8px, Math.min(parent.height - 34px, root.hover-abs-y - root.absolute-position.y));
+        width: tip-lbl.preferred-width + 20px;
+        height: 28px;
+        border-radius: Theme.r-md;
+        background: Theme.base-card;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        tip-lbl := Text {
+            x: 10px;
+            text: root.hover-tip;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            height: parent.height;
         }
     }
 }
@@ -94,16 +340,15 @@ export component EditorOptionsBar inherits Rectangle {
     in property <bool> can-redo: false;
     in property <string> zoom-text: "Fit";
     in property <bool> ai-used: false;
-    in property <string> tool-hint: "";
     callback undo;
     callback redo;
     callback add-layer;
     callback draw-shape(int);
     callback apply-gradient;
     callback pathfinder(int);
-    callback pen-action(int);     // 0=Stroke, 1=Fill, 2=Clear
-    callback crop-action(int);    // 0=Apply, 1=Cancel
-    callback select-action(int);  // 0=Clear, 1=Invert
+    callback pen-action(int);
+    callback crop-action(int);
+    callback select-action(int);
     callback place-text(string);
     callback export-svg;
     callback export-pdf;
@@ -123,7 +368,6 @@ export component EditorOptionsBar inherits Rectangle {
         spacing: 6px;
         alignment: start;
 
-        // Active tool pill badge
         Rectangle {
             height: 28px;
             width: lbl.preferred-width + 16px;
@@ -144,7 +388,6 @@ export component EditorOptionsBar inherits Rectangle {
             }
         }
 
-        // ── Sub-tools tailored dynamically to active tool! ──
         if active-tool == 1 : HorizontalLayout {
             spacing: 4px;
             ChipBtn { label: "Rect"; selected: root.sub-tool == 0; y: (parent.height - self.height) / 2; clicked => { root.sub-tool = 0; } }
@@ -170,7 +413,7 @@ export component EditorOptionsBar inherits Rectangle {
         }
         if active-tool == 4 : HorizontalLayout {
             spacing: 6px;
-            Text { text: "Drag crop area on canvas"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "Drag crop area"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
             PrimaryBtn { icon: "check"; label: "Apply Crop"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(0); } }
             ChipBtn { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(1); } }
         }
@@ -236,7 +479,7 @@ export component EditorOptionsBar inherits Rectangle {
         }
         if active-tool == 14 : HorizontalLayout {
             spacing: 4px;
-            Text { text: "Click to place anchor points"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "Click anchors"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
             PrimaryBtn { icon: "pen"; label: "Stroke"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(0); } }
             ChipBtn { label: "Fill"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
             ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
@@ -263,7 +506,7 @@ export component EditorOptionsBar inherits Rectangle {
             Text { text: Math.round(root.brush-size) + "px"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
             IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(16, root.brush-size - 8); } }
             IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 8); } }
-            Text { text: "Click canvas to place text"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "Click canvas to place"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
         }
         if active-tool == 17 : HorizontalLayout {
             spacing: 4px;
@@ -279,9 +522,10 @@ export component EditorOptionsBar inherits Rectangle {
             ChipBtn { label: "∩"; y: (parent.height - self.height) / 2; clicked => { root.pathfinder(2); } }
             ChipBtn { label: "⊕"; y: (parent.height - self.height) / 2; clicked => { root.pathfinder(3); } }
         }
-        if active-tool == 0 || active-tool == 16 || active-tool == 18 : Text {
-            text: active-tool == 0 ? "Drag to move active layer pixels"
-                : (active-tool == 16 ? "Click to pick layer, drag to move" : "Drag to pan · Click to zoom");
+        if active-tool == 0 || active-tool == 16 || active-tool == 18 || active-tool == 19 : Text {
+            text: active-tool == 0 ? "Drag to move active layer"
+                : (active-tool == 16 ? "Click to pick layer, drag to move"
+                : (active-tool == 19 ? "Click canvas to Zoom In · Alt+Click Zoom Out" : "Drag to pan canvas"));
             font-size: Theme.fs-meta;
             color: Theme.text-muted;
             vertical-alignment: center;
@@ -291,7 +535,7 @@ export component EditorOptionsBar inherits Rectangle {
 
         if root.ai-used : Rectangle {
             height: 24px;
-            width: 100px;
+            width: 96px;
             border-radius: Theme.r-md;
             background: Theme.warning.with-alpha(0.18);
             border-width: 1px;

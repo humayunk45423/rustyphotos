@@ -1,0 +1,329 @@
+// Photoshop-style Color Picker Dialog (Foreground / Background Color)
+// - 2D Saturation × Brightness field (live generated for current Hue)
+// - Vertical Rainbow Hue spectrum bar with side indicator arrows
+// - Split new / current preview box
+// - Real H°, S%, B%, R, G, B, C%, M%, Y%, K%, and editable #RRGGBB Hex
+// - Live Saved Swatches strip + Add to Swatches + OK / Cancel
+
+import { Theme } from "tokens.slint";
+import { IconBtn, PrimaryBtn, ChipBtn } from "controls.slint";
+
+component ColorFieldRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> val;
+    in property <string> unit: "";
+    spacing: 4px;
+    height: 24px;
+    Text {
+        text: root.label;
+        width: 20px;
+        font-size: 12px;
+        font-weight: 600;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        width: 48px;
+        height: 22px;
+        border-radius: 4px;
+        background: Theme.well-bg;
+        border-width: 1px;
+        border-color: Theme.border-subtle;
+        y: (parent.height - self.height) / 2;
+        Text {
+            text: root.val;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+    if root.unit != "" : Text {
+        text: root.unit;
+        font-size: 11px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+}
+
+export component ColorPickerDialog inherits Rectangle {
+    in property <bool> editing-bg: false;
+    in property <color> current-color: #f26b21;
+    in property <color> new-color: #f26b21;
+    in property <image> sv-image;
+    in property <image> hue-image;
+    in property <float> hue: 21.0;        // 0..360
+    in property <float> sat: 0.86;        // 0..1
+    in property <float> bri: 0.95;        // 0..1
+    in property <int> r-val: 242;
+    in property <int> g-val: 107;
+    in property <int> b-val: 33;
+    in property <int> c-val: 0;
+    in property <int> m-val: 56;
+    in property <int> y-val: 86;
+    in property <int> k-val: 5;
+    in-out property <string> hex-val: "f26b21";
+    in property <[color]> swatches: [#f26b21, #000000, #ffffff, #ef4444, #22c55e, #3b82f6, #eab308, #a855f7];
+
+    callback sv-picked(float, float);     // (sat 0..1, bri 0..1)
+    callback hue-picked(float);           // (hue 0..360)
+    callback hex-submitted(string);
+    callback add-swatch;
+    callback pick-swatch(color);
+    callback confirm;
+    callback cancel;
+
+    background: #00000080;
+
+    // Click backdrop to cancel
+    TouchArea { clicked => { root.cancel(); } }
+
+    Rectangle {
+        width: 620px;
+        height: 432px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.r-xl;
+        background: Theme.base-surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+
+        // Swallow clicks inside modal
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            // Title bar
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.editing-bg ? "Color Picker (Background Color)" : "Color Picker (Foreground Color)";
+                    font-family: Theme.font-display;
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                IconBtn { icon: "close"; clicked => { root.cancel(); } }
+            }
+
+            // Main row: SV square | Hue bar | Preview + Readouts | OK/Cancel
+            HorizontalLayout {
+                spacing: 14px;
+                vertical-stretch: 1;
+
+                // 2D Saturation × Brightness field
+                Rectangle {
+                    width: 240px;
+                    height: 240px;
+                    border-radius: 4px;
+                    clip: true;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.sv-image;
+                        image-fit: fill;
+                    }
+                    // Selection crosshair ring
+                    Rectangle {
+                        x: root.sat * parent.width - 7px;
+                        y: (1.0 - root.bri) * parent.height - 7px;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 7px;
+                        border-width: 2px;
+                        border-color: root.bri > 0.5 ? #000000 : #ffffff;
+                        background: transparent;
+                    }
+                    sv-ta := TouchArea {
+                        mouse-cursor: crosshair;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                root.sv-picked(
+                                    Math.clamp(self.mouse-x / self.width, 0.0, 1.0),
+                                    Math.clamp(1.0 - (self.mouse-y / self.height), 0.0, 1.0),
+                                );
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.sv-picked(
+                                    Math.clamp(self.mouse-x / self.width, 0.0, 1.0),
+                                    Math.clamp(1.0 - (self.mouse-y / self.height), 0.0, 1.0),
+                                );
+                            }
+                        }
+                    }
+                }
+
+                // Vertical Rainbow Hue Bar
+                Rectangle {
+                    width: 24px;
+                    height: 240px;
+                    border-radius: 4px;
+                    clip: false;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        border-radius: 4px;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.hue-image;
+                            image-fit: fill;
+                        }
+                    }
+                    // Horizontal Hue marker bar
+                    Rectangle {
+                        x: -3px;
+                        y: (root.hue / 360.0) * parent.height - 2px;
+                        width: parent.width + 6px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: transparent;
+                        border-width: 2px;
+                        border-color: Theme.text-primary;
+                    }
+                    hue-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                root.hue-picked(Math.clamp((self.mouse-y / self.height) * 360.0, 0.0, 359.9));
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.hue-picked(Math.clamp((self.mouse-y / self.height) * 360.0, 0.0, 359.9));
+                            }
+                        }
+                    }
+                }
+
+                // Middle column: Split new/current + HSB/RGB/CMYK + Hex
+                VerticalLayout {
+                    width: 196px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            alignment: center;
+                            Text { text: "new"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: center; }
+                            Rectangle {
+                                width: 64px; height: 56px;
+                                border-radius: 4px;
+                                clip: true;
+                                border-width: 1px;
+                                border-color: Theme.border-strong;
+                                VerticalLayout {
+                                    Rectangle { height: 28px; background: root.new-color; }
+                                    Rectangle { height: 28px; background: root.current-color; }
+                                }
+                            }
+                            Text { text: "current"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: center; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            ColorFieldRow { label: "H:"; val: Math.round(root.hue); unit: "°"; }
+                            ColorFieldRow { label: "S:"; val: Math.round(root.sat * 100.0); unit: "%"; }
+                            ColorFieldRow { label: "B:"; val: Math.round(root.bri * 100.0); unit: "%"; }
+                            Rectangle { height: 4px; }
+                            ColorFieldRow { label: "R:"; val: root.r-val; }
+                            ColorFieldRow { label: "G:"; val: root.g-val; }
+                            ColorFieldRow { label: "B:"; val: root.b-val; }
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            ColorFieldRow { label: "C:"; val: root.c-val; unit: "%"; }
+                            ColorFieldRow { label: "M:"; val: root.m-val; unit: "%"; }
+                            ColorFieldRow { label: "Y:"; val: root.y-val; unit: "%"; }
+                            ColorFieldRow { label: "K:"; val: root.k-val; unit: "%"; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Text { text: "#"; font-family: Theme.font-mono; font-size: 13px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 26px;
+                            border-radius: 4px;
+                            background: Theme.well-bg;
+                            border-width: 1px;
+                            border-color: hex-in.has-focus ? Theme.accent : Theme.border-strong;
+                            hex-in := TextInput {
+                                x: 6px;
+                                width: parent.width - 12px;
+                                height: parent.height;
+                                text <=> root.hex-val;
+                                font-family: Theme.font-mono;
+                                font-size: 12px;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                                accepted => { root.hex-submitted(self.text); }
+                            }
+                        }
+                    }
+                }
+
+                // Right column: OK / Cancel / Add to Swatches
+                VerticalLayout {
+                    width: 100px;
+                    spacing: 8px;
+                    alignment: start;
+
+                    PrimaryBtn { label: "OK"; clicked => { root.confirm(); } }
+                    ChipBtn { label: "Cancel"; clicked => { root.cancel(); } }
+                    Rectangle { height: 6px; }
+                    ChipBtn { label: "Add Swatch"; clicked => { root.add-swatch(); } }
+                }
+            }
+
+            // Bottom saved swatches strip
+            Rectangle {
+                height: 44px;
+                border-radius: Theme.r-md;
+                background: Theme.well-bg;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    alignment: start;
+                    Text { text: "Swatches:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                    for col in root.swatches : Rectangle {
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 4px;
+                        background: col;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        y: (parent.height - self.height) / 2;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick-swatch(col); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

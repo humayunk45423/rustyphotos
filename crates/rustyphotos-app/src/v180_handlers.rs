@@ -41,6 +41,11 @@ pub struct EditorRuntime {
     pub drag_rect: Option<(u32, u32, u32, u32)>,
     pub drag_line: Option<(u32, u32, u32, u32)>,
     pub count_marks: Vec<(u32, u32)>,
+    pub cp_editing_bg: bool,
+    pub cp_hue: f32,
+    pub cp_sat: f32,
+    pub cp_bri: f32,
+    pub cp_swatches: Vec<[u8; 3]>,
 }
 
 /// Human-readable labels for the 19 Pro Editor tool groups (`RustyPhotos 1.8.0.md` §3).
@@ -64,7 +69,8 @@ pub fn editor_tool_label(idx: i32) -> &'static str {
         15 => "Type Tool",
         16 => "Layer Select",
         17 => "Shapes & Pathfinder",
-        18 => "Hand / Zoom",
+        18 => "Hand Pan",
+        19 => "Zoom",
         _ => "Brush",
     }
 }
@@ -452,6 +458,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         17 => {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
+                        19 => {
+                            let new_z = if alt { (zoom / 1.25).max(0.15) } else { (zoom * 1.25).min(8.0) };
+                            ui.set_zoom_factor(new_z);
+                            ui.set_zoom_label(SharedString::from(format!("{}%", (new_z * 100.0).round() as i32)));
+                            set_status(&w, format!("Zoom {}%", (new_z * 100.0).round() as i32));
+                            return;
+                        }
                         _ => {}
                     }
                     push_layer_composite(&w, &st, qm);
@@ -664,6 +677,117 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             if let Ok(st) = s.lock() {
                 push_layer_composite(&w, &st, w.upgrade().is_some_and(|u| u.get_editor_quick_mask()));
             }
+        });
+    }
+    // ── Photoshop-style Color Picker Callbacks (HSV ↔ RGB ↔ CMYK + Swatches) ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_open(move |editing_bg| {
+            let Ok(mut st) = s.lock() else { return };
+            ensure_layer_stack(&mut st);
+            if st.editor_rt.cp_swatches.is_empty() {
+                st.editor_rt.cp_swatches = vec![
+                    [242, 107, 33], [0, 0, 0], [255, 255, 255], [239, 68, 68],
+                    [34, 197, 94], [59, 130, 246], [234, 179, 8], [168, 85, 247],
+                ];
+            }
+            let c = st.layer_stack.as_ref().map_or([242, 107, 33, 255], |ls| {
+                if editing_bg { ls.bg_color } else { ls.fg_color }
+            });
+            let (h, sa, v) = crate::color_math::rgb_to_hsv([c[0], c[1], c[2]]);
+            st.editor_rt.cp_editing_bg = editing_bg;
+            st.editor_rt.cp_hue = h;
+            st.editor_rt.cp_sat = sa;
+            st.editor_rt.cp_bri = v;
+            if let Some(ui) = w.upgrade() {
+                ui.set_cp_editing_bg(editing_bg);
+                ui.set_cp_current_color(Color::from_rgb_u8(c[0], c[1], c[2]));
+                let (hw, hh, hbuf) = crate::color_math::render_hue_bar(16, 180);
+                ui.set_cp_hue_image(to_slint_img(hw, hh, &hbuf));
+                sync_cp_ui(&ui, &st.editor_rt, true);
+                ui.set_show_color_picker(true);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_sv_picked(move |sa, br| {
+            let Ok(mut st) = s.lock() else { return };
+            st.editor_rt.cp_sat = sa.clamp(0.0, 1.0);
+            st.editor_rt.cp_bri = br.clamp(0.0, 1.0);
+            if let Some(ui) = w.upgrade() {
+                sync_cp_ui(&ui, &st.editor_rt, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_hue_picked(move |h| {
+            let Ok(mut st) = s.lock() else { return };
+            st.editor_rt.cp_hue = h.clamp(0.0, 359.9);
+            if let Some(ui) = w.upgrade() {
+                sync_cp_ui(&ui, &st.editor_rt, true);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_hex_submitted(move |raw| {
+            if let Some(rgb_u32) = crate::theme_engine::parse_hex_rgb(raw.as_str()) {
+                let rgb = [((rgb_u32 >> 16) & 0xFF) as u8, ((rgb_u32 >> 8) & 0xFF) as u8, (rgb_u32 & 0xFF) as u8];
+                let (h, sa, v) = crate::color_math::rgb_to_hsv(rgb);
+                if let Ok(mut st) = s.lock() {
+                    st.editor_rt.cp_hue = h;
+                    st.editor_rt.cp_sat = sa;
+                    st.editor_rt.cp_bri = v;
+                    if let Some(ui) = w.upgrade() {
+                        sync_cp_ui(&ui, &st.editor_rt, true);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_add_swatch(move || {
+            let Ok(mut st) = s.lock() else { return };
+            let rgb = crate::color_math::hsv_to_rgb(st.editor_rt.cp_hue, st.editor_rt.cp_sat, st.editor_rt.cp_bri);
+            if st.editor_rt.cp_swatches.len() >= 14 { st.editor_rt.cp_swatches.remove(0); }
+            st.editor_rt.cp_swatches.push(rgb);
+            if let Some(ui) = w.upgrade() {
+                sync_cp_ui(&ui, &st.editor_rt, false);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_pick_swatch(move |col| {
+            let (h, sa, v) = crate::color_math::rgb_to_hsv([col.red(), col.green(), col.blue()]);
+            if let Ok(mut st) = s.lock() {
+                st.editor_rt.cp_hue = h;
+                st.editor_rt.cp_sat = sa;
+                st.editor_rt.cp_bri = v;
+                if let Some(ui) = w.upgrade() {
+                    sync_cp_ui(&ui, &st.editor_rt, true);
+                }
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_cp_confirm(move || {
+            let Ok(mut st) = s.lock() else { return };
+            let rgb = crate::color_math::hsv_to_rgb(st.editor_rt.cp_hue, st.editor_rt.cp_sat, st.editor_rt.cp_bri);
+            let editing_bg = st.editor_rt.cp_editing_bg;
+            if ensure_layer_stack(&mut st) && let Some(ls) = &mut st.layer_stack {
+                if editing_bg { ls.bg_color = [rgb[0], rgb[1], rgb[2], 255]; }
+                else { ls.fg_color = [rgb[0], rgb[1], rgb[2], 255]; }
+            }
+            if let Some(ui) = w.upgrade() {
+                ui.set_show_color_picker(false);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+            set_status(&w, format!("Set {} color to #{:02X}{:02X}{:02X}", if editing_bg { "background" } else { "foreground" }, rgb[0], rgb[1], rgb[2]));
         });
     }
     {
@@ -1077,6 +1201,29 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             if let Some(ui) = w.upgrade() { ui.invoke_update_check(); }
         });
     }
+}
+
+fn sync_cp_ui(ui: &MainWindow, rt: &EditorRuntime, regen_sv: bool) {
+    let rgb = crate::color_math::hsv_to_rgb(rt.cp_hue, rt.cp_sat, rt.cp_bri);
+    let (c, m, y, k) = crate::color_math::rgb_to_cmyk(rgb);
+    if regen_sv {
+        let (sw, sh, sbuf) = crate::color_math::render_sv_square(rt.cp_hue, 180);
+        ui.set_cp_sv_image(to_slint_img(sw, sh, &sbuf));
+    }
+    ui.set_cp_hue(rt.cp_hue);
+    ui.set_cp_sat(rt.cp_sat);
+    ui.set_cp_bri(rt.cp_bri);
+    ui.set_cp_new_color(Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+    ui.set_cp_r(i32::from(rgb[0]));
+    ui.set_cp_g(i32::from(rgb[1]));
+    ui.set_cp_b(i32::from(rgb[2]));
+    ui.set_cp_c(c);
+    ui.set_cp_m(m);
+    ui.set_cp_y(y);
+    ui.set_cp_k(k);
+    ui.set_cp_hex(SharedString::from(format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])));
+    let sw_cols: Vec<Color> = rt.cp_swatches.iter().map(|s| Color::from_rgb_u8(s[0], s[1], s[2])).collect();
+    ui.set_cp_swatches(ModelRc::from(Rc::new(VecModel::from(sw_cols))));
 }
 
 fn active_create_template(st: &AppState) -> crate::create_studio::CreateTemplate {

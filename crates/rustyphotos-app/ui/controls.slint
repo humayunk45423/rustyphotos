@@ -303,26 +303,51 @@ export component AdjSlider inherits VerticalLayout {
         }
     }
 
-    Rectangle {
+    track-box := Rectangle {
         height: 22px;
         background: transparent;
 
         property <float> ratio: Math.clamp((root.value - root.min-val) / Math.max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
         property <float> zero-ratio: Math.clamp((0.0 - root.min-val) / Math.max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
+        property <bool> is-bipolar: root.min-val < -0.001;
 
+        // Full background track (edge-to-edge, ZERO left/right stub offset!)
         Rectangle {
-            y: 9px; height: 4px; border-radius: 2px;
+            x: 0px;
+            width: parent.width;
+            y: 9px;
+            height: 4px;
+            border-radius: 2px;
             background: Theme.effective-dark ? #3d3d45 : #d2d2da;
         }
-        Rectangle {
-            y: 9px; height: 4px; border-radius: 2px;
-            background: Theme.accent;
-            x: (parent.width - 14px) * Math.min(parent.ratio, parent.zero-ratio) + 7px;
-            width: Math.max(0px, (parent.width - 14px) * Math.abs(parent.ratio - parent.zero-ratio));
+        // Optional center tick for bipolar sliders (Exposure, Contrast, Brightness, etc.)
+        if track-box.is-bipolar : Rectangle {
+            x: (parent.width - 14px) * track-box.zero-ratio + 6px;
+            y: 6px;
+            width: 2px;
+            height: 10px;
+            border-radius: 1px;
+            background: Theme.border-strong;
         }
+        // Active fill bar (flush to x:0px for 0..max sliders; exact center-to-thumb for bipolar!)
+        Rectangle {
+            y: 9px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.accent;
+            x: track-box.is-bipolar
+                ? (parent.width - 14px) * Math.min(track-box.ratio, track-box.zero-ratio) + 7px
+                : 0px;
+            width: track-box.is-bipolar
+                ? Math.max(0px, (parent.width - 14px) * Math.abs(track-box.ratio - track-box.zero-ratio))
+                : Math.max(0px, (parent.width - 14px) * track-box.ratio + 7px);
+        }
+        // Crisp thumb centered mathematically on the ratio
         Rectangle {
             x: (parent.width - 14px) * parent.ratio;
-            y: 4px; width: 14px; height: 14px;
+            y: 4px;
+            width: 14px;
+            height: 14px;
             border-radius: 7px;
             background: Theme.effective-dark ? #f4f4f5 : #ffffff;
             border-width: 2px;

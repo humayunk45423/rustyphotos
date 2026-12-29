@@ -12,6 +12,7 @@
 
 mod actions;
 mod ai_packs;
+mod color_math;
 mod create_studio;
 mod privacy;
 mod state;

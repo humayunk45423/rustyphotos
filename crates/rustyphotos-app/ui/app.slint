@@ -10,6 +10,7 @@ import { EditorToolBar, EditorOptionsBar } from "editor_bar.slint";
 import { CreateStudioView } from "create_panel.slint";
 import { ForensicToolsCard } from "forensic_tools.slint";
 import { LayersPanel, LayerRow, HistoryPanel } from "layers_panel.slint";
+import { ColorPickerDialog } from "color_picker.slint";
 
 export struct ThumbItem {
     index: int,
@@ -124,6 +125,24 @@ export component MainWindow inherits Window {
     in-out property <color> editor-fg-color: #f26b21;
     in-out property <color> editor-bg-color: #ffffff;
     in-out property <bool> editor-quick-mask: false;
+    in-out property <bool> show-color-picker: false;
+    in-out property <bool> cp-editing-bg: false;
+    in-out property <color> cp-current-color: #f26b21;
+    in-out property <color> cp-new-color: #f26b21;
+    in-out property <image> cp-sv-image;
+    in-out property <image> cp-hue-image;
+    in-out property <float> cp-hue: 21.0;
+    in-out property <float> cp-sat: 0.86;
+    in-out property <float> cp-bri: 0.95;
+    in-out property <int> cp-r: 242;
+    in-out property <int> cp-g: 107;
+    in-out property <int> cp-b: 33;
+    in-out property <int> cp-c: 0;
+    in-out property <int> cp-m: 56;
+    in-out property <int> cp-y: 86;
+    in-out property <int> cp-k: 5;
+    in-out property <string> cp-hex: "f26b21";
+    in-out property <[color]> cp-swatches: [#f26b21, #000000, #ffffff, #ef4444, #22c55e, #3b82f6, #eab308, #a855f7];
     in-out property <string> layer-summary: "1 layer: Background";
     in-out property <string> history-summary: "Open Image";
     in-out property <int> create-selected-template: 0;
@@ -285,6 +304,13 @@ export component MainWindow inherits Window {
     callback editor-select-action(int);
     callback editor-clone-pick-mode;
     callback editor-toggle-quick-mask;
+    callback cp-open(bool);
+    callback cp-sv-picked(float, float);
+    callback cp-hue-picked(float);
+    callback cp-hex-submitted(string);
+    callback cp-add-swatch;
+    callback cp-pick-swatch(color);
+    callback cp-confirm;
     callback layer-dup;
     callback layer-del;
     callback layer-flatten;
@@ -454,7 +480,8 @@ export component MainWindow inherits Window {
                 if (event.text == "t" || event.text == "T") { root.editor-tool = 15; root.editor-select-tool(15); return accept; }
                 if (event.text == "a" || event.text == "A") { root.editor-tool = 16; root.editor-select-tool(16); return accept; }
                 if (event.text == "u" || event.text == "U") { root.editor-tool = 17; root.editor-select-tool(17); return accept; }
-                if (event.text == "h" || event.text == "H" || event.text == "z" || event.text == "Z") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == "h" || event.text == "H") { root.editor-tool = 18; root.editor-select-tool(18); return accept; }
+                if (event.text == "z" || event.text == "Z") { root.editor-tool = 19; root.editor-select-tool(19); return accept; }
                 if (event.text == "x" || event.text == "X") { root.editor-swap-colors(); return accept; }
                 if (event.text == "d" || event.text == "D") { root.editor-reset-colors(); return accept; }
                 if (event.text == "q" || event.text == "Q") { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); return accept; }
@@ -1005,6 +1032,7 @@ export component MainWindow inherits Window {
 
                 // ── Pro Editor 19-Group Left Tool Bar (Mode 2) ──
                 if app-mode == 2 && has-image : EditorToolBar {
+                    z: 20;
                     active-tool <=> root.editor-tool;
                     fg-color: root.editor-fg-color;
                     bg-color: root.editor-bg-color;
@@ -1012,6 +1040,8 @@ export component MainWindow inherits Window {
                     select-tool(t) => { root.editor-tool = t; root.editor-select-tool(t); }
                     swap-colors => { root.editor-swap-colors(); }
                     reset-colors => { root.editor-reset-colors(); }
+                    open-fg-picker => { root.cp-open(false); }
+                    open-bg-picker => { root.cp-open(true); }
                     toggle-quick-mask => { root.editor-quick-mask = !root.editor-quick-mask; root.editor-toggle-quick-mask(); }
                 }
 
@@ -1024,7 +1054,7 @@ export component MainWindow inherits Window {
 
                     // Pan & wheel-zoom/nav surface
                     if has-image : canvas-touch := TouchArea {
-                        mouse-cursor: root.app-mode == 2 ? (root.editor-tool == 18 ? grab : crosshair) : default;
+                        mouse-cursor: root.app-mode == 2 ? (root.editor-tool == 18 ? grab : (root.editor-tool == 19 ? pointer : crosshair)) : default;
                         property <length> drag-start-x: 0px;
                         property <length> drag-start-y: 0px;
                         property <length> origin-pan-x: 0px;
@@ -2087,191 +2117,123 @@ export component MainWindow inherits Window {
                 height: 62px;
                 background: Theme.chrome-bg;
 
+                // Left cluster: Open button at FAR LEFT, then logo icon + Viewer | Gallery | Edit (NO "RustyPhotos" text!)
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 10px;
+                    x: 12px;
+                    y: 0px;
+                    height: parent.height;
+                    spacing: 8px;
 
-                    // Left cluster: Brand + Mode switcher + Open
-                    HorizontalLayout {
-                        spacing: 10px;
+                    IconBtn {
+                        icon: "open"; label: "Open";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.open-file(); }
+                    }
+
+                    Rectangle {
+                        width: Math.max(272px, 272px * Theme.font-scale);
+                        height: Theme.track-h;
                         horizontal-stretch: 0;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-lg;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
 
                         HorizontalLayout {
-                            spacing: 8px;
-                            Image {
-                                source: @image-url("../../../assets/logo-64.png");
-                                width: 28px;
-                                height: 28px;
+                            padding: 4px;
+                            spacing: 3px;
+                            ModeTab {
+                                horizontal-stretch: 1;
+                                icon: "image"; label: "Viewer";
+                                selected: root.app-mode == 0;
+                                clicked => { root.set-mode(0); }
+                            }
+                            ModeTab {
+                                horizontal-stretch: 1;
+                                icon: "grid"; label: "Gallery";
+                                selected: root.app-mode == 1;
+                                clicked => { root.set-mode(1); }
+                            }
+                            ModeTab {
+                                horizontal-stretch: 1;
+                                icon: "edit"; label: "Edit";
+                                selected: root.app-mode == 2;
+                                clicked => { root.set-mode(2); }
+                            }
+                        }
+                    }
+                }
+
+                // Mathematically DEAD-CENTERED action pill docks (exact middle at ANY window width!)
+                if has-image && app-mode != 1 && parent.width >= 1080px : HorizontalLayout {
+                    x: (parent.width - self.preferred-width) / 2;
+                    y: 0px;
+                    height: parent.height;
+                    spacing: 8px;
+
+                    // Dock 1: Favorite + Rotate & Flip
+                    Rectangle {
+                        height: Theme.btn-h + 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-lg;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 4px; spacing: 2px;
+                            IconBtn {
+                                icon: "heart"; tooltip: root.is-favorite ? "Unfavorite (F)" : "Favorite (F)";
+                                filled-icon: root.is-favorite;
+                                icon-tint: root.is-favorite ? Theme.heart-active : Theme.text-primary;
                                 y: (parent.height - self.height) / 2;
+                                clicked => { root.toggle-favorite(); }
                             }
-                            Text {
-                                text: "RustyPhotos";
-                                font-family: "Segoe UI Variable Display";
-                                font-size: 15px;
-                                font-weight: 600;
-                                color: Theme.text-primary;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        // Segmented Mode Switcher (scales cleanly at 85%–120% text & 34/38/42px density!)
-                        Rectangle {
-                            width: Math.max(272px, 272px * Theme.font-scale);
-                            height: Theme.track-h;
-                            horizontal-stretch: 0;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Theme.r-lg;
-                            background: Theme.well-bg;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
-
-                            HorizontalLayout {
-                                padding: 4px;
-                                spacing: 3px;
-                                ModeTab {
-                                    horizontal-stretch: 1;
-                                    icon: "image"; label: "Viewer";
-                                    selected: root.app-mode == 0;
-                                    clicked => { root.set-mode(0); }
-                                }
-                                ModeTab {
-                                    horizontal-stretch: 1;
-                                    icon: "grid"; label: "Gallery";
-                                    selected: root.app-mode == 1;
-                                    clicked => { root.set-mode(1); }
-                                }
-                                ModeTab {
-                                    horizontal-stretch: 1;
-                                    icon: "edit"; label: "Edit";
-                                    selected: root.app-mode == 2;
-                                    clicked => { root.set-mode(2); }
-                                }
-                            }
-                        }
-
-                        IconBtn {
-                            icon: "open"; label: "Open";
-                            show-border: true;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { root.open-file(); }
+                            Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+                            IconBtn { icon: "rotate-left"; tooltip: "Rotate Left"; y: (parent.height - self.height) / 2; clicked => { root.rotate-left(); } }
+                            IconBtn { icon: "rotate-right"; tooltip: "Rotate Right (R)"; y: (parent.height - self.height) / 2; clicked => { root.rotate-right(); } }
+                            IconBtn { icon: "flip-h"; tooltip: "Flip Horizontal"; y: (parent.height - self.height) / 2; clicked => { root.toggle-flip-h(); } }
+                            IconBtn { icon: "flip-v"; tooltip: "Flip Vertical"; y: (parent.height - self.height) / 2; clicked => { root.toggle-flip-v(); } }
                         }
                     }
 
-                    Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+                    // Dock 2: File & View Actions
+                    Rectangle {
+                        height: Theme.btn-h + 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-lg;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
 
-                    // Center cluster: Two grouped Fluent 2 pill docks with bold 20px Windows-familiar icons
-                    if has-image && app-mode != 1 : HorizontalLayout {
-                        spacing: 8px;
-                        horizontal-stretch: 0;
-
-                        // Dock 1: Favorite + Rotate & Flip
-                        Rectangle {
-                            height: Theme.btn-h + 8px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Theme.r-lg;
-                            background: Theme.well-bg;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
-
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
-                                spacing: 2px;
-
-                                IconBtn {
-                                    icon: "heart";
-                                    tooltip: root.is-favorite ? "Unfavorite (F)" : "Favorite (F)";
-                                    filled-icon: root.is-favorite;
-                                    icon-tint: root.is-favorite ? Theme.heart-active : Theme.text-primary;
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-favorite(); }
-                                }
-                                Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
-                                IconBtn {
-                                    icon: "rotate-left";
-                                    tooltip: "Rotate Left";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.rotate-left(); }
-                                }
-                                IconBtn {
-                                    icon: "rotate-right";
-                                    tooltip: "Rotate Right (R)";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.rotate-right(); }
-                                }
-                                IconBtn {
-                                    icon: "flip-h";
-                                    tooltip: "Flip Horizontal";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-flip-h(); }
-                                }
-                                IconBtn {
-                                    icon: "flip-v";
-                                    tooltip: "Flip Vertical";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-flip-v(); }
-                                }
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 4px; spacing: 2px;
+                            IconBtn { icon: "rename"; tooltip: "Rename (F2)"; y: (parent.height - self.height) / 2; clicked => { root.request-rename(-1); } }
+                            IconBtn {
+                                icon: root.slideshow-active ? "pause" : "play";
+                                tooltip: root.slideshow-active ? "Pause Slideshow" : "Slideshow";
+                                active: root.slideshow-active;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.toggle-slideshow(); }
                             }
-                        }
-
-                        // Dock 2: File & View Actions
-                        Rectangle {
-                            height: Theme.btn-h + 8px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Theme.r-lg;
-                            background: Theme.well-bg;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
-
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
-                                spacing: 2px;
-
-                                IconBtn {
-                                    icon: "rename";
-                                    tooltip: "Rename (F2)";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.request-rename(-1); }
-                                }
-                                IconBtn {
-                                    icon: root.slideshow-active ? "pause" : "play";
-                                    tooltip: root.slideshow-active ? "Pause Slideshow" : "Slideshow";
-                                    active: root.slideshow-active;
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-slideshow(); }
-                                }
-                                IconBtn {
-                                    icon: "copy";
-                                    tooltip: "Copy Image (Ctrl+C)";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.copy-image(); }
-                                }
-                                IconBtn {
-                                    icon: "explorer";
-                                    tooltip: "Reveal in Explorer";
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.reveal-in-explorer(); }
-                                }
-                                Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
-                                IconBtn {
-                                    icon: "trash";
-                                    tooltip: "Delete (Del)";
-                                    danger: true;
-                                    y: (parent.height - self.height) / 2;
-                                    clicked => { root.request-delete(); }
-                                }
-                            }
+                            IconBtn { icon: "copy"; tooltip: "Copy Image (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.copy-image(); } }
+                            IconBtn { icon: "explorer"; tooltip: "Reveal in Explorer"; y: (parent.height - self.height) / 2; clicked => { root.reveal-in-explorer(); } }
+                            Rectangle { width: 1px; height: 22px; background: Theme.border-subtle; y: (parent.height - self.height) / 2; }
+                            IconBtn { icon: "trash"; tooltip: "Delete (Del)"; danger: true; y: (parent.height - self.height) / 2; clicked => { root.request-delete(); } }
                         }
                     }
+                }
 
-                    Rectangle { horizontal-stretch: 1; min-width: 0px; background: transparent; }
+                // Right cluster pinned cleanly to right edge
+                HorizontalLayout {
+                    x: parent.width - self.preferred-width - 12px;
+                    y: 0px;
+                    height: parent.height;
+                    spacing: 6px;
 
-                    // Right cluster: Fullscreen, Info, Settings, Theme
-                    HorizontalLayout {
-                        spacing: 6px;
-                        horizontal-stretch: 0;
+                    
 
                         if has-image : IconBtn {
                             icon: "fit";
@@ -2306,7 +2268,6 @@ export component MainWindow inherits Window {
                             y: (parent.height - self.height) / 2;
                             clicked => { root.toggle-theme(); }
                         }
-                    }
                 }
 
                 Rectangle {
@@ -3491,6 +3452,38 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+            }
+
+            // ─────────────────── Photoshop-Style Color Picker Dialog ───────────────────
+            if root.show-color-picker : ColorPickerDialog {
+                x: 0px; y: 0px;
+                width: parent.width;
+                height: parent.height;
+                z: 80;
+                editing-bg: root.cp-editing-bg;
+                current-color: root.cp-current-color;
+                new-color: root.cp-new-color;
+                sv-image: root.cp-sv-image;
+                hue-image: root.cp-hue-image;
+                hue: root.cp-hue;
+                sat: root.cp-sat;
+                bri: root.cp-bri;
+                r-val: root.cp-r;
+                g-val: root.cp-g;
+                b-val: root.cp-b;
+                c-val: root.cp-c;
+                m-val: root.cp-m;
+                y-val: root.cp-y;
+                k-val: root.cp-k;
+                hex-val <=> root.cp-hex;
+                swatches: root.cp-swatches;
+                sv-picked(sa, br) => { root.cp-sv-picked(sa, br); }
+                hue-picked(hu) => { root.cp-hue-picked(hu); }
+                hex-submitted(hx) => { root.cp-hex-submitted(hx); }
+                add-swatch => { root.cp-add-swatch(); }
+                pick-swatch(c) => { root.cp-pick-swatch(c); }
+                confirm => { root.cp-confirm(); }
+                cancel => { root.show-color-picker = false; }
             }
         }
     }
