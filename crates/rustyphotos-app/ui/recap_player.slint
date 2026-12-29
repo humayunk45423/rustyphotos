@@ -21,8 +21,10 @@ export component RecapPlayerOverlay inherits Rectangle {
 
     background: #09090b;
 
-    // Swallow clicks so canvas beneath never activates
-    TouchArea {}
+    // Swallow clicks & scrolls so canvas beneath never activates or zooms
+    TouchArea {
+        scroll-event(_) => { return accept; }
+    }
 
     // Live animated Ken Burns frame
     if root.has-frame : Image {
