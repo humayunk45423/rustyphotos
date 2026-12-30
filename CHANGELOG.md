@@ -3,6 +3,28 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-30
+
+### Added
+- **Keyboard-editable slider values (`AdjSlider`):** Click any adjustment, filter strength, or layer opacity readout to type exact numbers (`Enter` clamps and applies live, `Esc` cancels).
+- **Photoshop-style red hardness cursor & HUD:** Brush tools show an inner red hardness ring on hover; `Alt + Right-Click` drag shows a translucent red radial hardness circle and `Size · Hard` readout.
+- **Exit Fullscreen buttons:** Added reverse inward-corner `exit-fullscreen` button beside `Reset` in Edit fullscreen and as a floating top-right button in Viewer/Gallery fullscreen.
+- **Custom Filmstrip toggle icon:** Hollow cutout icon matching a wide main frame over 4 thumbnail frames.
+
+### Changed
+- **Default Gallery sort:** Always defaults to **Date created · Descending (latest on top)**.
+- **Zero-copy thumbnail & image caching:** Added UI-thread `slint::Image` LRU caching, 45 ms coalesced thumbnail arrival flushes, single SHA-256 disk-key lookup, and generation cancellation (`bump_generation`) to eliminate ~1s stalls when opening Gallery or cycling Viewer photos (`48 ms` cold launch first pixel).
+
+### Fixed
+- **Global top-level tooltip overlay:** Routed every button and left-toolbar tooltip through a single `TooltipState` overlay at `z: 120` with window-edge clamping and auto-flip so tooltips never render behind rows like `Blend: Normal`.
+- **History Brush layer-offset tracking:** `Layer` tracks cumulative `offset_x`/`offset_y` (undo/redo safe) so History Brush restores the exact original image pixel at its moved position and leaves vacated areas untouched.
+- **Portable Inno Setup script:** `packaging/rustyphotos.iss` now defaults to `..\dist\rustyphotos.exe` instead of a hardcoded `D:\` build path.
+
+## [1.8.0] - 2026-12-30
+
+### Added
+- Pro Editor with 19+ interactive Photoshop/Illustrator-inspired tools, right-click flyouts, full shortcuts, Layers/History split dock, live non-destructive Adjustments/Effects preview, Create Studio, Smart Memories, Recap Player, lazy local AI runtime, and Forensic inspector tools.
+
 ## [1.7.1] - 2026-12-29
 
 ### Fixed

@@ -4,7 +4,7 @@
 
 import { ScrollView, Palette } from "std-widgets.slint";
 import { VectorIcon } from "icons.slint";
-import { Theme, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn, ToggleSwitch, SettingsNavItem, DropdownBtn, MenuOption } from "controls.slint";
+import { Theme, TooltipState, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn, ToggleSwitch, SettingsNavItem, DropdownBtn, MenuOption } from "controls.slint";
 import { GalleryNavRail } from "gallery_nav.slint";
 import { EditorToolBar, EditorOptionsBar, FlyoutVariant } from "editor_bar.slint";
 import { CreateStudioView } from "create_panel.slint";
@@ -104,7 +104,7 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.8.0";
+    in-out property <string> app-version: "1.9.0";
     // v1.8.0 Privacy, AI, Create, Editor & Forensic properties
     in-out property <bool> offline-lock: false;
     in-out property <bool> high-contrast: false;
@@ -249,8 +249,8 @@ export component MainWindow inherits Window {
     in-out property <[GalleryGroup]> gallery-groups: [];
     in-out property <string> gallery-search: "";
     in-out property <bool> gallery-favorites-only: false;
-    in-out property <int> gallery-sort: 0;          // 0=Name, 1=Modified, 2=Created, 3=Size, 4=Type
-    in-out property <bool> gallery-sort-desc: false;
+    in-out property <int> gallery-sort: 2;          // 0=Name, 1=Modified, 2=Created (default), 3=Size, 4=Type
+    in-out property <bool> gallery-sort-desc: true; // Default: latest on top
     in-out property <int> gallery-group-by: 0;      // 0=None, 1=Date, 2=Type, 3=Size, 4=Favorites
     in-out property <int> gallery-format-filter: 0; // 0=All, 1=JPEG, 2=PNG, 3=WebP, 4=GIF, 5=BMP/TIFF
     in-out property <int> gallery-size-filter: 0;   // 0=Any, 1=<1MB, 2=1-5MB, 3=>5MB
@@ -1192,6 +1192,9 @@ export component MainWindow inherits Window {
                     property <bool> cursor-in: false;
                     property <length> cursor-x: 0px;
                     property <length> cursor-y: 0px;
+                    property <bool> brush-resizing: false;
+                    property <length> hud-x: 0px;
+                    property <length> hud-y: 0px;
                     horizontal-stretch: 1;
                     min-width: 0px;
                     clip: true;
@@ -1219,6 +1222,9 @@ export component MainWindow inherits Window {
                             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                                 if (root.app-mode == 2 && event.modifiers.alt) {
                                     self.brush-resizing = true;
+                                    canvas-wrap.brush-resizing = true;
+                                    canvas-wrap.hud-x = self.mouse-x;
+                                    canvas-wrap.hud-y = self.mouse-y;
                                     self.drag-start-x = self.mouse-x;
                                     self.drag-start-y = self.mouse-y;
                                     self.origin-brush-size = root.brush-size;
@@ -1232,6 +1238,7 @@ export component MainWindow inherits Window {
                             }
                             if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && event.button == PointerEventButton.right) {
                                 self.brush-resizing = false;
+                                canvas-wrap.brush-resizing = false;
                             }
                             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                                 root.show-image-menu = false;
@@ -1292,21 +1299,27 @@ export component MainWindow inherits Window {
                         y: (parent.height - self.height) / 2 + root.pan-y;
                     }
 
-                    // Exact active tool icon cursor for EVERY tool (matches left toolbar 1:1!)
-                    if has-image && app-mode == 2 && canvas-wrap.cursor-in
+                    // Brush Size Ring + Red Hardness Core (Photoshop style!)
+                    if has-image && app-mode == 2 && (canvas-wrap.cursor-in || canvas-wrap.brush-resizing)
                         && (root.editor-tool == 6 || root.editor-tool == 7 || root.editor-tool == 8
                             || root.editor-tool == 9 || root.editor-tool == 10 || root.editor-tool == 12
                             || root.editor-tool == 13) : Rectangle {
                         property <length> ring-d: Math.max(8px, root.brush-size * root.zoom-factor * 1px);
-                        x: canvas-wrap.cursor-x - self.ring-d / 2;
-                        y: canvas-wrap.cursor-y - self.ring-d / 2;
+                        property <length> hard-d: Math.max(3px, self.ring-d * Math.clamp(root.brush-hardness, 0.05, 1.0));
+                        property <length> cx: canvas-wrap.brush-resizing ? canvas-wrap.hud-x : canvas-wrap.cursor-x;
+                        property <length> cy: canvas-wrap.brush-resizing ? canvas-wrap.hud-y : canvas-wrap.cursor-y;
+                        x: self.cx - self.ring-d / 2;
+                        y: self.cy - self.ring-d / 2;
                         width: self.ring-d;
                         height: self.ring-d;
                         border-radius: self.ring-d / 2;
-                        background: transparent;
-                        border-width: 1px;
-                        border-color: #ffffffaa;
-                        Rectangle {
+                        background: canvas-wrap.brush-resizing
+                            ? @radial-gradient(circle, #ff2222cc 0%, #ff222299 Math.max(0.05, root.brush-hardness) * 75%, #ff222200 100%)
+                            : transparent;
+                        border-width: canvas-wrap.brush-resizing ? 1.5px : 1px;
+                        border-color: canvas-wrap.brush-resizing ? #ff3b30 : #ffffffaa;
+                        // Subtle dark contrast halo on normal hover
+                        if !canvas-wrap.brush-resizing : Rectangle {
                             x: -1px; y: -1px;
                             width: parent.width + 2px;
                             height: parent.height + 2px;
@@ -1315,8 +1328,39 @@ export component MainWindow inherits Window {
                             border-width: 1px;
                             border-color: #00000088;
                         }
+                        // Inner red hardness indicator ring (shows exact hardness % visually at all times!)
+                        if !canvas-wrap.brush-resizing : Rectangle {
+                            x: (parent.width - parent.hard-d) / 2;
+                            y: (parent.height - parent.hard-d) / 2;
+                            width: parent.hard-d;
+                            height: parent.hard-d;
+                            border-radius: self.width / 2;
+                            background: #ff2d2d1a;
+                            border-width: 1px;
+                            border-color: #ff3b30cc;
+                        }
                     }
-                    if has-image && app-mode == 2 && canvas-wrap.cursor-in : Rectangle {
+                    // Photoshop HUD readout pill during Alt+Right-Click Size/Hardness drag
+                    if has-image && app-mode == 2 && canvas-wrap.brush-resizing : Rectangle {
+                        x: Math.max(8px, Math.min(parent.width - 178px, canvas-wrap.hud-x - 85px));
+                        y: Math.max(8px, canvas-wrap.hud-y - Math.max(24px, root.brush-size * root.zoom-factor * 0.5px) - 36px);
+                        width: 170px;
+                        height: 26px;
+                        border-radius: Theme.r-sm;
+                        background: #141418ee;
+                        border-width: 1px;
+                        border-color: #ff3b30aa;
+                        Text {
+                            width: parent.width; height: parent.height;
+                            horizontal-alignment: center; vertical-alignment: center;
+                            font-family: Theme.font-mono;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: #ffffff;
+                            text: "Size " + Math.round(root.brush-size) + "px · Hard " + Math.round(root.brush-hardness * 100.0) + "%";
+                        }
+                    }
+                    if has-image && app-mode == 2 && canvas-wrap.cursor-in && !canvas-wrap.brush-resizing : Rectangle {
                         x: canvas-wrap.cursor-x + 10px;
                         y: canvas-wrap.cursor-y + 10px;
                         width: 24px; height: 24px;
@@ -1523,6 +1567,7 @@ export component MainWindow inherits Window {
                         spacing: 12px;
 
                         HorizontalLayout {
+                            spacing: 6px;
                             Text {
                                 text: "Edit Photo";
                                 font-family: "Segoe UI Variable Display";
@@ -1530,6 +1575,13 @@ export component MainWindow inherits Window {
                                 color: Theme.text-primary;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
+                            }
+                            if root.fullscreen-mode : IconBtn {
+                                icon: "exit-fullscreen";
+                                tooltip: "Exit Fullscreen (F11 / Esc)";
+                                tooltip-right: true;
+                                show-border: true;
+                                clicked => { root.toggle-fullscreen(); }
                             }
                             IconBtn {
                                 icon: "reset"; label: "Reset";
@@ -1567,6 +1619,7 @@ export component MainWindow inherits Window {
                                     spacing: 12px;
                                     AdjSlider {
                                         label: "Exposure"; min-val: -2.0; max-val: 2.0; value: root.adj-exposure;
+                                        value-scale: 1.0; unit-suffix: "EV"; is-float-display: true;
                                         value-text: Math.round(root.adj-exposure * 100.0) / 100.0 + " EV";
                                         changed(v) => { root.adj-exposure = v; root.edit-changed(); }
                                         reset-requested => { root.adj-exposure = 0.0; root.edit-changed(); }
@@ -1649,6 +1702,7 @@ export component MainWindow inherits Window {
                                     }
                                     if root.filter-preset != 0 : AdjSlider {
                                         label: "Filter Strength"; min-val: 0.0; max-val: 1.0; value: root.filter-strength;
+                                        unit-suffix: "%";
                                         value-text: Math.round(root.filter-strength * 100.0) + "%";
                                         changed(v) => { root.filter-strength = v; root.edit-changed(); }
                                         reset-requested => { root.filter-strength = 1.0; root.edit-changed(); }
@@ -2345,7 +2399,7 @@ export component MainWindow inherits Window {
 
                         // Filmstrip Preview On/Off Toggle (right where user pointed in SS4!)
                         if app-mode == 0 : IconBtn {
-                            icon: "grid";
+                            icon: "filmstrip";
                             tooltip: root.show-filmstrip ? "Hide Filmstrip" : "Show Filmstrip";
                             active: root.show-filmstrip;
                             show-border: !root.show-filmstrip;
@@ -3919,5 +3973,58 @@ export component MainWindow inherits Window {
         load-audio => { root.recap-load-audio(); }
         export-recap => { root.recap-export(); }
         close => { root.recap-close(); }
+    }
+
+    // ─────────────────── Floating Exit Fullscreen Button (Viewer / Gallery Fullscreen) ───────────────────
+    if root.fullscreen-mode && root.app-mode != 2 : Rectangle {
+        z: 78;
+        x: parent.width - self.preferred-width - 14px;
+        y: 14px;
+        height: Theme.btn-h + 4px;
+        width: self.preferred-width;
+        border-radius: Theme.r-lg;
+        background: Theme.effective-dark ? #1b1b1fe0 : #fffffff0;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        HorizontalLayout {
+            padding: 2px;
+            IconBtn {
+                icon: "exit-fullscreen";
+                label: "Exit Fullscreen";
+                tooltip: "Exit Fullscreen (F11 / Esc)";
+                tooltip-right: true;
+                clicked => { root.toggle-fullscreen(); }
+            }
+        }
+    }
+
+    // ─────────────────── Global Top-Level Tooltip Overlay (ALWAYS above every control!) ───────────────────
+    if TooltipState.visible && TooltipState.text != "" : Rectangle {
+        z: 120;
+        width: gtt-lbl.preferred-width + 18px;
+        height: 26px;
+        x: TooltipState.side-right
+            ? Math.max(8px, Math.min(root.width - self.width - 8px, TooltipState.anchor-x + TooltipState.anchor-w + 8px))
+            : Math.max(8px, Math.min(root.width - self.width - 8px, TooltipState.prefer-right
+                ? (TooltipState.anchor-x + TooltipState.anchor-w - self.width)
+                : (TooltipState.anchor-x + (TooltipState.anchor-w - self.width) / 2)));
+        y: TooltipState.side-right
+            ? Math.max(8px, Math.min(root.height - self.height - 8px, TooltipState.anchor-y))
+            : (TooltipState.anchor-y + TooltipState.anchor-h + 34px > root.height
+                ? Math.max(8px, TooltipState.anchor-y - self.height - 6px)
+                : TooltipState.anchor-y + TooltipState.anchor-h + 6px);
+        border-radius: Theme.r-sm;
+        background: Theme.base-card;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        gtt-lbl := Text {
+            x: 9px;
+            y: (parent.height - self.height) / 2;
+            text: TooltipState.text;
+            font-family: Theme.font-text;
+            font-size: 11px;
+            font-weight: 500;
+            color: Theme.text-primary;
+        }
     }
 }

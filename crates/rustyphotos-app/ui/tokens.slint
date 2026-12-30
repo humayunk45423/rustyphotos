@@ -4,6 +4,18 @@
 // - Default corners: 4 px controls / 8 px cards (still customizable via Theme presets)
 // - Supports System Auto, 12 curated presets, High Contrast, and custom theme.toml overrides
 
+// Global top-level tooltip bus: every button publishes here, ONE root overlay renders above all UI.
+export global TooltipState {
+    in-out property <bool> visible: false;
+    in-out property <string> text: "";
+    in-out property <length> anchor-x: 0px;
+    in-out property <length> anchor-y: 0px;
+    in-out property <length> anchor-w: 0px;
+    in-out property <length> anchor-h: 0px;
+    in-out property <bool> prefer-right: false;
+    in-out property <bool> side-right: false;
+}
+
 export global Theme {
     in-out property <bool> dark: true;
     in-out property <bool> high-contrast: false;

@@ -66,6 +66,7 @@ export component LayersPanel inherits VerticalLayout {
         min-val: 0.0;
         max-val: 1.0;
         value: root.active-opacity;
+        unit-suffix: "%";
         value-text: Math.round(root.active-opacity * 100.0) + "%";
         changed(v) => { root.opacity-changed(v); }
         reset-requested => { root.opacity-changed(1.0); }

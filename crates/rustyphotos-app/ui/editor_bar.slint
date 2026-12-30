@@ -3,7 +3,7 @@
 // color swatches opening the full Color Picker dialog, Swap/Reset, and Quick Mask)
 // PLUS dynamic tool-specific Options Bar.
 
-import { Theme } from "tokens.slint";
+import { Theme, TooltipState } from "tokens.slint";
 import { VectorIcon } from "icons.slint";
 import { IconBtn, ChipBtn, PrimaryBtn } from "controls.slint";
 
@@ -325,26 +325,24 @@ export component EditorToolBar inherits Rectangle {
         }
     }
 
-    // ── UNCLIPPED Floating Tooltip Pill (hidden while flyout menu is open) ──
-    if root.hover-tip != "" && !root.flyout-open : Rectangle {
-        z: 50;
-        x: parent.width + 8px;
-        y: Math.max(8px, Math.min(parent.height - 34px, root.hover-abs-y - root.absolute-position.y));
-        width: tip-lbl.preferred-width + 20px;
-        height: 28px;
-        border-radius: Theme.r-md;
-        background: Theme.base-card;
-        border-width: 1px;
-        border-color: Theme.border-strong;
-        tip-lbl := Text {
-            x: 10px;
-            text: root.hover-tip;
-            font-family: Theme.font-text;
-            font-size: 12px;
-            font-weight: 500;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-            height: parent.height;
+    // ── UNCLIPPED Floating Tooltip Pill (routed via global TooltipState above ALL UI) ──
+    changed hover-tip => {
+        if (root.hover-tip != "" && !root.flyout-open) {
+            TooltipState.text = root.hover-tip;
+            TooltipState.anchor-x = root.absolute-position.x;
+            TooltipState.anchor-y = root.hover-abs-y;
+            TooltipState.anchor-w = root.width;
+            TooltipState.anchor-h = 28px;
+            TooltipState.prefer-right = false;
+            TooltipState.side-right = true;
+            TooltipState.visible = true;
+        } else if (root.hover-tip == "" && TooltipState.side-right) {
+            TooltipState.visible = false;
+        }
+    }
+    changed flyout-open => {
+        if (root.flyout-open && TooltipState.side-right) {
+            TooltipState.visible = false;
         }
     }
 

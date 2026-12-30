@@ -2,8 +2,8 @@
 // All design tokens live in tokens.slint (single source of truth).
 
 import { VectorIcon } from "icons.slint";
-import { Theme } from "tokens.slint";
-export { Theme }
+import { Theme, TooltipState } from "tokens.slint";
+export { Theme, TooltipState }
 
 export component IconBtn inherits Rectangle {
     in property <string> icon: "";
@@ -57,31 +57,30 @@ export component IconBtn inherits Rectangle {
         }
     }
 
-    // Crisp hover tooltip pill (auto-sized to text width)
-    if touch.has-hover && root.tooltip != "" : Rectangle {
-        y: parent.height + 6px;
-        width: tt-text.preferred-width + 18px;
-        x: root.tooltip-right ? (parent.width - self.width) : (parent.width - self.width) / 2;
-        height: 26px;
-        border-radius: Theme.r-sm;
-        background: Theme.base-card;
-        border-width: 1px;
-        border-color: Theme.border-strong;
-        tt-text := Text {
-            x: 9px;
-            y: (parent.height - self.height) / 2;
-            text: root.tooltip;
-            font-size: 11px;
-            font-weight: 500;
-            color: Theme.text-primary;
-        }
-    }
-
     touch := TouchArea {
         accessible-role: button;
         accessible-label: tooltip != "" ? tooltip : (label == "" ? icon : label);
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover && root.tooltip != "") {
+                TooltipState.text = root.tooltip;
+                TooltipState.anchor-x = root.absolute-position.x;
+                TooltipState.anchor-y = root.absolute-position.y;
+                TooltipState.anchor-w = root.width;
+                TooltipState.anchor-h = root.height;
+                TooltipState.prefer-right = root.tooltip-right;
+                TooltipState.side-right = false;
+                TooltipState.visible = true;
+            } else if (!self.has-hover && TooltipState.text == root.tooltip) {
+                TooltipState.visible = false;
+            }
+        }
+        clicked => {
+            if (TooltipState.text == root.tooltip) {
+                TooltipState.visible = false;
+            }
+            root.clicked();
+        }
     }
 }
 
@@ -281,25 +280,89 @@ export component AdjSlider inherits VerticalLayout {
     in property <float> min-val: -1.0;
     in property <float> max-val: 1.0;
     in property <string> value-text: "0";
+    // Scale converting internal slider value <-> typed keyboard value (100.0 for -1..1 -> -100..100, 1.0 for EV).
+    in property <float> value-scale: 100.0;
+    in property <string> unit-suffix: "";
+    in property <bool> is-float-display: false;
+    property <string> draft-text: "0";
     callback changed(float);
     callback reset-requested;
 
     spacing: 4px;
 
     HorizontalLayout {
+        spacing: 6px;
         Text {
             text: root.label;
             font-family: "Segoe UI Variable Text";
             font-size: 13px * Theme.font-scale;
             color: Theme.text-primary;
             horizontal-stretch: 1;
+            vertical-alignment: center;
         }
-        Text {
-            text: root.value-text;
-            font-family: "Segoe UI Variable Text";
-            font-size: 12px;
-            font-weight: 600;
-            color: Math.abs(root.value) > 0.005 ? Theme.accent : Theme.text-muted;
+        Rectangle {
+            property <bool> is-hovered: false;
+            width: 72px;
+            height: 22px;
+            border-radius: Theme.r-sm;
+            background: val-input.has-focus ? Theme.card-bg : (self.is-hovered ? Theme.hover-bg : transparent);
+            border-width: val-input.has-focus ? 1px : (self.is-hovered ? 1px : 0px);
+            border-color: val-input.has-focus ? Theme.accent : Theme.border-subtle;
+
+            if !val-input.has-focus : Text {
+                x: 4px;
+                width: parent.width - 8px;
+                height: parent.height;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                text: root.value-text;
+                font-family: "Segoe UI Variable Text";
+                font-size: 12px;
+                font-weight: 600;
+                color: Math.abs(root.value) > 0.005 ? Theme.accent : Theme.text-muted;
+            }
+
+            val-input := TextInput {
+                x: 4px;
+                width: parent.width - 8px;
+                height: parent.height;
+                visible: self.has-focus;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                font-family: "Segoe UI Variable Text";
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text-primary;
+                text <=> root.draft-text;
+                accepted => {
+                    if (self.text.is-float()) {
+                        let parsed = self.text.to-float() / Math.max(0.0001, root.value-scale);
+                        root.changed(Math.clamp(parsed, root.min-val, root.max-val));
+                    }
+                    self.clear-focus();
+                }
+                key-pressed(ev) => {
+                    if (ev.text == Key.Escape) {
+                        self.clear-focus();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            if !val-input.has-focus : TouchArea {
+                accessible-role: button;
+                accessible-label: "Edit " + root.label + " value";
+                mouse-cursor: text;
+                changed has-hover => { parent.is-hovered = self.has-hover; }
+                clicked => {
+                    root.draft-text = root.is-float-display
+                        ? ("" + (Math.round(root.value * root.value-scale * 100.0) / 100.0))
+                        : ("" + Math.round(root.value * root.value-scale));
+                    val-input.focus();
+                    val-input.select-all();
+                }
+            }
         }
     }
 

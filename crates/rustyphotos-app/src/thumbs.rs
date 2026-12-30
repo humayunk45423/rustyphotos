@@ -7,6 +7,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -56,8 +58,7 @@ fn thumb_cache_key(path: &Path) -> Option<PathBuf> {
     Some(dir.join(format!("{hex}.rawt2")))
 }
 
-fn read_disk_thumb(path: &Path) -> Option<CachedThumb> {
-    let file = thumb_cache_key(path)?;
+fn read_disk_thumb_by_key(file: &Path) -> Option<CachedThumb> {
     let bytes = fs::read(file).ok()?;
     if bytes.len() < 8 {
         return None;
@@ -75,10 +76,7 @@ fn read_disk_thumb(path: &Path) -> Option<CachedThumb> {
     })
 }
 
-fn write_disk_thumb(path: &Path, thumb: &CachedThumb) {
-    let Some(file) = thumb_cache_key(path) else {
-        return;
-    };
+fn write_disk_thumb_by_key(file: &Path, thumb: &CachedThumb) {
     if let Some(parent) = file.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -112,6 +110,7 @@ pub struct ThumbCache {
     entries: HashMap<PathBuf, CachedThumb>,
     order: VecDeque<PathBuf>,
     in_flight: HashSet<PathBuf>,
+    generation: Arc<AtomicU64>,
 }
 
 impl ThumbCache {
@@ -122,7 +121,14 @@ impl ThumbCache {
             entries: HashMap::new(),
             order: VecDeque::new(),
             in_flight: HashSet::new(),
+            generation: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Cancels all older in-flight thumbnail batches so rapid cycling never stalls disk I/O.
+    pub fn bump_generation(&mut self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.in_flight.clear();
     }
 
     /// Updates RAM LRU capacity dynamically from Settings.
@@ -139,6 +145,7 @@ impl ThumbCache {
 
     /// Clears the in-memory thumbnail cache.
     pub fn clear_ram(&mut self) {
+        self.bump_generation();
         self.entries.clear();
         self.order.clear();
     }
@@ -199,6 +206,8 @@ impl ThumbCache {
             return;
         }
 
+        let gen_ref = Arc::clone(&self.generation);
+        let my_gen = gen_ref.load(Ordering::Relaxed);
         let _ = thread::Builder::new()
             .name("rustyphotos-thumbs".to_owned())
             .spawn(move || {
@@ -206,12 +215,22 @@ impl ThumbCache {
                     thread::sleep(Duration::from_millis(delay_ms));
                 }
                 for path in to_fetch {
+                    if gen_ref.load(Ordering::Relaxed) != my_gen {
+                        break;
+                    }
+                    // Compute disk cache path ONCE (avoids double fs::metadata + SHA-256!).
+                    let cache_file = thumb_cache_key(&path);
                     // 1. Check disk cache first (< 1 ms).
-                    if let Some(hit) = read_disk_thumb(&path) {
+                    if let Some(ref cf) = cache_file
+                        && let Some(hit) = read_disk_thumb_by_key(cf)
+                    {
                         on_ready(path, Some(hit));
                         continue;
                     }
-                    // 2. Accept embedded EXIF thumbnail ONLY when crisp (>=320x240); never stretch 160x120 blur!
+                    if gen_ref.load(Ordering::Relaxed) != my_gen {
+                        break;
+                    }
+                    // 2. Accept embedded EXIF thumbnail ONLY when crisp (>=360px); never stretch 160x120 blur!
                     //    Otherwise decode full image & box-area downscale to razor-sharp 480px.
                     let fast = fs::read(&path)
                         .ok()
@@ -224,7 +243,9 @@ impl ThumbCache {
                             height: h,
                             rgba,
                         };
-                        write_disk_thumb(&path, &t);
+                        if let Some(ref cf) = cache_file {
+                            write_disk_thumb_by_key(cf, &t);
+                        }
                         t
                     });
                     on_ready(path, result);

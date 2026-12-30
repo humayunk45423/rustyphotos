@@ -434,6 +434,10 @@ pub struct Layer {
     pub shape_meta: Option<(ShapeKind, [u8; 3])>,
     /// Optional SVG path string (for Pen vector layers).
     pub svg_path: Option<String>,
+    /// Cumulative layer pixel offset relative to original canvas (Move tool `V` / `A`).
+    pub offset_x: i32,
+    /// Cumulative layer pixel offset relative to original canvas (Move tool `V` / `A`).
+    pub offset_y: i32,
 }
 
 /// Undo/Redo history snapshot entry (captures entire layer stack for safe crop/layer ops!).
@@ -451,6 +455,8 @@ pub struct HistoryEntry {
     pub full_layers: Option<Vec<Layer>>,
     /// Fast single-layer RGBA backup when geometry didn't change.
     pub single_rgba: Vec<u8>,
+    /// Fast single-layer offset backup when geometry didn't change.
+    pub single_offset: (i32, i32),
 }
 
 /// Interactive Photoshop/Illustrator-grade document stack.
@@ -498,6 +504,8 @@ impl LayerStack {
             mask: None,
             shape_meta: None,
             svg_path: None,
+            offset_x: 0,
+            offset_y: 0,
         };
         Self {
             width,
@@ -531,6 +539,8 @@ impl LayerStack {
             mask: None,
             shape_meta: None,
             svg_path: None,
+            offset_x: 0,
+            offset_y: 0,
         };
         self.next_id += 1;
         let insert_at = (self.active_index + 1).min(self.layers.len());
@@ -569,6 +579,8 @@ impl LayerStack {
             mask: None,
             shape_meta: None,
             svg_path: None,
+            offset_x: 0,
+            offset_y: 0,
         }];
         self.next_id += 1;
         self.active_index = 0;
@@ -614,6 +626,7 @@ impl LayerStack {
                 layer_idx: self.active_index,
                 full_layers: None,
                 single_rgba: layer.rgba.clone(),
+                single_offset: (layer.offset_x, layer.offset_y),
             });
             self.redo_stack.clear();
         }
@@ -631,6 +644,7 @@ impl LayerStack {
             layer_idx: self.active_index,
             full_layers: Some(self.layers.clone()),
             single_rgba: Vec::new(),
+            single_offset: (0, 0),
         });
         self.redo_stack.clear();
     }
@@ -647,6 +661,7 @@ impl LayerStack {
                 layer_idx: self.active_index,
                 full_layers: Some(std::mem::replace(&mut self.layers, saved_layers)),
                 single_rgba: Vec::new(),
+                single_offset: (0, 0),
             };
             self.width = entry.width;
             self.height = entry.height;
@@ -656,6 +671,9 @@ impl LayerStack {
         } else {
             let layer = self.layers.get_mut(entry.layer_idx)?;
             let prev_rgba = std::mem::replace(&mut layer.rgba, entry.single_rgba);
+            let prev_offset = (layer.offset_x, layer.offset_y);
+            layer.offset_x = entry.single_offset.0;
+            layer.offset_y = entry.single_offset.1;
             self.redo_stack.push_back(HistoryEntry {
                 label: entry.label,
                 width: self.width,
@@ -663,6 +681,7 @@ impl LayerStack {
                 layer_idx: entry.layer_idx,
                 full_layers: None,
                 single_rgba: prev_rgba,
+                single_offset: prev_offset,
             });
             self.active_index = entry.layer_idx;
         }
@@ -681,6 +700,7 @@ impl LayerStack {
                 layer_idx: self.active_index,
                 full_layers: Some(std::mem::replace(&mut self.layers, saved_layers)),
                 single_rgba: Vec::new(),
+                single_offset: (0, 0),
             };
             self.width = entry.width;
             self.height = entry.height;
@@ -690,6 +710,9 @@ impl LayerStack {
         } else {
             let layer = self.layers.get_mut(entry.layer_idx)?;
             let prev_rgba = std::mem::replace(&mut layer.rgba, entry.single_rgba);
+            let prev_offset = (layer.offset_x, layer.offset_y);
+            layer.offset_x = entry.single_offset.0;
+            layer.offset_y = entry.single_offset.1;
             self.undo_stack.push_back(HistoryEntry {
                 label: entry.label,
                 width: self.width,
@@ -697,6 +720,7 @@ impl LayerStack {
                 layer_idx: entry.layer_idx,
                 full_layers: None,
                 single_rgba: prev_rgba,
+                single_offset: prev_offset,
             });
             self.active_index = entry.layer_idx;
         }
@@ -1047,6 +1071,8 @@ impl LayerStack {
         if layer.locked || (dx == 0 && dy == 0) {
             return;
         }
+        layer.offset_x = layer.offset_x.saturating_add(dx);
+        layer.offset_y = layer.offset_y.saturating_add(dy);
         let (w, h) = (self.width as i32, self.height as i32);
         let src = layer.rgba.clone();
         layer.rgba.fill(0);
@@ -1295,7 +1321,7 @@ impl LayerStack {
         }
     }
 
-    /// History Brush dab (`Y`): restores original untouched pixels onto the active layer.
+    /// History Brush dab (`Y`): restores original untouched pixels at the moved layer's exact image coordinates.
     pub fn history_brush_dab(&mut self, cx: f32, cy: f32, radius: f32, opacity: f32) {
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
@@ -1304,19 +1330,29 @@ impl LayerStack {
             return;
         }
         let (w, h) = (self.width as i32, self.height as i32);
+        let (ox, oy) = (layer.offset_x, layer.offset_y);
         let r = radius.ceil() as i32;
         for py in (cy.floor() as i32 - r).max(0)..=(cy.ceil() as i32 + r).min(h - 1) {
+            let sy = py - oy;
+            if sy < 0 || sy >= h {
+                continue;
+            }
             for px in (cx.floor() as i32 - r).max(0)..=(cx.ceil() as i32 + r).min(w - 1) {
+                let sx = px - ox;
+                if sx < 0 || sx >= w {
+                    continue;
+                }
                 let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
                 if dist > 1.0 {
                     continue;
                 }
                 let a = (1.0 - dist * dist).clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
-                let o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                let dst_o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                let src_o = ((sy as usize) * (self.width as usize) + (sx as usize)) * 4;
                 for c in 0..4 {
-                    layer.rgba[o + c] = clamp_u8(
-                        f32::from(layer.rgba[o + c]) * (1.0 - a)
-                            + f32::from(self.original_rgba[o + c]) * a,
+                    layer.rgba[dst_o + c] = clamp_u8(
+                        f32::from(layer.rgba[dst_o + c]) * (1.0 - a)
+                            + f32::from(self.original_rgba[src_o + c]) * a,
                     );
                 }
             }
@@ -1859,6 +1895,8 @@ impl LayerStack {
             mask: None,
             shape_meta: None,
             svg_path: None,
+            offset_x: 0,
+            offset_y: 0,
         });
         self.next_id += 1;
         self.active_index = self.layers.len() - 1;
@@ -2245,6 +2283,8 @@ impl LayerStack {
                 mask: None,
                 shape_meta: None,
                 svg_path: None,
+                offset_x: 0,
+                offset_y: 0,
             });
         }
         let orig = layers.first().map_or_else(Vec::new, |l| l.rgba.clone());
@@ -2798,5 +2838,40 @@ mod tests {
             (info.width, info.height, info.color_mode),
             (1920, 1080, "RGB")
         );
+    }
+
+    #[test]
+    fn history_brush_tracks_moved_layer_offset() {
+        // 16x1 canvas where each pixel x has red = x * 10, green = 0, blue = 0, alpha = 255
+        let mut orig = Vec::with_capacity(16 * 4);
+        for x in 0..16_u8 {
+            orig.extend_from_slice(&[x * 10, 0, 0, 255]);
+        }
+        let mut stack = LayerStack::from_background(16, 1, orig);
+        // Move layer right by +5 pixels
+        stack.push_undo("Move");
+        stack.translate_active_layer(5, 0);
+        // Paint green over the moved pixel at x=7 (which originally lived at x=2 -> R=20)
+        stack.layers[0].rgba[7 * 4..7 * 4 + 4].copy_from_slice(&[0, 255, 0, 255]);
+
+        // 1. History brush at moved location x=7 MUST restore original pixel x=2 (R=20, NOT x=7 R=70!)
+        stack.history_brush_dab(7.0, 0.0, 1.0, 1.0);
+        let r_at_7 = stack.layers[0].rgba[7 * 4];
+        assert_eq!(
+            r_at_7, 20,
+            "expected shifted original pixel R=20, got {r_at_7}"
+        );
+
+        // 2. History brush in empty vacated canvas area x=2 MUST stay transparent (no ghost reveal!)
+        stack.history_brush_dab(2.0, 0.0, 1.0, 1.0);
+        assert_eq!(
+            stack.layers[0].rgba[2 * 4 + 3],
+            0,
+            "vacated area must remain transparent"
+        );
+
+        // 3. Undo Move restores offset back to (0, 0)
+        let _ = stack.undo();
+        assert_eq!((stack.layers[0].offset_x, stack.layers[0].offset_y), (0, 0));
     }
 }

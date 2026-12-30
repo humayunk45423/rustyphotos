@@ -30,7 +30,7 @@ pub struct FolderEntry {
 }
 
 /// Advanced Gallery filter parameters.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct GalleryFilter {
     /// Substring filename match (case-insensitive).
     pub query: String,
@@ -52,6 +52,24 @@ pub struct GalleryFilter {
     pub sort_desc: bool,
     /// Explorer Group By (`0=None`, `1=Date (Month)`, `2=File Type`, `3=Size Bucket`, `4=Favorites`).
     pub group_by: i32,
+}
+
+impl Default for GalleryFilter {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            favorites_only: false,
+            format_filter: 0,
+            size_filter: 0,
+            custom_exts: String::new(),
+            min_kb: 0,
+            max_kb: 0,
+            // Default: Date Created, latest on top.
+            sort_by: 2,
+            sort_desc: true,
+            group_by: 0,
+        }
+    }
 }
 
 /// Lists decodable image files in `dir`, sorted by `sort_by`/`sort_desc`.

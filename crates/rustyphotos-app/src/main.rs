@@ -79,6 +79,7 @@ struct DisplayBitmap {
     rgba: Vec<u8>,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct AppState {
     folder_path: Option<PathBuf>,
     folder_items: Vec<FolderEntry>,
@@ -96,6 +97,7 @@ struct AppState {
     dark_resolved: bool,
     prefs: LocalPrefs,
     thumbs: ThumbCache,
+    thumb_flush_pending: bool,
     active_cancel: Option<CancelToken>,
     scan_cancel: Option<CancelToken>,
     forensic_report: Option<ForensicReport>,
@@ -138,6 +140,7 @@ impl AppState {
             dark_resolved,
             prefs,
             thumbs: ThumbCache::new(cap),
+            thumb_flush_pending: false,
             active_cancel: None,
             scan_cancel: None,
             forensic_report: None,
@@ -173,6 +176,74 @@ impl AppState {
 }
 
 static GLOBAL_STATE: std::sync::OnceLock<Arc<Mutex<AppState>>> = std::sync::OnceLock::new();
+
+thread_local! {
+    /// UI-thread-only zero-copy `slint::Image` cache (never re-copies 921 KB RGBA buffers on Gallery/Filmstrip refresh!).
+    static UI_THUMB_IMAGES: std::cell::RefCell<std::collections::HashMap<PathBuf, Image>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    static UI_THUMB_ORDER: std::cell::RefCell<std::collections::VecDeque<PathBuf>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+    static UI_DISPLAY_CACHE: std::cell::RefCell<Option<(PathBuf, Image)>> =
+        const { std::cell::RefCell::new(None) };
+    static UI_FULL_CACHE: std::cell::RefCell<Option<(PathBuf, Image)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn ui_get_or_build_thumb(path: &PathBuf, thumb: &thumbs::CachedThumb, cap: usize) -> Image {
+    if let Some(hit) = UI_THUMB_IMAGES.with(|c| c.borrow().get(path).cloned()) {
+        return hit;
+    }
+    let img = thumb.to_slint_image();
+    UI_THUMB_IMAGES.with(|c| {
+        let mut map = c.borrow_mut();
+        UI_THUMB_ORDER.with(|o| {
+            let mut order = o.borrow_mut();
+            while map.len() >= cap.max(64) {
+                if let Some(old) = order.pop_front() {
+                    map.remove(&old);
+                } else {
+                    break;
+                }
+            }
+            order.push_back(path.clone());
+        });
+        map.insert(path.clone(), img.clone());
+    });
+    img
+}
+
+fn ui_clear_thumb_images() {
+    UI_THUMB_IMAGES.with(|c| c.borrow_mut().clear());
+    UI_THUMB_ORDER.with(|o| o.borrow_mut().clear());
+}
+
+fn ui_cached_display_image(path: &Path, disp: &DisplayBitmap) -> Image {
+    if let Some(hit) = UI_DISPLAY_CACHE.with(|c| {
+        c.borrow()
+            .as_ref()
+            .filter(|(p, _)| p == path)
+            .map(|(_, i)| i.clone())
+    }) {
+        return hit;
+    }
+    let img = to_slint_img(disp.width, disp.height, &disp.rgba);
+    UI_DISPLAY_CACHE.with(|c| *c.borrow_mut() = Some((path.to_path_buf(), img.clone())));
+    img
+}
+
+fn ui_cached_full_image(path: &Path, base: &DecodedImage) -> Image {
+    if let Some(hit) = UI_FULL_CACHE.with(|c| {
+        c.borrow()
+            .as_ref()
+            .filter(|(p, _)| p == path)
+            .map(|(_, i)| i.clone())
+    }) {
+        return hit;
+    }
+    let img = to_slint_img(base.width, base.height, &base.rgba);
+    UI_FULL_CACHE.with(|c| *c.borrow_mut() = Some((path.to_path_buf(), img.clone())));
+    img
+}
 
 fn to_slint_img(w: u32, h: u32, rgba: &[u8]) -> Image {
     let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba, w, h);
@@ -379,16 +450,29 @@ fn render_current_view(ui: &MainWindow, st: &mut AppState) {
         return;
     };
     let identity = st.compare_original || st.edits.is_identity();
+    let active_p = st.active_path.as_deref();
     if identity {
         let want_full = st.zoom > 1.5;
         if want_full && !st.showing_full_res {
-            ui.set_current_image(to_slint_img(base.width, base.height, &base.rgba));
+            let img = active_p.map_or_else(
+                || to_slint_img(base.width, base.height, &base.rgba),
+                |p| ui_cached_full_image(p, base),
+            );
+            ui.set_current_image(img);
             st.showing_full_res = true;
         } else if !want_full {
             if let Some(disp) = st.display_bitmap.as_ref() {
-                ui.set_current_image(to_slint_img(disp.width, disp.height, &disp.rgba));
+                let img = active_p.map_or_else(
+                    || to_slint_img(disp.width, disp.height, &disp.rgba),
+                    |p| ui_cached_display_image(p, disp),
+                );
+                ui.set_current_image(img);
             } else {
-                ui.set_current_image(to_slint_img(base.width, base.height, &base.rgba));
+                let img = active_p.map_or_else(
+                    || to_slint_img(base.width, base.height, &base.rgba),
+                    |p| ui_cached_full_image(p, base),
+                );
+                ui.set_current_image(img);
             }
             st.showing_full_res = false;
         }
@@ -567,10 +651,11 @@ fn refresh_filmstrip(weak: &Weak<MainWindow>, st: &mut AppState, delay_ms: u64) 
     let mut missing = Vec::new();
     let mut model_items = Vec::with_capacity(end - start);
 
+    let cap = usize::try_from(st.prefs.cache_limit.max(64)).unwrap_or(500);
     for idx in start..end {
         if let Some(entry) = st.folder_items.get(idx) {
             let (has_thumb, thumb) = if let Some(t) = st.thumbs.get(&entry.path) {
-                (true, t.to_slint_image())
+                (true, ui_get_or_build_thumb(&entry.path, t, cap))
             } else {
                 missing.push(entry.path.clone());
                 (false, Image::default())
@@ -610,13 +695,14 @@ fn refresh_gallery(weak: &Weak<MainWindow>, st: &mut AppState, delay_ms: u64) {
     let shown = total_matched.min(GALLERY_MAX_ITEMS);
     let mut groups_vec: Vec<(String, Vec<ThumbItem>)> = Vec::new();
 
+    let cap = usize::try_from(st.prefs.cache_limit.max(64)).unwrap_or(500);
     for &idx in matched.iter().take(shown) {
         let Some(entry) = st.folder_items.get(idx) else {
             continue;
         };
         let is_fav = st.is_fav(&entry.path);
         let (has_thumb, thumb) = if let Some(t) = st.thumbs.get(&entry.path) {
-            (true, t.to_slint_image())
+            (true, ui_get_or_build_thumb(&entry.path, t, cap))
         } else {
             missing.push(entry.path.clone());
             (false, Image::default())
@@ -684,18 +770,36 @@ fn schedule_thumbs(
                 let state_arc = Arc::clone(&state_arc);
                 let weak_cb = weak_cb.clone();
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Ok(mut st) = state_arc.lock() {
+                    let should_schedule_flush = if let Ok(mut st) = state_arc.lock() {
                         match thumb {
                             Some(t) => st.thumbs.insert(path, t),
                             None => st.thumbs.mark_failed(&path),
                         }
-                        if let Some(ui) = weak_cb.upgrade() {
-                            if ui.get_app_mode() == 1 {
-                                refresh_gallery(&weak_cb, &mut st, 0);
-                            } else {
-                                refresh_filmstrip(&weak_cb, &mut st, 0);
-                            }
+                        if st.thumb_flush_pending {
+                            false
+                        } else {
+                            st.thumb_flush_pending = true;
+                            true
                         }
+                    } else {
+                        false
+                    };
+                    // Coalesce burst thumbnail arrivals into ONE smooth UI refresh per 45 ms!
+                    if should_schedule_flush {
+                        let w_flush = weak_cb.clone();
+                        let s_flush = Arc::clone(&state_arc);
+                        Timer::single_shot(Duration::from_millis(45), move || {
+                            if let Ok(mut st) = s_flush.lock() {
+                                st.thumb_flush_pending = false;
+                                if let Some(ui) = w_flush.upgrade() {
+                                    if ui.get_app_mode() == 1 {
+                                        refresh_gallery(&w_flush, &mut st, 0);
+                                    } else {
+                                        refresh_filmstrip(&w_flush, &mut st, 0);
+                                    }
+                                }
+                            }
+                        });
                     }
                 });
             });
@@ -748,6 +852,8 @@ fn apply_decoded_image(
         st.forensic_for_path = None;
         st.display_bitmap = Some(display);
         st.base_image = Some(decoded);
+        UI_DISPLAY_CACHE.with(|c| *c.borrow_mut() = None);
+        UI_FULL_CACHE.with(|c| *c.borrow_mut() = None);
         sync_edit_sliders(&ui, &st.edits);
         update_zoom_ui(&ui, 1.0);
         render_current_view(&ui, &mut st);
@@ -849,6 +955,7 @@ fn request_load(
         if let Some(prev) = st.active_cancel.take() {
             prev.cancel();
         }
+        st.thumbs.bump_generation();
         st.active_path = Some(path.clone());
         st.layer_stack = None;
         st.editor_rt = v180_handlers::EditorRuntime::default();
@@ -1047,6 +1154,7 @@ fn wire_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slideshow_timer:
             if let Ok(mut st) = s.lock() {
                 st.thumbs.clear_ram();
             }
+            ui_clear_thumb_images();
             set_status(&w, format!("Cleared thumbnail cache ({removed} files)"));
         });
     }
@@ -2130,6 +2238,10 @@ fn main() -> Result<()> {
     sync_settings_to_ui(&ui, &prefs, dark_resolved);
 
     let state = Arc::new(Mutex::new(AppState::new(prefs, dark_resolved)));
+    if let Ok(st) = state.lock() {
+        ui.set_gallery_sort(st.filter.sort_by);
+        ui.set_gallery_sort_desc(st.filter.sort_desc);
+    }
     let _ = GLOBAL_STATE.set(Arc::clone(&state));
     let slideshow_timer = Rc::new(Timer::default());
     wire_all(&ui, &state, &slideshow_timer);
