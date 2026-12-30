@@ -279,8 +279,10 @@ pub fn apply_edits(
         let contrast_factor = 1.0 + params.contrast * 0.9;
         let sat_factor = (1.0 + params.saturation).max(0.0);
         let f_strength = params.filter_strength.clamp(0.0, 1.0);
-        let w_f = f32::from(u16::try_from(gw).unwrap_or(1)).max(1.0);
-        let h_f = f32::from(u16::try_from(gh).unwrap_or(1)).max(1.0);
+        #[allow(clippy::cast_precision_loss)]
+        let w_f = (gw as f32).max(1.0);
+        #[allow(clippy::cast_precision_loss)]
+        let h_f = (gh as f32).max(1.0);
         let inv_w = 1.0 / w_f;
         let inv_h = 1.0 / h_f;
         let row_bytes = (gw as usize) * 4;

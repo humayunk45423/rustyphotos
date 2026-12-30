@@ -131,6 +131,13 @@ impl ThumbCache {
         self.in_flight.clear();
     }
 
+    /// Removes a specific path from RAM cache (used on rename/delete/overwrite).
+    pub fn remove(&mut self, path: &PathBuf) {
+        self.entries.remove(path);
+        self.in_flight.remove(path);
+        self.order.retain(|p| p != path);
+    }
+
     /// Updates RAM LRU capacity dynamically from Settings.
     pub fn set_capacity(&mut self, capacity: usize) {
         self.capacity = capacity.max(64);
@@ -155,13 +162,18 @@ impl ThumbCache {
         self.entries.get(path)
     }
 
-    /// Inserts a decoded thumbnail, evicting oldest entries past `capacity`.
-    pub fn insert(&mut self, path: PathBuf, thumb: CachedThumb) {
+    /// Inserts a decoded thumbnail if its batch generation is still current.
+    pub fn insert_if_gen(&mut self, batch_gen: u64, path: PathBuf, thumb: CachedThumb) -> bool {
+        if self.generation.load(Ordering::Relaxed) != batch_gen {
+            return false;
+        }
         self.in_flight.remove(&path);
         if let std::collections::hash_map::Entry::Occupied(mut e) = self.entries.entry(path.clone())
         {
             e.insert(thumb);
-            return;
+            self.order.retain(|p| p != &path);
+            self.order.push_back(path);
+            return true;
         }
         while self.entries.len() >= self.capacity {
             if let Some(evicted) = self.order.pop_front() {
@@ -172,11 +184,14 @@ impl ThumbCache {
         }
         self.order.push_back(path.clone());
         self.entries.insert(path, thumb);
+        true
     }
 
-    /// Marks an in-flight decode failed so it doesn't stall future requests.
-    pub fn mark_failed(&mut self, path: &PathBuf) {
-        self.in_flight.remove(path);
+    /// Marks an in-flight decode failed if its batch generation is still current.
+    pub fn mark_failed_if_gen(&mut self, batch_gen: u64, path: &PathBuf) {
+        if self.generation.load(Ordering::Relaxed) == batch_gen {
+            self.in_flight.remove(path);
+        }
     }
 
     /// Spawns background thumbnail decodes (with optional initial delay so the active
@@ -188,7 +203,7 @@ impl ThumbCache {
         delay_ms: u64,
         on_ready: F,
     ) where
-        F: Fn(PathBuf, Option<CachedThumb>) + Send + Sync + 'static,
+        F: Fn(u64, PathBuf, Option<CachedThumb>) + Send + Sync + 'static,
     {
         let mut to_fetch = Vec::new();
         for p in paths {
@@ -208,15 +223,21 @@ impl ThumbCache {
 
         let gen_ref = Arc::clone(&self.generation);
         let my_gen = gen_ref.load(Ordering::Relaxed);
-        let _ = thread::Builder::new()
+        let spawn_list = to_fetch.clone();
+        let spawned = thread::Builder::new()
             .name("rustyphotos-thumbs".to_owned())
             .spawn(move || {
                 if delay_ms > 0 {
                     thread::sleep(Duration::from_millis(delay_ms));
                 }
-                for path in to_fetch {
+                for path in spawn_list {
                     if gen_ref.load(Ordering::Relaxed) != my_gen {
                         break;
+                    }
+                    // Skip OneDrive online-only placeholders to preserve zero automatic network access.
+                    if crate::privacy::is_cloud_placeholder(&path) {
+                        on_ready(my_gen, path, None);
+                        continue;
                     }
                     // Compute disk cache path ONCE (avoids double fs::metadata + SHA-256!).
                     let cache_file = thumb_cache_key(&path);
@@ -224,14 +245,15 @@ impl ThumbCache {
                     if let Some(ref cf) = cache_file
                         && let Some(hit) = read_disk_thumb_by_key(cf)
                     {
-                        on_ready(path, Some(hit));
+                        if gen_ref.load(Ordering::Relaxed) == my_gen {
+                            on_ready(my_gen, path, Some(hit));
+                        }
                         continue;
                     }
                     if gen_ref.load(Ordering::Relaxed) != my_gen {
                         break;
                     }
                     // 2. Accept embedded EXIF thumbnail ONLY when crisp (>=360px); never stretch 160x120 blur!
-                    //    Otherwise decode full image & box-area downscale to razor-sharp 480px.
                     let fast = fs::read(&path)
                         .ok()
                         .and_then(|bytes| decode_fast_preview_from_bytes(&bytes))
@@ -248,8 +270,15 @@ impl ThumbCache {
                         }
                         t
                     });
-                    on_ready(path, result);
+                    if gen_ref.load(Ordering::Relaxed) == my_gen {
+                        on_ready(my_gen, path, result);
+                    }
                 }
             });
+        if spawned.is_err() {
+            for p in to_fetch {
+                self.in_flight.remove(&p);
+            }
+        }
     }
 }

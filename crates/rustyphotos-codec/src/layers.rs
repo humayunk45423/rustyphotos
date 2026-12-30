@@ -526,8 +526,8 @@ impl LayerStack {
         }
     }
 
-    /// Adds a transparent raster layer above the active layer and selects it.
-    pub fn add_layer(&mut self, name: &str) -> usize {
+    /// Adds a transparent raster layer above the active layer and selects it (no undo push).
+    fn add_layer_raw(&mut self, name: &str) -> usize {
         let len = (self.width as usize)
             .saturating_mul(self.height as usize)
             .saturating_mul(4);
@@ -553,9 +553,16 @@ impl LayerStack {
         insert_at
     }
 
-    /// Duplicates the active layer cleanly.
+    /// Adds a transparent raster layer above the active layer and selects it (undoable).
+    pub fn add_layer(&mut self, name: &str) -> usize {
+        self.push_full_undo(&format!("Add Layer: {name}"));
+        self.add_layer_raw(name)
+    }
+
+    /// Duplicates the active layer cleanly (undoable).
     pub fn duplicate_active_layer(&mut self) -> Option<usize> {
         let src = self.layers.get(self.active_index)?.clone();
+        self.push_full_undo("Duplicate Layer");
         let copy = Layer {
             id: self.next_id,
             name: format!("{} Copy", src.name),
@@ -593,9 +600,12 @@ impl LayerStack {
         self.active_index = 0;
     }
 
-    /// Removes the active layer (never removes the last remaining layer).
+    /// Removes the active layer (never removes the last remaining or locked layer).
     pub fn delete_active_layer(&mut self) -> bool {
-        if self.layers.len() <= 1 || self.active_index >= self.layers.len() {
+        if self.layers.len() <= 1
+            || self.active_index >= self.layers.len()
+            || self.layers[self.active_index].locked
+        {
             return false;
         }
         self.push_full_undo("Delete Layer");
@@ -606,7 +616,7 @@ impl LayerStack {
         true
     }
 
-    /// Moves active layer up (`+1`) or down (`-1`).
+    /// Moves active layer up (`+1`) or down (`-1`) (undoable).
     pub fn move_active_layer(&mut self, delta: i32) -> bool {
         let target = i32::try_from(self.active_index).unwrap_or(0) + delta;
         if target < 0 || target >= i32::try_from(self.layers.len()).unwrap_or(0) {
@@ -615,6 +625,10 @@ impl LayerStack {
         let Ok(t) = usize::try_from(target) else {
             return false;
         };
+        if t == self.active_index {
+            return false;
+        }
+        self.push_full_undo("Reorder Layer");
         self.layers.swap(self.active_index, t);
         self.active_index = t;
         true
@@ -1098,6 +1112,28 @@ impl LayerStack {
                 layer.rgba[doff..doff + 4].copy_from_slice(&src[so..so + 4]);
             }
         }
+        // Keep layer mask moving together with layer pixels.
+        if let Some(mask) = layer.mask.as_mut() {
+            let src_m = mask.clone();
+            mask.fill(0);
+            for y in 0..h {
+                let ny = y + dy;
+                if ny < 0 || ny >= h {
+                    continue;
+                }
+                for x in 0..w {
+                    let nx = x + dx;
+                    if nx < 0 || nx >= w {
+                        continue;
+                    }
+                    let si = (y as usize) * (self.width as usize) + (x as usize);
+                    let di = (ny as usize) * (self.width as usize) + (nx as usize);
+                    if si < src_m.len() && di < mask.len() {
+                        mask[di] = src_m[si];
+                    }
+                }
+            }
+        }
     }
 
     /// Crops ALL layers and original history buffer to `(x0, y0, x1, y1)` (Crop tool `C`).
@@ -1124,17 +1160,40 @@ impl LayerStack {
             }
             layer.rgba = next;
             if let Some(orig) = &layer.original_rgba {
+                // Shift source window by (-offset_x, -offset_y) so History Brush stays aligned after crop!
                 let mut next_lo = vec![0_u8; (nw as usize) * (nh as usize) * 4];
                 for y in 0..nh as usize {
-                    let src_row = ((ty as usize + y) * old_w + lx as usize) * 4;
-                    let dst_row = y * (nw as usize) * 4;
-                    let copy_len = (nw as usize) * 4;
-                    if src_row + copy_len <= orig.len() {
-                        next_lo[dst_row..dst_row + copy_len]
-                            .copy_from_slice(&orig[src_row..src_row + copy_len]);
+                    let sy = ty as i64 + y as i64 - i64::from(layer.offset_y);
+                    if sy < 0 || sy >= self.height as i64 {
+                        continue;
+                    }
+                    for x in 0..nw as usize {
+                        let sx = lx as i64 + x as i64 - i64::from(layer.offset_x);
+                        if sx < 0 || sx >= self.width as i64 {
+                            continue;
+                        }
+                        let so = (sy as usize * old_w + sx as usize) * 4;
+                        let d_off = (y * nw as usize + x) * 4;
+                        if so + 4 <= orig.len() && d_off + 4 <= next_lo.len() {
+                            next_lo[d_off..d_off + 4].copy_from_slice(&orig[so..so + 4]);
+                        }
                     }
                 }
                 layer.original_rgba = Some(next_lo);
+                layer.offset_x = 0;
+                layer.offset_y = 0;
+            }
+            if let Some(mask) = &layer.mask {
+                let mut next_m = vec![0_u8; (nw as usize) * (nh as usize)];
+                for y in 0..nh as usize {
+                    let src_row = (ty as usize + y) * old_w + lx as usize;
+                    let dst_row = y * nw as usize;
+                    if src_row + nw as usize <= mask.len() {
+                        next_m[dst_row..dst_row + nw as usize]
+                            .copy_from_slice(&mask[src_row..src_row + nw as usize]);
+                    }
+                }
+                layer.mask = Some(next_m);
             }
         }
         // Keep original_rgba matching cropped dimensions for History Brush
@@ -1304,8 +1363,9 @@ impl LayerStack {
         }
     }
 
-    /// Clone Stamp dab (`S`): copies feathered pixels from `(sx, sy)` onto `(dx, dy)`.
+    /// Clone Stamp dab (`S`): copies feathered RGBA pixels from `(sx, sy)` onto `(dx, dy)`.
     pub fn clone_dab(&mut self, dx: f32, dy: f32, sx: f32, sy: f32, radius: f32, opacity: f32) {
+        let sel = self.selection.as_deref();
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
         };
@@ -1328,15 +1388,28 @@ impl LayerStack {
                 if spx < 0 || spx >= w || spy < 0 || spy >= h {
                     continue;
                 }
-                let a = (1.0 - dist * dist).clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
-                let so = ((spy as usize) * (self.width as usize) + (spx as usize)) * 4;
-                let doff = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
-                for c in 0..3 {
-                    layer.rgba[doff + c] = clamp_u8(
-                        f32::from(layer.rgba[doff + c]) * (1.0 - a)
-                            + f32::from(src_buf[so + c]) * a,
-                    );
+                let pidx = (py as usize) * (self.width as usize) + (px as usize);
+                let sel_a = sel
+                    .and_then(|s| s.get(pidx))
+                    .map_or(1.0, |&v| f32::from(v) / 255.0);
+                if sel_a <= 0.001 {
+                    continue;
                 }
+                let a = (1.0 - dist * dist).clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0) * sel_a;
+                let so = ((spy as usize) * (self.width as usize) + (spx as usize)) * 4;
+                let doff = pidx * 4;
+                let sa = f32::from(src_buf[so + 3]) / 255.0 * a;
+                let da = f32::from(layer.rgba[doff + 3]) / 255.0;
+                let out_a = sa + da * (1.0 - sa);
+                if out_a > 0.0001 {
+                    for c in 0..3 {
+                        let sc = f32::from(src_buf[so + c]) / 255.0;
+                        let dc = f32::from(layer.rgba[doff + c]) / 255.0;
+                        layer.rgba[doff + c] =
+                            clamp_u8(((sc * sa + dc * da * (1.0 - sa)) / out_a) * 255.0);
+                    }
+                }
+                layer.rgba[doff + 3] = clamp_u8(out_a * 255.0);
             }
         }
     }
@@ -1356,6 +1429,7 @@ impl LayerStack {
         hardness: f32,
         opacity: f32,
     ) {
+        let sel = self.selection.as_deref();
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
         };
@@ -1383,7 +1457,14 @@ impl LayerStack {
                 if dist > 1.0 {
                     continue;
                 }
-                let dst_o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
+                let pidx = (py as usize) * (self.width as usize) + (px as usize);
+                let sel_a = sel
+                    .and_then(|s| s.get(pidx))
+                    .map_or(1.0, |&v| f32::from(v) / 255.0);
+                if sel_a <= 0.001 {
+                    continue;
+                }
+                let dst_o = pidx * 4;
                 let src_o = ((sy as usize) * (self.width as usize) + (sx as usize)) * 4;
                 // Skip pixels that were empty in the layer's own original snapshot too (no ghost reveal).
                 if orig[src_o + 3] == 0 && layer.rgba[dst_o + 3] == 0 {
@@ -1394,7 +1475,7 @@ impl LayerStack {
                 } else {
                     1.0 - ((dist - hard) / (1.0 - hard).max(0.001)).powi(2)
                 };
-                let a = falloff.clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
+                let a = falloff.clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0) * sel_a;
                 for c in 0..4 {
                     layer.rgba[dst_o + c] = clamp_u8(
                         f32::from(layer.rgba[dst_o + c]) * (1.0 - a)
@@ -1502,7 +1583,6 @@ impl LayerStack {
         if layer.locked || radius == 0 {
             return;
         }
-        self.used_ai_or_inpaint = true;
         let (w, h) = (self.width as i32, self.height as i32);
         let r = radius as i32;
         let (mut sr, mut sg, mut sb, mut cnt) = (0_f64, 0_f64, 0_f64, 0_f64);
@@ -1512,15 +1592,19 @@ impl LayerStack {
             let sy = (cy as i32) + ((r as f64 + 3.0) * ang.sin()).round() as i32;
             if sx >= 0 && sx < w && sy >= 0 && sy < h {
                 let off = ((sy as usize) * (self.width as usize) + (sx as usize)) * 4;
-                sr += f64::from(layer.rgba[off]);
-                sg += f64::from(layer.rgba[off + 1]);
-                sb += f64::from(layer.rgba[off + 2]);
-                cnt += 1.0;
+                let aw = f64::from(layer.rgba[off + 3]) / 255.0;
+                if aw > 0.01 {
+                    sr += f64::from(layer.rgba[off]) * aw;
+                    sg += f64::from(layer.rgba[off + 1]) * aw;
+                    sb += f64::from(layer.rgba[off + 2]) * aw;
+                    cnt += aw;
+                }
             }
         }
-        if cnt < 1.0 {
+        if cnt < 0.05 {
             return;
         }
+        self.used_ai_or_inpaint = true;
         let (mr, mg, mb) = (sr / cnt, sg / cnt, sb / cnt);
         for py in (cy as i32 - r).max(0)..=(cy as i32 + r).min(h - 1) {
             for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w - 1) {
@@ -1550,9 +1634,12 @@ impl LayerStack {
         }
         let (w, h) = (self.width as i32, self.height as i32);
         let r = radius as i32;
+        let r2 = i64::from(r) * i64::from(r);
         for py in (cy as i32 - r).max(0)..=(cy as i32 + r).min(h - 1) {
             for px in (cx as i32 - r).max(0)..=(cx as i32 + r).min(w - 1) {
-                if (px - cx as i32).pow(2) + (py - cy as i32).pow(2) > r * r {
+                let dx = i64::from(px - cx as i32);
+                let dy = i64::from(py - cy as i32);
+                if dx * dx + dy * dy > r2 {
                     continue;
                 }
                 let off = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
@@ -1718,6 +1805,9 @@ impl LayerStack {
 
     /// Cuts pixels inside the active selection (`Ctrl+X`): copies patch and clears source (undoable).
     pub fn cut_selection(&mut self) -> Option<SelectionClipboard> {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
+            return None;
+        }
         let clip = self.copy_selection()?;
         self.push_undo("Cut Selection");
         self.delete_selection();
@@ -1728,7 +1818,7 @@ impl LayerStack {
     /// or at its exact original `(origin_x, origin_y)` (`Ctrl+Shift+V` **Paste in Place**!).
     pub fn paste_clipboard(&mut self, clip: &SelectionClipboard, in_place: bool) -> usize {
         self.push_full_undo(if in_place { "Paste in Place" } else { "Paste" });
-        let idx = self.add_layer(if in_place {
+        let idx = self.add_layer_raw(if in_place {
             "Pasted in Place"
         } else {
             "Pasted Layer"
@@ -1838,14 +1928,11 @@ impl LayerStack {
         }
     }
 
-    /// Magic Wand contiguous flood-fill selection mask based on RGB tolerance (`0..=255`).
-    pub fn select_magic_wand(&mut self, sx: u32, sy: u32, tolerance: u8) -> usize {
+    fn compute_wand_mask(&self, sx: u32, sy: u32, tolerance: u8) -> Option<(Vec<u8>, usize)> {
         if sx >= self.width || sy >= self.height {
-            return 0;
+            return None;
         }
-        let Some(layer) = self.layers.get(self.active_index) else {
-            return 0;
-        };
+        let layer = self.layers.get(self.active_index)?;
         let (w, h) = (self.width as usize, self.height as usize);
         let mut mask = vec![0_u8; w * h];
         let mut visited = vec![false; w * h];
@@ -1853,6 +1940,7 @@ impl LayerStack {
         let sr = i32::from(layer.rgba[seed_idx * 4]);
         let sg = i32::from(layer.rgba[seed_idx * 4 + 1]);
         let sb = i32::from(layer.rgba[seed_idx * 4 + 2]);
+        let sa = i32::from(layer.rgba[seed_idx * 4 + 3]);
         let tol = i32::from(tolerance);
         let mut stack = vec![(sx as usize, sy as usize)];
         let mut count = 0_usize;
@@ -1866,7 +1954,8 @@ impl LayerStack {
             let dr = (i32::from(layer.rgba[o]) - sr).abs();
             let dg = (i32::from(layer.rgba[o + 1]) - sg).abs();
             let db = (i32::from(layer.rgba[o + 2]) - sb).abs();
-            if dr.max(dg.max(db)) <= tol {
+            let da = (i32::from(layer.rgba[o + 3]) - sa).abs();
+            if dr.max(dg.max(db.max(da))) <= tol {
                 mask[idx] = 255;
                 count += 1;
                 if x > 0 {
@@ -1883,11 +1972,20 @@ impl LayerStack {
                 }
             }
         }
+        Some((mask, count))
+    }
+
+    /// Magic Wand contiguous flood-fill selection mask based on RGBA tolerance (`0..=255`).
+    pub fn select_magic_wand(&mut self, sx: u32, sy: u32, tolerance: u8) -> usize {
+        let Some((mask, count)) = self.compute_wand_mask(sx, sy, tolerance) else {
+            return 0;
+        };
         self.selection = Some(mask);
         count
     }
 
     /// Paint Bucket (`erase=false`) or Magic Eraser (`erase=true`) flood fill.
+    /// Preserves any active selection and respects `layer.locked`.
     pub fn flood_fill_or_erase(
         &mut self,
         sx: u32,
@@ -1896,27 +1994,30 @@ impl LayerStack {
         color: [u8; 4],
         erase: bool,
     ) -> usize {
-        let count = self.select_magic_wand(sx, sy, tolerance);
-        let Some(sel) = self.selection.take() else {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
+            return 0;
+        }
+        let Some((fill_mask, _)) = self.compute_wand_mask(sx, sy, tolerance) else {
             return 0;
         };
+        let active_sel = self.selection.as_deref();
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return 0;
         };
-        if layer.locked {
-            return 0;
-        }
-        for (i, &m) in sel.iter().enumerate() {
-            if m >= 128 {
+        let mut modified = 0_usize;
+        for (i, &m) in fill_mask.iter().enumerate() {
+            let in_sel = active_sel.and_then(|s| s.get(i)).copied().unwrap_or(255) >= 128;
+            if m >= 128 && in_sel {
                 let o = i * 4;
                 if erase {
                     layer.rgba[o + 3] = 0;
                 } else {
                     layer.rgba[o..o + 4].copy_from_slice(&color);
                 }
+                modified += 1;
             }
         }
-        count
+        modified
     }
 
     /// Combines two binary masks with Pathfinder boolean operations (`Union`, `Subtract`, `Intersect`, `Exclude`).
@@ -1940,6 +2041,13 @@ impl LayerStack {
     /// Applies real Pathfinder boolean op across the top two layers in the stack!
     pub fn apply_pathfinder_top_two(&mut self, op: PathfinderOp) -> bool {
         if self.layers.len() < 2 {
+            return false;
+        }
+        let len = self.layers.len();
+        if self.layers[len - 1].locked || self.layers[len - 2].locked {
+            return false;
+        }
+        if self.layers[len - 1].rgba.len() != self.layers[len - 2].rgba.len() {
             return false;
         }
         self.push_full_undo("Pathfinder");
@@ -2033,9 +2141,15 @@ impl LayerStack {
         y1: u32,
         color: [u8; 4],
     ) {
+        if self.width == 0 || self.height == 0 {
+            return;
+        }
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
         };
+        if layer.locked {
+            return;
+        }
         let (lx, rx) = (x0.min(x1), x0.max(x1));
         let (ty, by) = (y0.min(y1), y0.max(y1));
         let (cx, cy) = ((lx + rx) as f32 * 0.5, (ty + by) as f32 * 0.5);
@@ -2114,6 +2228,9 @@ impl LayerStack {
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
         };
+        if layer.locked {
+            return;
+        }
         let mut d = format!("M {:.1} {:.1}", pts[0].0, pts[0].1);
         for pair in pts.windows(2) {
             draw_line(
@@ -2134,7 +2251,7 @@ impl LayerStack {
 
     /// Fills a closed Pen path polygon onto the active layer and records SVG path data.
     pub fn fill_pen_path(&mut self, pts: &[(f32, f32)], color: [u8; 4]) {
-        if pts.len() < 3 {
+        if pts.len() < 3 || self.layers.get(self.active_index).is_none_or(|l| l.locked) {
             return;
         }
         let old_sel = self.selection.take();
@@ -2168,6 +2285,9 @@ impl LayerStack {
         size_px: f32,
         color: [u8; 4],
     ) -> bool {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
+            return false;
+        }
         let font_paths = [
             r"C:\Windows\Fonts\segoeui.ttf",
             r"C:\Windows\Fonts\arial.ttf",
@@ -2298,6 +2418,20 @@ impl LayerStack {
                     path: lpath,
                     message: e.to_string(),
                 })?;
+            let mask_file = if let Some(m) = &l.mask {
+                let mname = format!("mask_{i:03}.png");
+                let mpath = rpx_dir.join(&mname);
+                if let Some(mimg) =
+                    ImageBuffer::<image::Luma<u8>, _>::from_raw(self.width, self.height, m.clone())
+                {
+                    let _ = mimg.save_with_format(&mpath, ImgFmt::Png);
+                    Some(mname)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             manifest_layers.push(RpxLayerMeta {
                 id: l.id,
                 name: l.name.clone(),
@@ -2306,7 +2440,27 @@ impl LayerStack {
                 opacity: l.opacity,
                 blend_mode_idx: blend_mode_to_index(l.blend_mode),
                 locked: l.locked,
+                offset_x: l.offset_x,
+                offset_y: l.offset_y,
+                mask_file,
+                svg_path: l.svg_path.clone(),
             });
+        }
+        // Clean up stale higher-numbered layer PNGs when layer count shrinks.
+        if let Ok(rd) = fs::read_dir(rpx_dir) {
+            for ent in rd.filter_map(core::result::Result::ok) {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if (name.starts_with("layer_") || name.starts_with("mask_"))
+                    && Path::new(&name)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                    && !manifest_layers
+                        .iter()
+                        .any(|m| m.file == name || m.mask_file.as_deref() == Some(name.as_str()))
+                {
+                    let _ = fs::remove_file(ent.path());
+                }
+            }
         }
         let manifest = RpxManifest {
             format: "rustyphotos-rpx".to_owned(),
@@ -2314,6 +2468,9 @@ impl LayerStack {
             width: self.width,
             height: self.height,
             used_ai_or_inpaint: self.used_ai_or_inpaint,
+            active_index: self.active_index,
+            fg_color: self.fg_color,
+            bg_color: self.bg_color,
             layers: manifest_layers,
         };
         let json = serde_json::to_string_pretty(&manifest).map_err(|e| CodecError::Decode {
@@ -2327,7 +2484,25 @@ impl LayerStack {
         })
     }
 
-    /// Loads a `.rpx` project bundle back into a [`LayerStack`].
+    /// Validates that a manifest filename is strictly a single normal filename (no path traversal).
+    fn validate_rpx_entry_path(rpx_dir: &Path, entry: &str) -> Result<std::path::PathBuf> {
+        let rel = Path::new(entry);
+        let mut comps = rel.components();
+        let valid = matches!(comps.next(), Some(std::path::Component::Normal(_)))
+            && comps.next().is_none()
+            && !entry.contains(':')
+            && !entry.contains('/')
+            && !entry.contains('\\');
+        if !valid {
+            return Err(CodecError::Decode {
+                path: rpx_dir.join(entry),
+                message: format!("Rejected unsafe .rpx filename: {entry}"),
+            });
+        }
+        Ok(rpx_dir.join(rel))
+    }
+
+    /// Loads a `.rpx` project bundle back into a [`LayerStack`] with strict path & dimension guards.
     pub fn load_rpx(rpx_dir: &Path) -> Result<Self> {
         let mpath = rpx_dir.join("manifest.json");
         let raw = fs::read_to_string(&mpath).map_err(|e| CodecError::Decode {
@@ -2335,46 +2510,91 @@ impl LayerStack {
             message: e.to_string(),
         })?;
         let manifest: RpxManifest = serde_json::from_str(&raw).map_err(|e| CodecError::Decode {
+            path: mpath.clone(),
+            message: e.to_string(),
+        })?;
+        if manifest.version > 1 {
+            return Err(CodecError::Decode {
+                path: mpath.clone(),
+                message: format!("Unsupported .rpx version: {}", manifest.version),
+            });
+        }
+        let dims = rustyphotos_contracts::Dimensions::try_new(
+            manifest.width,
+            manifest.height,
+            rustyphotos_contracts::DEFAULT_MAX_DECODE_PIXELS,
+        )
+        .map_err(|e| CodecError::Decode {
             path: mpath,
             message: e.to_string(),
         })?;
         let mut layers = Vec::with_capacity(manifest.layers.len());
         let mut max_id = 1_u64;
         for lm in manifest.layers {
-            let lpath = rpx_dir.join(&lm.file);
+            let lpath = Self::validate_rpx_entry_path(rpx_dir, &lm.file)?;
+            let probe = image::ImageReader::open(&lpath)
+                .map_err(|e| CodecError::Decode {
+                    path: lpath.clone(),
+                    message: e.to_string(),
+                })?
+                .into_dimensions()
+                .map_err(|e| CodecError::Decode {
+                    path: lpath.clone(),
+                    message: e.to_string(),
+                })?;
+            if probe != (dims.width(), dims.height()) {
+                return Err(CodecError::Decode {
+                    path: lpath,
+                    message: format!(
+                        "Layer dimensions {:?} do not match manifest {:?}",
+                        probe,
+                        (dims.width(), dims.height())
+                    ),
+                });
+            }
             let dyn_img = image::open(&lpath).map_err(|e| CodecError::Decode {
                 path: lpath,
                 message: e.to_string(),
             })?;
             let rgba = dyn_img.to_rgba8().into_raw();
-            max_id = max_id.max(lm.id + 1);
+            let mask = if let Some(ref mf) = lm.mask_file {
+                let mpath = Self::validate_rpx_entry_path(rpx_dir, mf)?;
+                image::open(&mpath)
+                    .ok()
+                    .filter(|im| (im.width(), im.height()) == (dims.width(), dims.height()))
+                    .map(|im| im.to_luma8().into_raw())
+            } else {
+                None
+            };
+            max_id = max_id.max(lm.id.saturating_add(1));
             let orig_opt = Some(rgba.clone());
             layers.push(Layer {
                 id: lm.id,
                 name: lm.name,
                 visible: lm.visible,
-                opacity: lm.opacity,
+                opacity: lm.opacity.clamp(0.0, 1.0),
                 blend_mode: blend_mode_from_index(lm.blend_mode_idx),
                 locked: lm.locked,
                 rgba,
-                mask: None,
+                mask,
                 shape_meta: None,
-                svg_path: None,
-                offset_x: 0,
-                offset_y: 0,
+                svg_path: lm.svg_path,
+                offset_x: lm.offset_x,
+                offset_y: lm.offset_y,
                 original_rgba: orig_opt,
             });
         }
         let orig = layers.first().map_or_else(Vec::new, |l| l.rgba.clone());
+        let active_idx = manifest.active_index.min(layers.len().saturating_sub(1));
         Ok(Self {
-            width: manifest.width,
-            height: manifest.height,
+            width: dims.width(),
+            height: dims.height(),
             layers,
-            active_index: 0,
+            active_index: active_idx,
             selection: None,
             original_rgba: orig,
-            fg_color: [242, 107, 33, 255],
-            bg_color: [255, 255, 255, 255],
+            fg_color: manifest.fg_color,
+            bg_color: manifest.bg_color,
             used_ai_or_inpaint: manifest.used_ai_or_inpaint,
             next_id: max_id,
             undo_stack: VecDeque::new(),
@@ -2394,7 +2614,11 @@ fn draw_line(
     color: [u8; 4],
     thickness: i32,
 ) {
-    let steps = (x1 - x0).hypot(y1 - y0).ceil().max(1.0) as usize;
+    let dist = (x1 - x0).hypot(y1 - y0);
+    if !dist.is_finite() {
+        return;
+    }
+    let steps = dist.ceil().max(1.0) as usize;
     let r = (thickness / 2).max(0);
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
@@ -2486,7 +2710,21 @@ struct RpxManifest {
     width: u32,
     height: u32,
     used_ai_or_inpaint: bool,
+    #[serde(default)]
+    active_index: usize,
+    #[serde(default = "default_fg_color")]
+    fg_color: [u8; 4],
+    #[serde(default = "default_bg_color")]
+    bg_color: [u8; 4],
     layers: Vec<RpxLayerMeta>,
+}
+
+fn default_fg_color() -> [u8; 4] {
+    [242, 107, 33, 255]
+}
+
+fn default_bg_color() -> [u8; 4] {
+    [255, 255, 255, 255]
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -2498,6 +2736,14 @@ struct RpxLayerMeta {
     opacity: f32,
     blend_mode_idx: i32,
     locked: bool,
+    #[serde(default)]
+    offset_x: i32,
+    #[serde(default)]
+    offset_y: i32,
+    #[serde(default)]
+    mask_file: Option<String>,
+    #[serde(default)]
+    svg_path: Option<String>,
 }
 
 /// Summary parsed read-only from a Photoshop `.psd` file.
@@ -2987,5 +3233,42 @@ mod tests {
             stack.layers[p_idx].rgba[7], 0,
             "empty area on pasted layer must NEVER reveal Background pixels"
         );
+    }
+
+    #[test]
+    fn rpx_rejects_path_traversal_and_locked_layer_blocks_edits() {
+        let dir = std::env::temp_dir().join("rustyphotos_rpx_bounty_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        let bad_manifest = serde_json::json!({
+            "version": 1,
+            "width": 4,
+            "height": 4,
+            "layers": [{
+                "id": 1,
+                "name": "evil",
+                "visible": true,
+                "opacity": 1.0,
+                "blend_mode": "Normal",
+                "locked": false,
+                "file": "../outside.png"
+            }]
+        });
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string(&bad_manifest).expect("j"),
+        )
+        .expect("w");
+        assert!(LayerStack::load_rpx(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
+
+        // Locked layer blocks cut_selection and flood_fill_or_erase without pushing undo.
+        let mut s = LayerStack::from_background(4, 4, vec![255; 4 * 4 * 4]);
+        s.select_all();
+        s.layers[0].locked = true;
+        let undo_before = s.history_labels().len();
+        assert!(s.cut_selection().is_none());
+        assert_eq!(s.flood_fill_or_erase(0, 0, 10, [0, 0, 0, 255], false), 0);
+        assert_eq!(s.history_labels().len(), undo_before);
     }
 }

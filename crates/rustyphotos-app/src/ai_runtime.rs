@@ -140,15 +140,15 @@ pub fn install_verified_pack(src_dir: &Path) -> Result<ModelPackManifest, String
     let Some(base) = models_dir() else {
         return Err("Cannot resolve local AppData directory.".to_owned());
     };
-    let safe_id: String = manifest
-        .id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect();
-    if safe_id.is_empty() {
-        return Err("Invalid model pack ID.".to_owned());
+    if manifest.id.is_empty()
+        || !manifest
+            .id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("Invalid model pack ID (use letters, digits, '-' or '_').".to_owned());
     }
-    let dest = base.join(&safe_id);
+    let dest = base.join(&manifest.id);
     fs::create_dir_all(&dest).map_err(|e| format!("Cannot create models folder: {e}"))?;
     fs::copy(src_dir.join("manifest.json"), dest.join("manifest.json"))
         .map_err(|e| format!("Copy manifest failed: {e}"))?;
@@ -157,7 +157,12 @@ pub fn install_verified_pack(src_dir: &Path) -> Result<ModelPackManifest, String
         dest.join(&manifest.weights_file),
     )
     .map_err(|e| format!("Copy weights failed: {e}"))?;
-    Ok(manifest)
+    // Re-verify installed destination to defeat TOCTOU swaps between check and copy.
+    crate::ai_packs::verify_local_model_pack(&dest)
+        .inspect_err(|_| {
+            let _ = fs::remove_dir_all(&dest);
+        })
+        .map(|_| manifest)
 }
 
 /// Removes all installed local model packs (frees disk space immediately).

@@ -171,7 +171,11 @@ pub fn compute_ela_rgba(width: u32, height: u32, rgba: &[u8], gain: f32) -> Resu
         .to_rgba8()
         .into_raw();
     let mut out = vec![0_u8; rgba.len()];
-    let g = gain.clamp(4.0, 40.0);
+    let g = if gain.is_finite() {
+        gain.clamp(4.0, 40.0)
+    } else {
+        16.0
+    };
     for (i, dst) in out.chunks_exact_mut(4).enumerate() {
         let o = i * 4;
         dst[0] = ((f32::from(rgba[o]) - f32::from(recomp[o])).abs() * g).min(255.0) as u8;
@@ -185,7 +189,13 @@ pub fn compute_ela_rgba(width: u32, height: u32, rgba: &[u8], gain: f32) -> Resu
 /// High-pass noise residual indicator map. **Indicator, not proof.**
 pub fn compute_noise_map_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let (w, h) = (width as usize, height as usize);
-    let mut out = vec![0_u8; w * h * 4];
+    let Some(expected) = w.checked_mul(h).and_then(|n| n.checked_mul(4)) else {
+        return Vec::new();
+    };
+    if w == 0 || h == 0 || rgba.len() < expected {
+        return Vec::new();
+    }
+    let mut out = vec![0_u8; expected];
     for y in 0..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
@@ -232,6 +242,12 @@ pub fn extract_channel_bitplane(rgba: &[u8], channel: usize, bit: u8) -> Vec<u8>
 /// Simple 8×8 quantized block-match copy/clone indicator heatmap. **Indicator, not proof.**
 pub fn compute_clone_heatmap_rgba(width: u32, height: u32, rgba: &[u8]) -> (Vec<u8>, usize) {
     let (w, h) = (width as usize, height as usize);
+    let Some(expected) = w.checked_mul(h).and_then(|n| n.checked_mul(4)) else {
+        return (Vec::new(), 0);
+    };
+    if w == 0 || h == 0 || rgba.len() < expected {
+        return (Vec::new(), 0);
+    }
     let mut map: HashMap<u64, Vec<(usize, usize)>> = HashMap::new();
     let step = 8_usize;
     let bw = w / step;
@@ -288,7 +304,7 @@ pub fn compute_clone_heatmap_rgba(width: u32, height: u32, rgba: &[u8]) -> (Vec<
 
 /// Computes absolute pixel difference visualization between two same-sized RGBA images.
 pub fn compute_diff_rgba(a: &[u8], b: &[u8]) -> Vec<u8> {
-    let len = a.len().min(b.len());
+    let len = (a.len().min(b.len()) / 4) * 4;
     let mut out = vec![0_u8; len];
     for i in (0..len).step_by(4) {
         out[i] = ((i16::from(a[i]) - i16::from(b[i])).abs() * 3).min(255) as u8;
@@ -357,20 +373,28 @@ pub fn append_case_log(
     if let Some(parent) = log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let (seq, prev_hash) = fs::read_to_string(log_path)
-        .ok()
-        .and_then(|txt| {
-            txt.lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .and_then(|line| serde_json::from_str::<CaseLogEntry>(line).ok())
-                .map(|last| (last.seq + 1, last.entry_hash))
-        })
-        .unwrap_or((0, "GENESIS".to_owned()));
+    let (seq, prev_hash) = if log_path.exists() {
+        let txt = fs::read_to_string(log_path).map_err(|e| CodecError::Decode {
+            path: log_path.to_path_buf(),
+            message: e.to_string(),
+        })?;
+        if let Some(last_line) = txt.lines().rev().find(|l| !l.trim().is_empty()) {
+            let last: CaseLogEntry =
+                serde_json::from_str(last_line).map_err(|e| CodecError::Decode {
+                    path: log_path.to_path_buf(),
+                    message: format!("Corrupt case log tail: {e}"),
+                })?;
+            (last.seq.saturating_add(1), last.entry_hash)
+        } else {
+            (0, "GENESIS".to_owned())
+        }
+    } else {
+        (0, "GENESIS".to_owned())
+    };
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let payload = format!("{seq}|{ts}|{file_name}|{file_sha256}|{action}|{prev_hash}");
+    let payload = case_log_payload(seq, ts, file_name, file_sha256, action, &prev_hash);
     let digest = Sha256::digest(payload.as_bytes());
     let mut entry_hash = String::with_capacity(64);
     for b in digest {
@@ -417,9 +441,13 @@ pub fn verify_case_log(log_path: &Path) -> bool {
         if e.seq != idx as u64 || e.prev_hash != expected_prev {
             return false;
         }
-        let payload = format!(
-            "{}|{}|{}|{}|{}|{}",
-            e.seq, e.timestamp_unix, e.file_name, e.file_sha256, e.action, e.prev_hash
+        let payload = case_log_payload(
+            e.seq,
+            e.timestamp_unix,
+            &e.file_name,
+            &e.file_sha256,
+            &e.action,
+            &e.prev_hash,
         );
         let mut h = String::with_capacity(64);
         for b in Sha256::digest(payload.as_bytes()) {
@@ -431,6 +459,18 @@ pub fn verify_case_log(log_path: &Path) -> bool {
         expected_prev = e.entry_hash;
     }
     true
+}
+
+/// Canonical JSON array hash payload prevents delimiter injection (e.g. `|` in filenames).
+fn case_log_payload(
+    seq: u64,
+    ts: u64,
+    file_name: &str,
+    file_sha256: &str,
+    action: &str,
+    prev_hash: &str,
+) -> String {
+    serde_json::to_string(&(seq, ts, file_name, file_sha256, action, prev_hash)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -471,5 +511,29 @@ mod tests {
         let dqts = parse_jpeg_dqt(&jpg);
         assert_eq!(dqts.len(), 1);
         assert!(dqts[0].contains("Luma"));
+    }
+
+    #[test]
+    fn case_log_handles_pipe_injection_and_rejects_corrupt_tail() {
+        let p = std::env::temp_dir().join("rustyphotos_case_log_bounty.jsonl");
+        let _ = fs::remove_file(&p);
+        append_case_log(&p, "a|b.jpg", "deadbeef", "inspect|x").expect("e1");
+        assert!(verify_case_log(&p));
+        let mut bad = fs::read_to_string(&p).expect("r");
+        bad.push_str("{corrupt-tail\n");
+        fs::write(&p, bad).expect("w");
+        assert!(append_case_log(&p, "c.jpg", "1234", "inspect").is_err());
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn forensic_vis_handles_short_buffers_without_panic() {
+        let short = vec![10_u8, 20, 30, 255, 40, 50];
+        assert!(compute_noise_map_rgba(16, 16, &short).is_empty());
+        let (hm, cnt) = compute_clone_heatmap_rgba(16, 16, &short);
+        assert!(hm.is_empty());
+        assert_eq!(cnt, 0);
+        let diff = compute_diff_rgba(&short, &[1, 2, 3, 255, 4, 5]);
+        assert_eq!(diff.len(), 4);
     }
 }

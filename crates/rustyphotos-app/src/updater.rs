@@ -109,9 +109,13 @@ pub fn is_allowed_github_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
-    let host = rest.split('/').next().unwrap_or("");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Reject embedded credentials (`user@host`) or explicit non-default ports (`host:port`).
+    if authority.contains('@') || authority.contains(':') {
+        return false;
+    }
     matches!(
-        host,
+        authority,
         "github.com"
             | "api.github.com"
             | "release-assets.githubusercontent.com"
@@ -153,12 +157,13 @@ fn build_agent(timeout_secs: u64) -> ureq::Agent {
     ureq::Agent::new_with_config(config)
 }
 
-/// Extracts the tag segment from a `https://github.com/.../releases/tag/vX.Y.Z` URL.
+/// Extracts the tag segment from a `https://github.com/{GITHUB_REPO}/releases/tag/vX.Y.Z` URL.
 pub fn parse_tag_from_release_url(url: &str) -> Option<String> {
     if !is_allowed_github_url(url) {
         return None;
     }
-    let after = url.split("/releases/tag/").nth(1)?;
+    let expected_prefix = format!("https://github.com/{GITHUB_REPO}/releases/tag/");
+    let after = url.strip_prefix(&expected_prefix)?;
     let tag = after.split(['?', '#', '/']).next()?.trim();
     let _ = parse_semver(tag)?;
     Some(tag.to_owned())
@@ -277,7 +282,10 @@ pub fn check_for_updates() -> Result<CheckOutcome, String> {
         .iter()
         .find(|a| {
             let low = a.name.to_ascii_lowercase();
-            low.starts_with("rustyphotos-setup-") && low.ends_with("-x64.exe")
+            !a.name.contains(['/', '\\', ':', '\0'])
+                && !a.name.contains("..")
+                && low.starts_with("rustyphotos-setup-")
+                && low.ends_with("-x64.exe")
         })
         .ok_or_else(|| {
             "New release found, but no Windows x64 installer asset is attached.".to_owned()
@@ -373,9 +381,15 @@ where
     let expected_hash = parse_checksum_for_file(&sum_text, &info.installer_name)
         .ok_or_else(|| format!("No SHA-256 entry found for {}.", info.installer_name))?;
 
-    // Step 2: Stream installer to temp directory while hashing.
-    let update_dir = std::env::temp_dir().join("RustyPhotos-Update");
-    fs::create_dir_all(&update_dir).map_err(|e| format!("Temp dir error: {e}"))?;
+    // Step 2: Stream installer to private per-user AppData folder while hashing.
+    let update_dir = crate::state::app_data_dir().map_or_else(
+        || std::env::temp_dir().join("RustyPhotos-Update"),
+        |d| d.join("update"),
+    );
+    fs::create_dir_all(&update_dir).map_err(|e| format!("Update dir error: {e}"))?;
+    if info.installer_name.contains(['/', '\\', ':']) || info.installer_name.contains("..") {
+        return Err("Rejected unsafe installer filename.".to_owned());
+    }
     let dest_path = update_dir.join(&info.installer_name);
 
     let mut inst_resp = agent
@@ -430,7 +444,14 @@ where
     }
     drop(file);
 
-    // Step 3: Verify exact SHA-256 match.
+    // Step 3: Verify exact expected byte size (when advertised) and SHA-256 match.
+    if info.installer_size > 0 && downloaded != info.installer_size {
+        let _ = fs::remove_file(&dest_path);
+        return Err(format!(
+            "Downloaded size mismatch ({downloaded} != {} bytes).",
+            info.installer_size
+        ));
+    }
     let actual_hash = bytes_to_hex_lower(&hasher.finalize());
     if actual_hash != expected_hash {
         let _ = fs::remove_file(&dest_path);

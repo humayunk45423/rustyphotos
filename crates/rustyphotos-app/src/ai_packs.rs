@@ -98,8 +98,16 @@ pub fn verify_local_model_pack(pack_dir: &Path) -> Result<ModelPackManifest, Str
 
     let id_low = manifest.id.to_ascii_lowercase();
     let lic_low = manifest.license.to_ascii_lowercase();
+    let id_tokens: Vec<&str> = id_low.split(['-', '_', '.', ' ']).collect();
+    let lic_tokens: Vec<&str> = lic_low.split(['-', '_', '.', ' ']).collect();
     for bad in BANNED_TOKENS {
-        if id_low.contains(bad) || lic_low == *bad {
+        let matched = if bad.len() <= 2 {
+            // Short tags ("nc", "nd") must match whole token boundaries so "enhance"/"encoder" pass.
+            id_tokens.contains(bad) || lic_tokens.contains(bad)
+        } else {
+            id_low.contains(bad) || lic_low == *bad
+        };
+        if matched {
             return Err(format!(
                 "Rejected model '{}': banned license or non-commercial model ({bad}).",
                 manifest.id
@@ -115,14 +123,33 @@ pub fn verify_local_model_pack(pack_dir: &Path) -> Result<ModelPackManifest, Str
             manifest.id, manifest.license
         ));
     }
-    if manifest.weights_file.contains("..") || manifest.weights_file.contains(['/', '\\']) {
+    if manifest.weights_file.contains("..")
+        || manifest.weights_file.contains(['/', '\\', ':', '\0'])
+    {
         return Err("Rejected model pack: unsafe weights_file path.".to_owned());
     }
     let weights_path = pack_dir.join(&manifest.weights_file);
-    let bytes = fs::read(&weights_path)
+    let meta = fs::metadata(&weights_path)
+        .map_err(|e| format!("Cannot stat weights '{}': {e}", manifest.weights_file))?;
+    if meta.len() > 2 * 1024 * 1024 * 1024 {
+        return Err("Rejected model pack: weights file exceeds 2 GiB safety limit.".to_owned());
+    }
+    let mut f = fs::File::open(&weights_path)
         .map_err(|e| format!("Cannot read weights '{}': {e}", manifest.weights_file))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0_u8; 64 * 1024].into_boxed_slice();
+    loop {
+        use std::io::Read as _;
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| format!("Error hashing weights '{}': {e}", manifest.weights_file))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
     let mut actual = String::with_capacity(64);
-    for b in Sha256::digest(&bytes) {
+    for b in hasher.finalize() {
         let _ = write!(actual, "{b:02x}");
     }
     if actual != manifest.sha256.trim().to_ascii_lowercase() {
@@ -174,7 +201,10 @@ impl PeopleDb {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(p, json);
+            let tmp = p.with_extension("json.tmp");
+            if fs::write(&tmp, json).is_ok() {
+                let _ = fs::rename(&tmp, &p);
+            }
         }
     }
 
@@ -232,6 +262,32 @@ mod tests {
             id: "yunet-face-detect".to_owned(),
             task: "face_detection".to_owned(),
             license: "MIT".to_owned(),
+            sha256: ok_hash,
+            weights_file: "model.onnx".to_owned(),
+        };
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string(&good).expect("j"),
+        )
+        .expect("wm");
+        assert!(verify_local_model_pack(&dir).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encoder_name_is_not_falsely_blocked_by_nc_token() {
+        let dir = std::env::temp_dir().join("rustyphotos_ai_pack_nc_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("model.onnx"), b"ok-weights").expect("w");
+        let mut ok_hash = String::new();
+        for b in Sha256::digest(b"ok-weights") {
+            let _ = write!(ok_hash, "{b:02x}");
+        }
+        let good = ModelPackManifest {
+            id: "image-encoder-v1".to_owned(),
+            task: "embedding".to_owned(),
+            license: "Apache-2.0".to_owned(),
             sha256: ok_hash,
             weights_file: "model.onnx".to_owned(),
         };

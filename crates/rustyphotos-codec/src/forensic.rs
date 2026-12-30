@@ -315,8 +315,15 @@ fn parse_png_chunks(bytes: &[u8]) -> (Vec<String>, Vec<String>, usize) {
             as usize;
         let ctype = String::from_utf8_lossy(&bytes[pos + 4..pos + 8]).into_owned();
         let data_start = pos + 8;
-        let data_end = data_start.saturating_add(len);
-        if data_end + 4 > bytes.len() {
+        let Some(data_end) = data_start.checked_add(len) else {
+            chunks.push(format!("@{pos:#08X} {ctype} (length overflow)"));
+            break;
+        };
+        let Some(chunk_end) = data_end.checked_add(4) else {
+            chunks.push(format!("@{pos:#08X} {ctype} (truncated, len={len})"));
+            break;
+        };
+        if chunk_end > bytes.len() {
             chunks.push(format!("@{pos:#08X} {ctype} (truncated, len={len})"));
             break;
         }
@@ -329,7 +336,7 @@ fn parse_png_chunks(bytes: &[u8]) -> (Vec<String>, Vec<String>, usize) {
             texts.push(format!("PNG {ctype}: {snippet}"));
         }
 
-        pos = data_end + 4;
+        pos = chunk_end;
         if ctype == "IEND" {
             trailing = bytes.len().saturating_sub(pos);
             break;
@@ -344,14 +351,29 @@ fn parse_jpeg_segments(bytes: &[u8]) -> (Vec<String>, Vec<String>, usize) {
     let mut pos = 2_usize;
     segs.push("@0x000000  SOI".to_owned());
 
-    while pos + 4 <= bytes.len() && segs.len() < 48 {
+    while pos + 2 <= bytes.len() && segs.len() < 48 {
         if bytes[pos] != 0xFF {
+            break;
+        }
+        // Skip JPEG fill bytes (consecutive 0xFF).
+        while pos + 1 < bytes.len() && bytes[pos + 1] == 0xFF {
+            pos += 1;
+        }
+        if pos + 2 > bytes.len() {
             break;
         }
         let marker = bytes[pos + 1];
         if marker == 0xD9 {
             segs.push(format!("@{pos:#08X}  EOI"));
             return (segs, texts, bytes.len().saturating_sub(pos + 2));
+        }
+        // Standalone markers carry no 2-byte length field.
+        if matches!(marker, 0x00 | 0x01 | 0xD0..=0xD8) {
+            pos += 2;
+            continue;
+        }
+        if pos + 4 > bytes.len() {
+            break;
         }
         if marker == 0xDA {
             segs.push(format!("@{pos:#08X}  SOS (image scan stream)"));

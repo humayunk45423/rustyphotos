@@ -268,6 +268,41 @@ pub fn rename_image_file(old_path: &Path, new_name_raw: &str) -> Result<PathBuf,
         .parent()
         .ok_or_else(|| "Cannot determine parent directory.".to_owned())?;
 
+    let stem_upper = Path::new(trimmed)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_uppercase)
+        .unwrap_or_default();
+    if trimmed.ends_with(['.', ' '])
+        || matches!(
+            stem_upper.as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
+    {
+        return Err("Reserved or invalid Windows file name.".to_owned());
+    }
+
     let mut final_name = trimmed.to_owned();
     if Path::new(&final_name).extension().is_none()
         && let Some(ext) = old_path.extension().and_then(|e| e.to_str())
@@ -280,7 +315,10 @@ pub fn rename_image_file(old_path: &Path, new_name_raw: &str) -> Result<PathBuf,
     if new_path == old_path {
         return Ok(new_path);
     }
-    if new_path.exists() {
+    let is_case_only = new_path
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&old_path.to_string_lossy());
+    if !is_case_only && new_path.exists() {
         return Err(format!("A file named \"{final_name}\" already exists."));
     }
 
@@ -429,5 +467,28 @@ mod tests {
         assert!(res.is_err());
         let empty = rename_image_file(Path::new(r"C:\test\a.jpg"), "   ");
         assert!(empty.is_err());
+        assert!(rename_image_file(Path::new(r"C:\test\a.jpg"), "CON.jpg").is_err());
+        assert!(rename_image_file(Path::new(r"C:\test\a.jpg"), "nul").is_err());
+        assert!(rename_image_file(Path::new(r"C:\test\a.jpg"), "photo.jpg ").is_err());
+        assert!(rename_image_file(Path::new(r"C:\test\a.jpg"), "photo.jpg.").is_err());
+    }
+
+    #[test]
+    fn rename_allows_case_only_change_on_real_file() {
+        let dir = std::env::temp_dir().join("rustyphotos_case_rename_test");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok());
+        let old = dir.join("photo.jpg");
+        assert!(fs::write(&old, b"x").is_ok());
+        let renamed = rename_image_file(&old, "Photo.jpg");
+        assert_eq!(
+            renamed
+                .as_ref()
+                .ok()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str()),
+            Some("Photo.jpg")
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

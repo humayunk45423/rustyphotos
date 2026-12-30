@@ -236,7 +236,14 @@ impl MemoriesHiddenStore {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(p, json);
+            let tmp = p.with_extension("json.tmp");
+            if fs::write(&tmp, &json).is_ok() && fs::rename(&tmp, &p).is_err() {
+                let _ = fs::remove_file(&p);
+                if fs::rename(&tmp, &p).is_err() {
+                    let _ = fs::write(&p, json);
+                    let _ = fs::remove_file(&tmp);
+                }
+            }
         }
     }
 
@@ -373,6 +380,9 @@ fn looks_like_screenshot_name(path: &Path) -> bool {
 /// Fast ASCII scan inside first 64 KB for EXIF `YYYY:MM:DD HH:MM:SS` timestamps.
 /// Avoids decoding full image headers while handling JPEG/TIFF/WebP metadata quickly.
 pub fn fast_exif_epoch(path: &Path) -> Option<i64> {
+    if crate::privacy::is_cloud_placeholder(path) {
+        return None;
+    }
     let mut f = fs::File::open(path).ok()?;
     use std::io::Read as _;
     let mut buf = vec![0_u8; 65_536];
@@ -392,15 +402,36 @@ pub fn fast_exif_epoch(path: &Path) -> Option<i64> {
             && s[16] == b':'
             && let Ok(txt) = std::str::from_utf8(s)
         {
-            let y: i32 = txt[0..4].parse().ok()?;
-            let mo: u32 = txt[5..7].parse().ok()?;
-            let d: u32 = txt[8..10].parse().ok()?;
-            let h: u32 = txt[11..13].parse().ok()?;
-            let mi: u32 = txt[14..16].parse().ok()?;
-            let se: u32 = txt[17..19].parse().ok()?;
+            let Ok(y) = txt[0..4].parse::<i32>() else {
+                continue;
+            };
+            let Ok(mo) = txt[5..7].parse::<u32>() else {
+                continue;
+            };
+            let Ok(d) = txt[8..10].parse::<u32>() else {
+                continue;
+            };
+            let Ok(h) = txt[11..13].parse::<u32>() else {
+                continue;
+            };
+            let Ok(mi) = txt[14..16].parse::<u32>() else {
+                continue;
+            };
+            let Ok(se) = txt[17..19].parse::<u32>() else {
+                continue;
+            };
+            let max_d = match mo {
+                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+                4 | 6 | 9 | 11 => 30,
+                2 => {
+                    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+                    if leap { 29 } else { 28 }
+                }
+                _ => continue,
+            };
             if (1990..=2100).contains(&y)
                 && (1..=12).contains(&mo)
-                && (1..=31).contains(&d)
+                && (1..=max_d).contains(&d)
                 && h < 24
                 && mi < 60
                 && se < 60

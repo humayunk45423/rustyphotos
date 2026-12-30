@@ -93,6 +93,7 @@ pub struct RecapRuntime {
 #[derive(Default)]
 pub struct EditorRuntime {
     pub dragging: bool,
+    pub move_pushed: bool,
     pub start_px: (f32, f32),
     pub last_px: (f32, f32),
     pub last_stroke_px: Option<(f32, f32)>,
@@ -446,6 +447,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
+                st.editor_rt.last_stroke_px = None;
                 if !is_brush_tool(idx) {
                     st.editor_rt.brush_cursor = None;
                 }
@@ -490,6 +492,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
+                st.editor_rt.last_stroke_px = None;
                 if !is_brush_tool(tool_id) {
                     st.editor_rt.brush_cursor = None;
                 }
@@ -541,6 +544,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 st.editor_rt.dragging = false;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
+                st.editor_rt.last_stroke_px = None;
                 if !is_brush_tool(tool_id) {
                     st.editor_rt.brush_cursor = None;
                 }
@@ -618,14 +622,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 0 => {
                     // Pointer DOWN
                     st.editor_rt.dragging = true;
+                    st.editor_rt.move_pushed = false;
                     st.editor_rt.start_px = (px, py);
                     st.editor_rt.last_px = (px, py);
                     match tool {
-                        0 => {
-                            if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo("Move Layer");
-                            }
-                        }
+                        0 => {}
                         1 => {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
@@ -752,7 +753,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     );
                                 }
                             }
-                            st.editor_rt.last_stroke_px = Some((px, py));
+                            if sub == 0 {
+                                st.editor_rt.last_stroke_px = Some((px, py));
+                            } else {
+                                st.editor_rt.last_stroke_px = None;
+                            }
                         }
                         11 => {
                             if sub == 1
@@ -809,7 +814,6 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     text_draft.as_str()
                                 };
                                 ls.add_layer(&format!("Text: {txt}"));
-                                ls.push_undo("Add Text");
                                 if ls.render_text_on_active(txt, px, py, size.max(24.0), fg) {
                                     set_status(&w, format!("Placed text layer '{txt}'"));
                                 } else {
@@ -818,28 +822,25 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         16 => {
-                            if let Some(ls) = &mut st.layer_stack {
-                                if let Some(idx) = ls.pick_layer_at(ux, uy) {
-                                    let name = ls.layers[idx].name.clone();
-                                    set_status(&w, format!("Selected layer '{name}'"));
-                                }
-                                ls.push_undo("Move Layer");
+                            if let Some(ls) = &mut st.layer_stack
+                                && let Some(idx) = ls.pick_layer_at(ux, uy)
+                            {
+                                let name = ls.layers[idx].name.clone();
+                                set_status(&w, format!("Selected layer '{name}'"));
                             }
                         }
                         17 => {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
                         19 => {
+                            st.editor_rt.dragging = false;
                             let new_z = if alt {
                                 (zoom / 1.25).max(0.15)
                             } else {
                                 (zoom * 1.25).min(8.0)
                             };
-                            ui.set_zoom_factor(new_z);
-                            ui.set_zoom_label(SharedString::from(format!(
-                                "{}%",
-                                (new_z * 100.0).round() as i32
-                            )));
+                            st.zoom = new_z;
+                            crate::update_zoom_ui(&ui, new_z);
                             set_status(&w, format!("Zoom {}%", (new_z * 100.0).round() as i32));
                             return;
                         }
@@ -861,6 +862,12 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
                     match tool {
                         0 | 16 => {
+                            if !st.editor_rt.move_pushed {
+                                if let Some(ls) = &mut st.layer_stack {
+                                    ls.push_undo("Move Layer");
+                                }
+                                st.editor_rt.move_pushed = true;
+                            }
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.translate_active_layer(dx.round() as i32, dy.round() as i32);
                             }
@@ -1002,6 +1009,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 set_status(&w, format!("Lasso selected {n} px"));
                             }
                         }
+                        5 if sub == 1 => {
+                            st.editor_rt.drag_line = None;
+                        }
                         11 if sub == 0 => {
                             st.editor_rt.drag_line = None;
                             if let Some(ls) = &mut st.layer_stack {
@@ -1023,7 +1033,6 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     _ => ShapeKind::Rect,
                                 };
                                 ls.add_layer("Shape Layer");
-                                ls.push_undo("Draw Shape");
                                 ls.draw_shape_bbox(kind, sxu, syu, ux, uy, fg);
                                 set_status(&w, "Vector shape layer created");
                             }
@@ -1053,13 +1062,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 let fg = ls.fg_color;
                 if act == 0 && pts.len() >= 2 {
                     ls.add_layer("Pen Stroke");
-                    ls.push_undo("Stroke Pen Path");
                     ls.stroke_pen_path(&pts, fg, 4);
                     st.editor_rt.pen_pts.clear();
                     set_status(&w, "Stroked vector Pen path");
                 } else if act == 1 && pts.len() >= 3 {
                     ls.add_layer("Pen Fill");
-                    ls.push_undo("Fill Pen Path");
                     ls.fill_pen_path(&pts, fg);
                     st.editor_rt.pen_pts.clear();
                     set_status(&w, "Filled vector Pen path");
@@ -1079,10 +1086,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             if act == 0
                 && let Some((x0, y0, x1, y1)) = st.editor_rt.crop_frame.take()
             {
-                if let Some(ls) = &mut st.layer_stack
-                    && ls.crop_all_layers(x0, y0, x1, y1)
-                {
-                    set_status(&w, format!("Cropped canvas to {}×{}", ls.width, ls.height));
+                let cropped_dims = st.layer_stack.as_mut().and_then(|ls| {
+                    ls.crop_all_layers(x0, y0, x1, y1)
+                        .then_some((ls.width, ls.height))
+                });
+                if let Some((cw, ch)) = cropped_dims {
+                    st.editor_rt.count_marks.clear();
+                    st.editor_rt.pen_pts.clear();
+                    st.editor_rt.clone_source = None;
+                    st.editor_rt.last_stroke_px = None;
+                    set_status(&w, format!("Cropped canvas to {cw}×{ch}"));
                 }
             } else {
                 st.editor_rt.crop_frame = None;
@@ -1419,7 +1432,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 let n = ls.layers.len() + 1;
                 ls.add_layer(&format!("Layer {n}"));
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
                 set_status(&w, format!("Added Layer {n}"));
             }
         });
@@ -1432,7 +1445,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(ls) = &mut st.layer_stack
             {
                 ls.duplicate_active_layer();
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1443,7 +1456,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(ls) = &mut st.layer_stack
                 && ls.delete_active_layer()
             {
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1454,7 +1467,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(ls) = &mut st.layer_stack
             {
                 ls.flatten_layers();
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
                 set_status(&w, "Flattened all visible layers");
             }
         });
@@ -1466,7 +1479,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(ls) = &mut st.layer_stack
                 && ls.move_active_layer(d)
             {
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1480,7 +1493,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 if i < ls.layers.len() {
                     ls.active_index = i;
                 }
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1494,7 +1507,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 if let Some(l) = ls.layers.get_mut(i) {
                     l.visible = !l.visible;
                 }
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1507,7 +1520,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 if let Some(l) = ls.layers.get_mut(ls.active_index) {
                     l.opacity = v.clamp(0.0, 1.0);
                 }
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1521,7 +1534,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     let next = (blend_mode_to_index(l.blend_mode) + 1) % 27;
                     l.blend_mode = blend_mode_from_index(next);
                 }
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1534,7 +1547,6 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 let fg = ls.fg_color;
                 ls.add_layer("Shape Layer");
-                ls.push_undo("Draw Shape");
                 let kind = match shape_idx {
                     1 => ShapeKind::Ellipse,
                     2 => ShapeKind::Triangle,
@@ -1542,7 +1554,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     _ => ShapeKind::RoundedRect { radius: 24.0 },
                 };
                 ls.draw_shape(kind, fg);
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1558,9 +1570,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 if let Some(l) = ls.layers.get_mut(ls.active_index) {
                     l.opacity = 0.45;
                 }
-                ls.push_undo("Gradient Fill");
                 ls.fill_linear_gradient(fg, bg, true);
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1577,7 +1588,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(ls) = &mut st.layer_stack
             {
                 if ls.apply_pathfinder_top_two(p_op) {
-                    push_layer_composite(&w, &st, false);
+                    push_active_layer_view(&w, &st);
                     set_status(&w, format!("Applied Pathfinder {p_op:?} to top 2 layers"));
                 } else {
                     set_status(&w, "Draw 2 shape layers first to combine with Pathfinder");
@@ -1594,7 +1605,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ls.selection = None;
                 st.editor_rt.drag_rect = None;
                 st.editor_rt.drag_line = None;
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
                 set_status(&w, "Selection cleared");
             }
         });
@@ -1662,7 +1673,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     disp.rgba.clone(),
                 ));
                 st.editor_rt = EditorRuntime::default();
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
                 set_status(&w, "Reverted Edit canvas to untouched original");
             }
         });
@@ -1685,7 +1696,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 && let Some(ls) = &mut st.layer_stack
             {
                 std::mem::swap(&mut ls.fg_color, &mut ls.bg_color);
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1698,7 +1709,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             {
                 ls.fg_color = [242, 107, 33, 255];
                 ls.bg_color = [255, 255, 255, 255];
-                push_layer_composite(&w, &st, false);
+                push_active_layer_view(&w, &st);
             }
         });
     }
@@ -1811,6 +1822,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             };
             let loaded: Vec<_> = files
                 .into_iter()
+                .filter(|p| !crate::privacy::is_cloud_placeholder(p))
                 .take(9)
                 .filter_map(|p| rustyphotos_codec::decode_thumbnail(&p, 640).ok())
                 .collect();
@@ -1902,11 +1914,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_forensic_overlay(move |kind| {
             let input = s.lock().ok().and_then(|st| {
+                let p = st.active_path.clone()?;
                 st.display_bitmap
                     .as_ref()
-                    .map(|d| (d.width, d.height, d.rgba.clone()))
+                    .map(|d| (p, d.width, d.height, d.rgba.clone()))
             });
-            let Some((iw, ih, rgba)) = input else { return };
+            let Some((target_path, iw, ih, rgba)) = input else {
+                return;
+            };
             let label = match kind {
                 1 => "ELA",
                 2 => "Noise",
@@ -1915,7 +1930,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 _ => "Original",
             };
             if kind == 0 {
-                if let Some(ui) = w.upgrade() {
+                if let Some(ui) = w.upgrade()
+                    && ui.get_app_mode() != 2
+                {
                     ui.set_current_image(to_slint_img(iw, ih, &rgba));
                     ui.set_forensic_overlay_label(SharedString::from(label));
                     ui.set_forensic_case_status(SharedString::from(
@@ -1925,6 +1942,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 return;
             }
             let w_bg = w.clone();
+            let s_bg = Arc::clone(&s);
             let _ = thread::Builder::new()
                 .name("rustyphotos-forensic-vis".to_owned())
                 .spawn(move || {
@@ -1951,7 +1969,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         _ => (rgba, "Original".to_owned()),
                     };
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = w_bg.upgrade() {
+                        let still_active = s_bg
+                            .lock()
+                            .ok()
+                            .is_some_and(|st| st.active_path.as_ref() == Some(&target_path));
+                        if still_active
+                            && let Some(ui) = w_bg.upgrade()
+                            && ui.get_app_mode() != 2
+                        {
                             ui.set_current_image(to_slint_img(iw, ih, &out_rgba));
                             ui.set_forensic_overlay_label(SharedString::from(label));
                             ui.set_forensic_case_status(SharedString::from(note));
@@ -2040,7 +2065,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 .name("rustyphotos-batch-hash".to_owned())
                 .spawn(move || {
                     let mut out = String::new();
+                    let mut hashed = 0_usize;
                     for p in &paths {
+                        if crate::privacy::is_cloud_placeholder(p) {
+                            continue;
+                        }
                         if let Ok(bytes) = fs::read(p) {
                             let mut h = String::with_capacity(64);
                             for b in Sha256::digest(&bytes) {
@@ -2052,15 +2081,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 p.file_name()
                                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
                             );
+                            hashed += 1;
                         }
                     }
                     let ok = fs::write(&dest, out).is_ok();
-                    let cnt = paths.len();
                     let _ = slint::invoke_from_event_loop(move || {
                         set_status(
                             &w_bg,
                             if ok {
-                                format!("Batch hashed {cnt} files")
+                                format!("Batch hashed {hashed} local files")
                             } else {
                                 "Failed writing manifest".to_owned()
                             },
@@ -2179,14 +2208,21 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let s_bg = Arc::clone(&s);
             let _ = thread::Builder::new().name("rustyphotos-memories".to_owned()).spawn(move || {
                 let mut last_pct = 0_usize;
+                let cancel_cb = cancel.clone();
                 let scored = score_folder_entries(&entries, &favs, &hidden, &cancel, |done, total| {
+                    if cancel_cb.is_cancelled() {
+                        return;
+                    }
                     let pct = if total > 0 { (done * 100) / total } else { 100 };
                     if pct >= last_pct + 4 || done == total {
                         last_pct = pct;
                         let frac = if total > 0 { done as f32 / total as f32 } else { 1.0 };
                         let wb = w_bg.clone();
+                        let cc = cancel_cb.clone();
                         let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = wb.upgrade() {
+                            if !cc.is_cancelled()
+                                && let Some(ui) = wb.upgrade()
+                            {
                                 ui.set_memories_progress(frac);
                             }
                         });
@@ -2194,7 +2230,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 });
                 if cancel.is_cancelled() {
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = w_bg.upgrade() {
+                        if let Some(ui) = w_bg.upgrade()
+                            && ui.get_memories_scanning()
+                        {
                             ui.set_memories_scanning(false);
                             ui.set_memories_status(SharedString::from("Memory scan cancelled."));
                         }
@@ -2208,11 +2246,24 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 let cards = build_memory_cards(&scored, now_secs, &hidden);
                 let count = cards.len();
                 let total_scored = scored.len();
-                if let Ok(mut st) = s_bg.lock() {
-                    st.memory_cards = cards;
-                    st.memories_cancel = None;
+                let still_current = if let Ok(mut st) = s_bg.lock() {
+                    if cancel.is_cancelled() {
+                        false
+                    } else {
+                        st.memory_cards = cards;
+                        st.memories_cancel = None;
+                        true
+                    }
+                } else {
+                    false
+                };
+                if !still_current {
+                    return;
                 }
                 let _ = slint::invoke_from_event_loop(move || {
+                    if cancel.is_cancelled() {
+                        return;
+                    }
                     if let Some(ui) = w_bg.upgrade() {
                         ui.set_memories_scanning(false);
                         ui.set_memories_progress(1.0);
@@ -2282,6 +2333,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             };
             let mut slides = Vec::with_capacity(paths.len().min(24));
             for p in paths.iter().take(24) {
+                if crate::privacy::is_cloud_placeholder(p) {
+                    continue;
+                }
                 if let Ok((sw, sh, rgba)) = decode_thumbnail(p, 1280) {
                     slides.push((sw, sh, rgba));
                 }

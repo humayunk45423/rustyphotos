@@ -285,6 +285,7 @@ export component AdjSlider inherits VerticalLayout {
     in property <string> unit-suffix: "";
     in property <bool> is-float-display: false;
     property <string> draft-text: "0";
+    property <bool> cancel-edit: false;
     callback changed(float);
     callback reset-requested;
 
@@ -335,14 +336,28 @@ export component AdjSlider inherits VerticalLayout {
                 color: Theme.text-primary;
                 text <=> root.draft-text;
                 accepted => {
-                    if (self.text.is-float()) {
-                        let parsed = self.text.to-float() / Math.max(0.0001, root.value-scale);
+                    root.cancel-edit = false;
+                    let cleaned = self.text;
+                    if (cleaned.is-float()) {
+                        let parsed = cleaned.to-float() / Math.max(0.0001, root.value-scale);
                         root.changed(Math.clamp(parsed, root.min-val, root.max-val));
                     }
                     self.clear-focus();
                 }
+                changed has-focus => {
+                    if (!self.has-focus && !root.cancel-edit) {
+                        if (self.text.is-float()) {
+                            let parsed = self.text.to-float() / Math.max(0.0001, root.value-scale);
+                            root.changed(Math.clamp(parsed, root.min-val, root.max-val));
+                        }
+                    }
+                    if (self.has-focus) {
+                        root.cancel-edit = false;
+                    }
+                }
                 key-pressed(ev) => {
                     if (ev.text == Key.Escape) {
+                        root.cancel-edit = true;
                         self.clear-focus();
                         return accept;
                     }
@@ -421,12 +436,6 @@ export component AdjSlider inherits VerticalLayout {
             mouse-cursor: pointer;
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down || (self.pressed && event.kind == PointerEventKind.move)) {
-                    let frac = Math.clamp((self.mouse-x - 7px) / Math.max(1px, parent.width - 14px), 0.0, 1.0);
-                    root.changed(root.min-val + frac * (root.max-val - root.min-val));
-                }
-            }
-            moved => {
-                if (self.pressed) {
                     let frac = Math.clamp((self.mouse-x - 7px) / Math.max(1px, parent.width - 14px), 0.0, 1.0);
                     root.changed(root.min-val + frac * (root.max-val - root.min-val));
                 }

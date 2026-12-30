@@ -3,6 +3,42 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.9.2] - 2026-12-30
+
+### Highlights
+- **Full-codebase bug bounty (60+ real bugs fixed):** Comprehensive audit across `rustyphotos-contracts`, `rustyphotos-codec`, `rustyphotos-app`, and all Slint UI files — zero new dependencies, zero bloat.
+- **Safer `.rpx` projects, updater, and forensic logs:** Blocks zip-slip/path-traversal and dimension mismatches in `.rpx`, tightens GitHub updater URL/size validation, enforces offline lock directly inside update checks, and hardens SHA-256 forensic case-log chaining with canonical JSON payloads.
+- **Zero-mismatch Gallery right-click & Delete:** Gallery context menu actions (`Favorite`, `Rotate`, `Copy`, `Reveal`, `Info`, `Delete`) now act synchronously on the exact right-clicked photo instead of racing the previous active photo, and deleting the last photo wipes all stale caches cleanly.
+- **Sharper Editor undo, locking & crop behavior:** Fixes double-undo orphans on Text/Shape/Pen/Gradient layers, enforces layer locks across all mutating operations, keeps masks and History Brush snapshots aligned after crop/move, and hoists tool flyouts out of the clipped toolbar.
+- **Faster, race-free async decoding & thumbnails:** Generation-checked thumbnail cache insertion (`insert_if_gen`), proper cancellation of startup decode and folder scans, OneDrive placeholder skips across every code path, and smooth `Space` temporary Hand pan.
+
+### Fixed
+- **Contracts & Codec (`rustyphotos-contracts`, `rustyphotos-codec`):**
+  - `EditGraph::validate` now rejects `active_count > nodes.len()`.
+  - `apply_edits` vignette fixed `u16::try_from` truncation on large canvases.
+  - `parse_png_chunks` checked addition prevents 32-bit overflow; `parse_jpeg_segments` skips `0xFF` fill bytes and handles standalone markers cleanly.
+  - `compute_ela_rgba` guards non-finite `gain`; `compute_noise_map_rgba` & `compute_clone_heatmap_rgba` use checked buffer math; `compute_diff_rgba` aligns RGBA length to 4-byte pixels.
+  - `append_case_log` & `verify_case_log` use canonical JSON array payloads (immune to `|` delimiter injection) and fail loudly on corrupt tail lines instead of resetting to `GENESIS`.
+  - `decode_jpeg_fast` validates `pixels.len() == expected`.
+  - `LayerStack`: `add_layer` / `duplicate_active_layer` / `move_active_layer` push undo cleanly (no duplicate trailing undo); layer lock checked before `push_undo`/mutation across `cut_selection`, `flood_fill_or_erase`, `delete_active_layer`, `apply_pathfinder_top_two`, `draw_shape_bbox`, `stroke_pen_path`, `fill_pen_path`, and `render_text_on_active`; `translate_active_layer` shifts `layer.mask`; `crop_all_layers` crops `layer.mask` and re-bases `original_rgba` offsets; `clone_dab` & `history_brush_dab_ex` respect `self.selection`; `spot_heal` alpha-weights sampling; `reduce_red_eye` uses `i64` math; `select_magic_wand` compares alpha; `flood_fill_or_erase` preserves & intersects active selection.
+  - `save_rpx` / `load_rpx` persist `offset_x`, `offset_y`, `mask_file`, `svg_path`, `active_index`, `fg_color`, `bg_color`, clean stale PNGs, validate manifest version & dimensions, block path traversal, and probe PNG dimensions before decode.
+- **App Logic & Security (`rustyphotos-app`):**
+  - `updater.rs`: rejects embedded credentials/ports (`@`/`:`) in GitHub URLs, scopes redirect tag parsing to `GITHUB_REPO`, rejects invalid asset filename chars, stages downloads in `%LOCALAPPDATA%\RustyPhotos\update\`, and enforces exact installer byte size.
+  - `ai_packs.rs` & `ai_runtime.rs`: token-boundary matching for short banned tokens so legitimate names like `encoder` aren't falsely rejected; streaming SHA-256 with 2 GiB cap; atomic JSON save; rejects invalid IDs and re-verifies after copy.
+  - `actions.rs`: blocks reserved Windows names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`) and trailing dots/spaces on rename while allowing case-only renames (`photo.jpg` → `Photo.jpg`).
+  - `state.rs` & `memories.rs`: atomic `.json.tmp` + rename writes; `fast_exif_epoch` skips cloud placeholders and validates calendar leap days; `on_memories_build` guards cancel races.
+  - `thumbs.rs` & `main.rs`: added `insert_if_gen` / `mark_failed_if_gen` / `remove`, LRU refresh on hit, OneDrive placeholder skip inside `thumbs`, `early_decode`, `create_add_photos`, `forensic_batch_hash`, and `memories_play_recap`; fixed `spawn_fast_decode_worker` fallback spinner; fixed `on_open_folder` scan/thumb cancellation; fixed `Rotate`/`Flip`/`Compare` in Edit mode; reset stale Edit UI properties on `request_load`; enforced `offline_lock` in `on_update_check`; cleared old caches on rename/delete; fixed startup `eff_dark`.
+  - `v180_handlers.rs`: cleared `last_stroke_px` on tool switches & Magic Eraser; fixed Zoom tool `dragging` & label sync; cleared Ruler `drag_line` on pointer up; cleared stale pins/anchors on crop; eliminated no-op `"Move Layer"` undo on 0 px clicks; respected Quick Mask flag across all layer actions; guarded `on_forensic_overlay` against stale async writes.
+- **UI & Shortcuts (`ui/*.slint`):**
+  - Fixed Tokyo Night `text-muted` contrast (`#7aa2f7` → `#787c99`).
+  - `AdjSlider` commits keyboard edits on blur (respecting `Esc` cancel) and removes duplicate `moved =>` emissions.
+  - `ColorPickerDialog` submits typed hex value before confirming on `OK`.
+  - `RecapPlayerOverlay` tints `close`/`prev`/`next` icons white for Light Mode legibility.
+  - Hoisted `EditorToolBar` right-click flyout menu to `MainWindow` root with backdrop blocker; hid flyout triangles on single-variant tools; added `-`/`+` tolerance buttons to Paint Bucket; cleared `hover-tip` on column toggle.
+  - Dynamic `popup-anchor-y` for Gallery Sort/Group/Filter menus + scrollable clamped Filter menu.
+  - Responsive Settings modal size (`min(860px, width - 24px) × min(656px, height - 24px)`), accurate `Toolbar Density` labels (`32px`/`36px`/`40px`), auto-focus/select-all on rename input, `rotate-view` cursor icon, two-way `gallery-search` binding, eliding status bar text, and `Space` temporary Hand restore on release.
+  - Gated `Ctrl+Z`, `Ctrl+Y`, and `Ctrl+D` to Edit mode; allowed `G` toggle from Gallery; cleared tooltips across mode/dialog switches and flipped side-right tooltips at the right edge.
+
 ## [1.9.1] - 2026-12-30
 
 ### Fixed

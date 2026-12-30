@@ -172,6 +172,15 @@ impl EditGraph {
                 max_supported: Self::SCHEMA_VERSION,
             });
         }
+        if self.active_count > self.nodes.len() {
+            #[allow(clippy::cast_precision_loss)]
+            return Err(ContractsError::OutOfRange {
+                name: "active_count",
+                value: self.active_count as f32,
+                min: 0.0,
+                max: self.nodes.len() as f32,
+            });
+        }
         for node in &self.nodes {
             node.validate()?;
         }

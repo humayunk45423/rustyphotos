@@ -167,10 +167,16 @@ fn decode_jpeg_fast(bytes: &[u8]) -> core::result::Result<(u32, u32, Vec<u8>), S
         DEFAULT_MAX_DECODE_PIXELS,
     )
     .map_err(|e| e.to_string())?;
-    let _ = dims.checked_byte_len(4).map_err(|e| e.to_string())?;
+    let expected = dims.checked_byte_len(4).map_err(|e| e.to_string())?;
     let pixels = decoder
         .decode()
         .map_err(|e| format!("decode error: {e:?}"))?;
+    if pixels.len() != expected {
+        return Err(format!(
+            "decoded JPEG byte count mismatch (expected {expected}, got {})",
+            pixels.len()
+        ));
+    }
     Ok((dims.width(), dims.height(), pixels))
 }
 

@@ -64,6 +64,7 @@ export component RecapPlayerOverlay inherits Rectangle {
             }
             IconBtn {
                 icon: "close";
+                icon-tint: #ffffff;
                 tooltip: "Close Recap (Esc)";
                 y: (parent.height - self.height) / 2;
                 clicked => { root.close(); }
@@ -104,14 +105,14 @@ export component RecapPlayerOverlay inherits Rectangle {
                 spacing: 8px;
                 alignment: start;
 
-                IconBtn { icon: "prev"; tooltip: "Previous Slide"; y: (parent.height - self.height) / 2; clicked => { root.prev-slide(); } }
+                IconBtn { icon: "prev"; icon-tint: #ffffff; tooltip: "Previous Slide"; y: (parent.height - self.height) / 2; clicked => { root.prev-slide(); } }
                 PrimaryBtn {
                     icon: root.playing ? "pause" : "play";
                     label: root.playing ? "Pause" : "Play";
                     y: (parent.height - self.height) / 2;
                     clicked => { root.toggle-play(); }
                 }
-                IconBtn { icon: "next"; tooltip: "Next Slide"; y: (parent.height - self.height) / 2; clicked => { root.next-slide(); } }
+                IconBtn { icon: "next"; icon-tint: #ffffff; tooltip: "Next Slide"; y: (parent.height - self.height) / 2; clicked => { root.next-slide(); } }
 
                 if root.export-status != "" : Text {
                     text: root.export-status;
