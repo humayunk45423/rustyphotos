@@ -13,6 +13,11 @@ publish = false
 name = "rustyphotos"
 path = "src/main.rs"
 
+[features]
+default = []
+# Optional GPU renderer (wgpu / femtovg). Disabled by default for faster builds & smaller exe.
+gpu = ["slint/renderer-femtovg-wgpu"]
+
 [dependencies]
 anyhow.workspace = true
 arboard.workspace = true

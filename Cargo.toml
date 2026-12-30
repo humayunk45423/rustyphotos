@@ -34,12 +34,11 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 trash = "5.4.2"
 ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "gzip", "json"] }
 
-# UI & GPU (pinned to match Slint 1.19.1 unstable-wgpu-30)
+# UI (default fast software renderer; optional GPU backend via `--features gpu`)
 slint = { version = "1.19.1", default-features = false, features = [
     "std",
     "compat-1-2",
     "backend-winit",
-    "renderer-femtovg-wgpu",
     "renderer-software",
     "accessibility",
 ] }
@@ -89,9 +88,15 @@ must_use_candidate = "allow"
 
 [profile.release]
 lto = "thin"
-codegen-units = 1
+codegen-units = 4
 strip = "symbols"
 panic = "abort"
+
+[profile.fast-release]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
 
 [profile.bench]
 inherits = "release"
