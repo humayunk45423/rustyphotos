@@ -187,6 +187,7 @@ impl TextAntiAliasMode {
 fn default_true() -> bool {
     true
 }
+
 fn default_one() -> f32 {
     1.0
 }
@@ -258,6 +259,12 @@ pub struct TextLayerData {
     /// Warp direction (`true` = Horizontal, `false` = Vertical).
     #[serde(default = "default_true")]
     pub warp_horizontal: bool,
+    /// `true` = Vector (supersampled crisp path rendering), `false` = Raster at `raster_scale`.
+    #[serde(default = "default_true")]
+    pub is_vector: bool,
+    /// Rasterization scale multiplier when `is_vector == false` (`0.25..=4.0`).
+    #[serde(default = "default_one")]
+    pub raster_scale: f32,
     /// Warp horizontal distortion (`-1.0..=1.0`).
     #[serde(default)]
     pub warp_h_distort: f32,
@@ -346,6 +353,8 @@ impl Default for TextLayerData {
             subscript: false,
             indent_left: 0.0,
             para_spacing: 0.0,
+            is_vector: true,
+            raster_scale: 1.0,
         }
     }
 }
@@ -977,37 +986,51 @@ pub fn render_text_layer_rgba(data: &TextLayerData, canvas_w: u32, canvas_h: u32
     let Some((path, bbox)) = build_text_path(data) else {
         return out;
     };
-    let Some(mut pixmap) = Pixmap::new(canvas_w, canvas_h) else {
+    let scale = if data.is_vector {
+        if canvas_w <= 2400 && canvas_h <= 2400 {
+            2.0_f32
+        } else {
+            1.0_f32
+        }
+    } else {
+        data.raster_scale.clamp(0.2, 4.0)
+    };
+    let rw = ((canvas_w as f32) * scale).round().clamp(1.0, 8192.0) as u32;
+    let rh = ((canvas_h as f32) * scale).round().clamp(1.0, 8192.0) as u32;
+    let Some(mut pixmap) = Pixmap::new(rw, rh) else {
         return out;
     };
     let (bx, by, bw, bh) = bbox;
     let (cx, cy) = (bx + bw * 0.5, by + bh * 0.5);
-    let rot_xf = if data.rotation_deg.abs() > 0.001 {
+    let base_xf = if data.rotation_deg.abs() > 0.001 {
         Transform::from_rotate_at(data.rotation_deg, cx, cy)
     } else {
         Transform::identity()
     };
+    let scale_xf = if (scale - 1.0).abs() > 0.001 {
+        Transform::from_scale(scale, scale)
+    } else {
+        Transform::identity()
+    };
+    let rot_xf = base_xf.post_concat(scale_xf);
     let op = data.opacity.clamp(0.0, 1.0);
 
     // 1. Optional Drop Shadow
     if data.shadow_enabled
-        && let Some(mut shadow_pm) = Pixmap::new(canvas_w, canvas_h)
+        && let Some(mut shadow_pm) = Pixmap::new(rw, rh)
     {
         let mut paint = Paint {
             anti_alias: data.anti_alias,
             ..Paint::default()
         };
         paint.set_color(premul_color(data.shadow_color, op));
-        let sh_xf = rot_xf.post_translate(data.shadow_offset_x, data.shadow_offset_y);
+        let sh_xf = base_xf
+            .post_translate(data.shadow_offset_x, data.shadow_offset_y)
+            .post_concat(scale_xf);
         shadow_pm.fill_path(&path, &paint, FillRule::Winding, sh_xf, None);
-        let blur_r = data.shadow_blur.round().clamp(0.0, 18.0) as usize;
+        let blur_r = (data.shadow_blur * scale).round().clamp(0.0, 32.0) as usize;
         if blur_r > 0 {
-            box_blur_rgba(
-                shadow_pm.data_mut(),
-                canvas_w as usize,
-                canvas_h as usize,
-                blur_r,
-            );
+            box_blur_rgba(shadow_pm.data_mut(), rw as usize, rh as usize, blur_r);
         }
         pixmap.draw_pixmap(
             0,
@@ -1045,20 +1068,72 @@ pub fn render_text_layer_rgba(data: &TextLayerData, canvas_w: u32, canvas_h: u32
     fill_paint.set_color(premul_color(data.color, op));
     pixmap.fill_path(&path, &fill_paint, FillRule::Winding, rot_xf, None);
 
-    // Un-premultiply `tiny_skia::Pixmap` back to straight RGBA8 for `LayerStack`.
-    for (dst, src) in out.chunks_exact_mut(4).zip(pixmap.data().chunks_exact(4)) {
-        let a = src[3];
-        if a == 0 {
-            continue;
+    // Resample back to `canvas_w × canvas_h` if `rw != canvas_w || rh != canvas_h`,
+    // and un-premultiply `tiny_skia::Pixmap` to straight RGBA8 for `LayerStack`.
+    let src_data = pixmap.data();
+    if rw == canvas_w && rh == canvas_h {
+        for (dst, src) in out.chunks_exact_mut(4).zip(src_data.chunks_exact(4)) {
+            let a = src[3];
+            if a == 0 {
+                continue;
+            }
+            if a == 255 {
+                dst.copy_from_slice(src);
+            } else {
+                let af = f32::from(a);
+                dst[0] = ((f32::from(src[0]) * 255.0 / af).round()).clamp(0.0, 255.0) as u8;
+                dst[1] = ((f32::from(src[1]) * 255.0 / af).round()).clamp(0.0, 255.0) as u8;
+                dst[2] = ((f32::from(src[2]) * 255.0 / af).round()).clamp(0.0, 255.0) as u8;
+                dst[3] = a;
+            }
         }
-        if a == 255 {
-            dst.copy_from_slice(src);
-        } else {
-            let af = f32::from(a);
-            dst[0] = ((f32::from(src[0]) * 255.0 / af).round()).clamp(0.0, 255.0) as u8;
-            dst[1] = ((f32::from(src[1]) * 255.0 / af).round()).clamp(0.0, 255.0) as u8;
-            dst[2] = ((f32::from(src[2]) * 255.0 / af).round()).clamp(0.0, 255.0) as u8;
-            dst[3] = a;
+    } else {
+        let sx_step = rw as f32 / canvas_w as f32;
+        let sy_step = rh as f32 / canvas_h as f32;
+        for y in 0..canvas_h {
+            let sy0 = ((y as f32) * sy_step).floor() as u32;
+            let sy1 = (((y + 1) as f32) * sy_step).ceil().min(rh as f32) as u32;
+            let sy1 = sy1.max(sy0 + 1).min(rh);
+            for x in 0..canvas_w {
+                let sx0 = ((x as f32) * sx_step).floor() as u32;
+                let sx1 = (((x + 1) as f32) * sx_step).ceil().min(rw as f32) as u32;
+                let sx1 = sx1.max(sx0 + 1).min(rw);
+                let mut sum_r = 0u32;
+                let mut sum_g = 0u32;
+                let mut sum_b = 0u32;
+                let mut sum_a = 0u32;
+                let mut cnt = 0u32;
+                for sy in sy0..sy1 {
+                    let row_off = (sy as usize) * (rw as usize) * 4;
+                    for sx in sx0..sx1 {
+                        let idx = row_off + (sx as usize) * 4;
+                        sum_r += u32::from(src_data[idx]);
+                        sum_g += u32::from(src_data[idx + 1]);
+                        sum_b += u32::from(src_data[idx + 2]);
+                        sum_a += u32::from(src_data[idx + 3]);
+                        cnt += 1;
+                    }
+                }
+                if cnt == 0 || sum_a == 0 {
+                    continue;
+                }
+                let a = ((sum_a + cnt / 2) / cnt).min(255) as u8;
+                let dst_idx = ((y as usize) * (canvas_w as usize) + (x as usize)) * 4;
+                if a == 255 {
+                    out[dst_idx] = ((sum_r + cnt / 2) / cnt).min(255) as u8;
+                    out[dst_idx + 1] = ((sum_g + cnt / 2) / cnt).min(255) as u8;
+                    out[dst_idx + 2] = ((sum_b + cnt / 2) / cnt).min(255) as u8;
+                    out[dst_idx + 3] = 255;
+                } else {
+                    let sa = sum_a as f32;
+                    out[dst_idx] = ((sum_r as f32 * 255.0 / sa).round()).clamp(0.0, 255.0) as u8;
+                    out[dst_idx + 1] =
+                        ((sum_g as f32 * 255.0 / sa).round()).clamp(0.0, 255.0) as u8;
+                    out[dst_idx + 2] =
+                        ((sum_b as f32 * 255.0 / sa).round()).clamp(0.0, 255.0) as u8;
+                    out[dst_idx + 3] = a;
+                }
+            }
         }
     }
     out

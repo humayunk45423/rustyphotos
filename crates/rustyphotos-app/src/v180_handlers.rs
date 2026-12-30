@@ -132,6 +132,7 @@ pub struct EditorRuntime {
     pub text_pre_edit: Option<TextLayerData>,
     pub text_caret: usize,
     pub text_caret_visible: bool,
+    pub text_all_selected: bool,
     pub text_drag_mode: TextDragMode,
     pub text_drag_orig: Option<TextLayerData>,
     pub text_color_target: u8,
@@ -371,6 +372,14 @@ fn sync_text_ui_from_data(ui: &MainWindow, d: &TextLayerData) {
     ));
     ui.set_text_shadow(d.shadow_enabled);
     ui.set_text_opacity(d.opacity);
+    ui.set_text_is_vector(d.is_vector);
+    ui.set_text_raster_scale(d.raster_scale);
+    let rlabel = if d.is_vector {
+        "Vector".to_owned()
+    } else {
+        format!("Raster {}%", (d.raster_scale * 100.0).round() as i32)
+    };
+    ui.set_text_render_label(SharedString::from(rlabel));
 }
 
 fn read_text_data_from_ui(ui: &MainWindow, base: &TextLayerData) -> TextLayerData {
@@ -416,6 +425,8 @@ fn read_text_data_from_ui(ui: &MainWindow, base: &TextLayerData) -> TextLayerDat
     d.outline_color = [oc.red(), oc.green(), oc.blue(), 255];
     d.shadow_enabled = ui.get_text_shadow();
     d.opacity = ui.get_text_opacity().clamp(0.05, 1.0);
+    d.is_vector = ui.get_text_is_vector();
+    d.raster_scale = ui.get_text_raster_scale().clamp(0.25, 4.0);
     d
 }
 
@@ -508,6 +519,51 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
     let hist_summary = format!("{} edit step(s)", hist_vec.len());
 
     // Build top-to-bottom LayerRows matching Photoshop stacking order!
+    let stack_w = stack.width.max(1);
+    let stack_h = stack.height.max(1);
+    let make_layer_thumb = |l: &rustyphotos_codec::layers::Layer| -> slint::Image {
+        const TW: u32 = 32;
+        const TH: u32 = 32;
+        let mut buf = vec![0u8; (TW * TH * 4) as usize];
+        let lw = stack_w;
+        let lh = stack_h;
+        let scale = (TW as f32 / lw as f32).min(TH as f32 / lh as f32);
+        let rw = ((lw as f32) * scale).round().max(1.0) as u32;
+        let rh = ((lh as f32) * scale).round().max(1.0) as u32;
+        let ox = (TW - rw) / 2;
+        let oy = (TH - rh) / 2;
+        for ty in 0..TH {
+            for tx in 0..TW {
+                let checker = if ((tx / 4) + (ty / 4)) % 2 == 0 {
+                    225u8
+                } else {
+                    195u8
+                };
+                let di = ((ty * TW + tx) * 4) as usize;
+                buf[di] = checker;
+                buf[di + 1] = checker;
+                buf[di + 2] = checker;
+                buf[di + 3] = 255;
+                if tx >= ox && tx < ox + rw && ty >= oy && ty < oy + rh {
+                    let sx = (((tx - ox) as f32 / scale).floor() as u32).min(lw - 1);
+                    let sy = (((ty - oy) as f32 / scale).floor() as u32).min(lh - 1);
+                    let si = ((sy * lw + sx) * 4) as usize;
+                    if si + 3 < l.rgba.len() {
+                        let a = l.rgba[si + 3] as u32;
+                        if a > 0 {
+                            let inv = 255 - a;
+                            buf[di] = ((l.rgba[si] as u32 * a + checker as u32 * inv) / 255) as u8;
+                            buf[di + 1] =
+                                ((l.rgba[si + 1] as u32 * a + checker as u32 * inv) / 255) as u8;
+                            buf[di + 2] =
+                                ((l.rgba[si + 2] as u32 * a + checker as u32 * inv) / 255) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        to_slint_img(TW, TH, &buf)
+    };
     let rows: Vec<LayerRow> = stack
         .layers
         .iter()
@@ -522,6 +578,8 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
                 active: idx == stack.active_index,
                 opacity_pct: (l.opacity * 100.0).round() as i32,
                 blend_name: SharedString::from(*BLEND_MODE_NAMES.get(bi).unwrap_or(&"Normal")),
+                thumbnail: make_layer_thumb(l),
+                is_text: l.text_data.is_some(),
             }
         })
         .collect();
@@ -538,6 +596,8 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
     if let Some(ui) = weak.upgrade() {
         ui.set_current_image(to_slint_img(w, h, &comp));
         ui.set_has_image(true);
+        ui.set_text_doc_w(stack.width as f32);
+        ui.set_text_doc_h(stack.height as f32);
         ui.set_editor_can_undo(can_u);
         ui.set_editor_can_redo(can_r);
         ui.set_editor_ai_used(ai_used);
@@ -1444,6 +1504,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 st.editor_rt.text_pre_edit = None;
                                 st.editor_rt.text_caret = 0;
                                 st.editor_rt.text_caret_visible = true;
+                                st.editor_rt.text_all_selected = false;
+                                ui.set_text_all_selected(false);
                                 ui.set_text_editing(true);
                                 set_status(
                                     &w,
@@ -1721,6 +1783,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             if !st.editor_rt.text_editing {
                 return;
             }
+            let all_sel = st.editor_rt.text_all_selected;
             let caret = st.editor_rt.text_caret;
             let mut new_caret = caret;
             if let Some(ls) = &mut st.layer_stack
@@ -1729,7 +1792,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     .get(ls.active_index)
                     .and_then(|l| l.text_data.clone())
             {
-                let mut idx = caret.min(td.text.len());
+                if all_sel {
+                    td.text.clear();
+                    new_caret = 0;
+                }
+                let mut idx = new_caret.min(td.text.len());
                 while idx > 0 && !td.text.is_char_boundary(idx) {
                     idx -= 1;
                 }
@@ -1754,6 +1821,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             }
             st.editor_rt.text_caret = new_caret;
             st.editor_rt.text_caret_visible = true;
+            st.editor_rt.text_all_selected = false;
+            ui.set_text_all_selected(false);
             push_layer_composite(&w, &st, ui.get_editor_quick_mask());
         });
     }
@@ -1779,6 +1848,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     st.editor_rt.text_editing = false;
                     st.editor_rt.text_pre_edit = None;
                     st.editor_rt.text_is_new = false;
+                    st.editor_rt.text_all_selected = false;
+                    ui.set_text_all_selected(false);
                     ui.set_text_editing(false);
                     set_status(
                         &w,
@@ -1801,10 +1872,26 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     }
                     st.editor_rt.text_editing = false;
                     st.editor_rt.text_is_new = false;
+                    st.editor_rt.text_all_selected = false;
+                    ui.set_text_all_selected(false);
                     ui.set_text_editing(false);
                     set_status(&w, "Cancelled text edit");
                 }
+                "select-all" => {
+                    if let Some(td) = st
+                        .layer_stack
+                        .as_ref()
+                        .and_then(|ls| ls.layers.get(ls.active_index))
+                        .and_then(|l| l.text_data.as_ref())
+                    {
+                        st.editor_rt.text_caret = td.text.len();
+                    }
+                    st.editor_rt.text_all_selected = true;
+                    st.editor_rt.text_caret_visible = true;
+                    ui.set_text_all_selected(true);
+                }
                 "enter" | "newline" => {
+                    let all_sel = st.editor_rt.text_all_selected;
                     let mut new_caret = st.editor_rt.text_caret;
                     if let Some(ls) = &mut st.layer_stack
                         && let Some(mut td) = ls
@@ -1812,6 +1899,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             .get(ls.active_index)
                             .and_then(|l| l.text_data.clone())
                     {
+                        if all_sel {
+                            td.text.clear();
+                            new_caret = 0;
+                        }
                         let mut idx = new_caret.min(td.text.len());
                         while idx > 0 && !td.text.is_char_boundary(idx) {
                             idx -= 1;
@@ -1820,43 +1911,67 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         new_caret = idx + 1;
                         ls.update_active_text_layer(td);
                     }
+                    st.editor_rt.text_all_selected = false;
+                    ui.set_text_all_selected(false);
                     st.editor_rt.text_caret = new_caret;
                     st.editor_rt.text_caret_visible = true;
                 }
                 "backspace" => {
+                    let all_sel = st.editor_rt.text_all_selected;
                     let caret = st.editor_rt.text_caret;
                     let mut new_caret = caret;
-                    if caret > 0
+                    if (all_sel || caret > 0)
                         && let Some(ls) = &mut st.layer_stack
                         && let Some(mut td) = ls
                             .layers
                             .get(ls.active_index)
                             .and_then(|l| l.text_data.clone())
                     {
-                        let prev = caret_prev(&td, caret);
-                        if prev < caret && caret <= td.text.len() {
-                            td.text.drain(prev..caret);
-                            new_caret = prev;
+                        if all_sel {
+                            td.text.clear();
+                            new_caret = 0;
                             ls.update_active_text_layer(td);
+                        } else {
+                            let prev = caret_prev(&td, caret);
+                            if prev < caret && caret <= td.text.len() {
+                                td.text.drain(prev..caret);
+                                new_caret = prev;
+                                ls.update_active_text_layer(td);
+                            }
                         }
                     }
+                    st.editor_rt.text_all_selected = false;
+                    ui.set_text_all_selected(false);
                     st.editor_rt.text_caret = new_caret;
                     st.editor_rt.text_caret_visible = true;
                 }
                 "delete" => {
+                    let all_sel = st.editor_rt.text_all_selected;
                     let caret = st.editor_rt.text_caret;
+                    let mut reset_caret = false;
                     if let Some(ls) = &mut st.layer_stack
                         && let Some(mut td) = ls
                             .layers
                             .get(ls.active_index)
                             .and_then(|l| l.text_data.clone())
                     {
-                        let next = caret_next(&td, caret);
-                        if caret < next && next <= td.text.len() {
-                            td.text.drain(caret..next);
+                        if all_sel {
+                            td.text.clear();
+                            reset_caret = true;
                             ls.update_active_text_layer(td);
+                        } else {
+                            let next = caret_next(&td, caret);
+                            if caret < next && next <= td.text.len() {
+                                td.text.drain(caret..next);
+                                ls.update_active_text_layer(td);
+                            }
                         }
                     }
+                    if reset_caret {
+                        st.editor_rt.text_caret = 0;
+                    }
+                    st.editor_rt.text_all_selected = false;
+                    ui.set_text_all_selected(false);
                     st.editor_rt.text_caret_visible = true;
                 }
                 "left" => {
@@ -2044,6 +2159,32 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         });
     }
     {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_select_render_mode(move |is_vec, scale| {
+            let Some(ui) = w.upgrade() else { return };
+            let clamped = scale.clamp(0.25, 4.0);
+            ui.set_text_is_vector(is_vec);
+            ui.set_text_raster_scale(clamped);
+            let rlabel = if is_vec {
+                "Vector".to_owned()
+            } else {
+                format!("Raster {}%", (clamped * 100.0).round() as i32)
+            };
+            ui.set_text_render_label(SharedString::from(rlabel));
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur_td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur_td);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
         let w = weak.clone();
         ui.on_text_open_aa_picker(move || {
             if let Some(ui) = w.upgrade() {
@@ -2074,11 +2215,63 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_select_render_mode(move |is_vec, scale| {
+            let Some(ui) = w.upgrade() else { return };
+            let clamped = scale.clamp(0.25, 4.0);
+            ui.set_text_is_vector(is_vec);
+            ui.set_text_raster_scale(clamped);
+            let rlabel = if is_vec {
+                "Vector".to_owned()
+            } else {
+                format!("Raster {}%", (clamped * 100.0).round() as i32)
+            };
+            ui.set_text_render_label(SharedString::from(rlabel));
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur_td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur_td);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_text_select_warp(move |idx| {
             let Some(ui) = w.upgrade() else { return };
             let style = TextWarpStyle::from_index(idx);
             ui.set_text_warp(idx);
             ui.set_text_warp_label(SharedString::from(style.label()));
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur_td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur_td);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_select_render_mode(move |is_vec, scale| {
+            let Some(ui) = w.upgrade() else { return };
+            let clamped = scale.clamp(0.25, 4.0);
+            ui.set_text_is_vector(is_vec);
+            ui.set_text_raster_scale(clamped);
+            let rlabel = if is_vec {
+                "Vector".to_owned()
+            } else {
+                format!("Raster {}%", (clamped * 100.0).round() as i32)
+            };
+            ui.set_text_render_label(SharedString::from(rlabel));
             let Ok(mut st) = s.lock() else { return };
             if let Some(ls) = &mut st.layer_stack
                 && let Some(cur_td) = ls

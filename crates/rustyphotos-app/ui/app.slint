@@ -178,6 +178,11 @@ export component MainWindow inherits Window {
     in-out property <[string]> text-font-styles: ["Regular", "Bold", "Italic", "Bold Italic"];
     in-out property <int> text-aa-mode: 4;
     in-out property <string> text-aa-label: "Smooth";
+    in-out property <bool> text-is-vector: true;
+    in-out property <float> text-raster-scale: 1.0;
+    in-out property <string> text-render-label: "Vector";
+    in-out property <bool> text-all-selected: false;
+    in-out property <bool> show-text-res-picker: false;
     in-out property <bool> text-vertical: false;
     in-out property <bool> text-warp-horizontal: true;
     in-out property <float> text-warp-h-distort: 0.0;
@@ -420,6 +425,7 @@ export component MainWindow inherits Window {
     callback text-select-style(string);
     callback text-open-aa-picker;
     callback text-select-aa(int);
+    callback text-select-render-mode(bool, float);
     callback text-select-warp(int);
     callback text-open-color(bool);
     callback text-key-input(string, bool, bool, bool);
@@ -596,11 +602,12 @@ export component MainWindow inherits Window {
                 }
                 if (root.show-image-menu) { root.show-image-menu = false; return accept; }
                 if (root.show-color-picker) { root.show-color-picker = false; return accept; }
-                if (root.show-font-picker || root.show-style-picker || root.show-size-picker || root.show-aa-picker || root.show-warp-dialog || root.show-char-panel || root.show-tool-preset-menu) {
+                if (root.show-font-picker || root.show-style-picker || root.show-size-picker || root.show-aa-picker || root.show-text-res-picker || root.show-warp-dialog || root.show-char-panel || root.show-tool-preset-menu) {
                     root.show-font-picker = false;
                     root.show-style-picker = false;
                     root.show-size-picker = false;
                     root.show-aa-picker = false;
+                    root.show-text-res-picker = false;
                     root.show-warp-dialog = false;
                     root.show-char-panel = false;
                     root.show-tool-preset-menu = false;
@@ -659,7 +666,11 @@ export component MainWindow inherits Window {
                 return accept;
             }
             if (event.modifiers.control && (event.text == "a" || event.text == "A") && root.app-mode == 2) {
-                root.editor-select-action(7);
+                if (root.text-editing) {
+                    root.text-special-key("select-all", true, false);
+                } else {
+                    root.editor-select-action(7);
+                }
                 return accept;
             }
             if (event.modifiers.control && event.modifiers.shift && (event.text == "i" || event.text == "I") && root.app-mode == 2) {
@@ -861,8 +872,8 @@ export component MainWindow inherits Window {
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.danger; }
             }
 
-            // ── Pro Editor Active-Tool Options Bar (Mode 2) ──
-            if app-mode == 2 && has-image && !fullscreen-mode : EditorOptionsBar {
+            // ── Pro Editor Active-Tool Options Bar (Mode 2 — stays visible in fullscreen!) ──
+            if app-mode == 2 && has-image : EditorOptionsBar {
                 active-tool: root.editor-tool;
                 active-tool-name: root.editor-tool-name;
                 sub-tool <=> root.editor-sub-tool;
@@ -876,48 +887,57 @@ export component MainWindow inherits Window {
                 text-align <=> root.text-align;
                 text-warp: root.text-warp;
                 text-aa-label: root.text-aa-label;
+                text-render-label: root.text-render-label;
                 text-vertical <=> root.text-vertical;
                 show-font-picker: root.show-font-picker;
                 show-style-picker: root.show-style-picker;
                 show-size-picker: root.show-size-picker;
                 show-aa-picker: root.show-aa-picker;
+                show-text-res-picker: root.show-text-res-picker;
                 show-warp-dialog: root.show-warp-dialog;
                 show-char-panel: root.show-char-panel;
                 show-tool-preset-menu: root.show-tool-preset-menu;
+                is-fullscreen: root.fullscreen-mode;
+                toggle-fullscreen => { root.toggle-fullscreen(); }
                 text-param-changed => { root.text-param-changed(); }
                 text-open-font-picker => {
-                    root.show-style-picker = false; root.show-size-picker = false; root.show-aa-picker = false;
+                    root.show-style-picker = false; root.show-size-picker = false; root.show-aa-picker = false; root.show-text-res-picker = false;
                     root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
                     root.text-open-font-picker();
                 }
                 text-open-style-picker => {
-                    root.show-font-picker = false; root.show-size-picker = false; root.show-aa-picker = false;
+                    root.show-font-picker = false; root.show-size-picker = false; root.show-aa-picker = false; root.show-text-res-picker = false;
                     root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
                     root.text-open-style-picker();
                 }
                 text-open-size-picker => {
-                    root.show-font-picker = false; root.show-style-picker = false; root.show-aa-picker = false;
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-aa-picker = false; root.show-text-res-picker = false;
                     root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
                     root.show-size-picker = !root.show-size-picker;
                 }
                 text-open-aa-picker => {
-                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false; root.show-text-res-picker = false;
                     root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
                     root.text-open-aa-picker();
                 }
+                text-open-res-picker => {
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false; root.show-aa-picker = false;
+                    root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.show-text-res-picker = !root.show-text-res-picker;
+                }
                 text-open-warp-dialog => {
                     root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
-                    root.show-aa-picker = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.show-aa-picker = false; root.show-text-res-picker = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
                     root.show-warp-dialog = !root.show-warp-dialog;
                 }
                 text-open-char-panel => {
                     root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
-                    root.show-aa-picker = false; root.show-warp-dialog = false; root.show-tool-preset-menu = false;
+                    root.show-aa-picker = false; root.show-text-res-picker = false; root.show-warp-dialog = false; root.show-tool-preset-menu = false;
                     root.show-char-panel = !root.show-char-panel;
                 }
                 toggle-tool-preset-menu => {
                     root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
-                    root.show-aa-picker = false; root.show-warp-dialog = false; root.show-char-panel = false;
+                    root.show-aa-picker = false; root.show-text-res-picker = false; root.show-warp-dialog = false; root.show-char-panel = false;
                     root.show-tool-preset-menu = !root.show-tool-preset-menu;
                 }
                 text-open-color(is_out) => { root.text-open-color(is_out); }
@@ -1540,7 +1560,7 @@ export component MainWindow inherits Window {
                         y: self.img-oy + root.text-box-y * self.fit-s * 1px;
                         width: Math.max(12px, root.text-box-w * self.fit-s * 1px);
                         height: Math.max(16px, root.text-box-h * self.fit-s * 1px);
-                        background: transparent;
+                        background: (root.text-editing && root.text-all-selected) ? #0099ff33 : transparent;
                         border-width: 1px;
                         border-color: #0099ffcc;
                         transform-rotation: root.text-box-rot * 1deg;
@@ -2771,18 +2791,44 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                // Right: Save Copy / Save As + Fullscreen
+                // Right: Fullscreen + Info + Settings + Theme + Save Copy
                 HorizontalLayout {
                     x: parent.width - self.preferred-width - 12px;
                     y: 0px;
                     width: self.preferred-width;
                     height: parent.height;
-                    spacing: 8px;
+                    spacing: 6px;
                     IconBtn {
-                        icon: "fit"; tooltip: "Fullscreen (F / F11)";
+                        icon: root.fullscreen-mode ? "fullscreen-exit" : "fullscreen-enter";
+                        tooltip: root.fullscreen-mode ? "Exit Fullscreen (F / F11)" : "Fullscreen (F / F11)";
                         show-border: true;
                         y: (parent.height - self.height) / 2;
                         clicked => { root.toggle-fullscreen(); }
+                    }
+                    IconBtn {
+                        icon: "info"; label: "Info";
+                        tooltip: "Inspector (I)";
+                        active: root.show-info;
+                        show-border: !root.show-info;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.toggle-info(); }
+                    }
+                    IconBtn {
+                        icon: "settings";
+                        tooltip: "Settings & Updates";
+                        active: root.show-settings || root.update-phase == 3 || root.update-phase == 5;
+                        show-border: !root.show-settings;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.show-settings = !root.show-settings; }
+                    }
+                    IconBtn {
+                        icon: Theme.effective-dark ? "sun" : "moon";
+                        label: root.theme-label;
+                        tooltip: "Cycle Theme (Auto/Light/Dark)";
+                        min-width: 82px;
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.toggle-theme(); }
                     }
                     PrimaryBtn {
                         icon: "save";
@@ -2923,8 +2969,8 @@ export component MainWindow inherits Window {
                     
 
                         if has-image : IconBtn {
-                            icon: "fit";
-                            tooltip: "Fullscreen (F11)";
+                            icon: root.fullscreen-mode ? "fullscreen-exit" : "fullscreen-enter";
+                            tooltip: root.fullscreen-mode ? "Exit Fullscreen (F11)" : "Fullscreen (F11)";
                             show-border: true;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.toggle-fullscreen(); }
@@ -4637,6 +4683,80 @@ export component MainWindow inherits Window {
                         clicked => {
                             root.text-select-aa(aa.idx);
                             root.show-aa-picker = false;
+                            key-handler.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Text Render Mode (Vector vs Raster Resolution) Dropdown ───────────────────
+    if root.show-text-res-picker : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-text-res-picker = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: 616px;
+            pop-y: 94px;
+            pop-width: 248px;
+            height: self.preferred-height;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                Text { text: "Text Render Mode"; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                for rm in [
+                    { vec: true,  scale: 1.0,  label: "Vector (Crisp · Recommended)" },
+                    { vec: false, scale: 1.0,  label: "Raster · Native (100%)" },
+                    { vec: false, scale: 2.0,  label: "Raster · High 2× (200%)" },
+                    { vec: false, scale: 3.125, label: "Raster · Print (300 PPI)" },
+                    { vec: false, scale: 0.75, label: "Raster · Web (72 PPI)" },
+                    { vec: false, scale: 0.5,  label: "Raster · Draft (50%)" },
+                ] : Rectangle {
+                    height: 26px;
+                    border-radius: Theme.r-sm;
+                    property <bool> is-sel: (rm.vec && root.text-is-vector) || (!rm.vec && !root.text-is-vector && Math.abs(root.text-raster-scale - rm.scale) < 0.05);
+                    background: rmta.has-hover ? Theme.hover-bg : (is-sel ? Theme.accent-soft : transparent);
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 6px;
+                        Text { text: is-sel ? "✓" : ""; width: 12px; font-size: 11px; color: Theme.accent; vertical-alignment: center; }
+                        Text { text: rm.label; font-size: 12px; color: is-sel ? Theme.accent : Theme.text-primary; vertical-alignment: center; }
+                    }
+                    rmta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.text-select-render-mode(rm.vec, rm.scale);
+                            root.show-text-res-picker = false;
+                            key-handler.focus();
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+                Text {
+                    text: "Canvas: " + Math.round(root.text-doc-w) + " × " + Math.round(root.text-doc-h) + " px";
+                    font-size: 10.5px; color: Theme.text-muted;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: "Custom %:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1; height: 26px; border-radius: Theme.r-sm;
+                        background: Theme.well-bg; border-width: 1px; border-color: Theme.border-subtle;
+                        custom-scale-in := TextInput {
+                            x: 6px; width: parent.width - 12px; height: parent.height;
+                            vertical-alignment: center; font-size: 11.5px; color: Theme.text-primary;
+                            text: Math.round(root.text-raster-scale * 100.0) + "";
+                            accepted => {
+                                root.text-select-render-mode(false, Math.clamp(self.text.to-float() / 100.0, 0.25, 4.0));
+                                root.show-text-res-picker = false;
+                                key-handler.focus();
+                            }
+                        }
+                    }
+                    ChipBtn {
+                        label: "Apply";
+                        clicked => {
+                            root.text-select-render-mode(false, Math.clamp(custom-scale-in.text.to-float() / 100.0, 0.25, 4.0));
+                            root.show-text-res-picker = false;
                             key-handler.focus();
                         }
                     }

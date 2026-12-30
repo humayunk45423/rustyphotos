@@ -376,25 +376,30 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <int> text-align: 0;
     in-out property <int> text-warp: 0;
     in-out property <string> text-aa-label: "Smooth";
+    in-out property <string> text-render-label: "Vector";
     in-out property <bool> text-vertical: false;
     in-out property <bool> show-font-picker: false;
     in-out property <bool> show-style-picker: false;
     in-out property <bool> show-size-picker: false;
     in-out property <bool> show-aa-picker: false;
+    in-out property <bool> show-text-res-picker: false;
     in-out property <bool> show-warp-dialog: false;
     in-out property <bool> show-char-panel: false;
     in-out property <bool> show-tool-preset-menu: false;
+    in property <bool> is-fullscreen: false;
     callback text-param-changed;
     callback text-open-font-picker;
     callback text-open-style-picker;
     callback text-open-size-picker;
     callback text-open-aa-picker;
+    callback text-open-res-picker;
     callback text-open-warp-dialog;
     callback text-open-char-panel;
     callback text-open-color(bool);
     callback text-commit;
     callback text-cancel;
     callback toggle-tool-preset-menu;
+    callback toggle-fullscreen;
     callback release-focus;
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
@@ -422,7 +427,7 @@ export component EditorOptionsBar inherits Rectangle {
     callback tool-param-changed;
     callback clone-pick-mode;
 
-    height: 40px;
+    height: 44px;
     background: Theme.surface-bg;
     border-width: 1px;
     border-color: Theme.border-subtle;
@@ -686,14 +691,14 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg {
-                    label: "H";
+                    icon: "type-h";
                     tooltip: "Horizontal Type";
                     selected: !root.text-vertical;
                     is-first: true;
                     clicked => { root.text-vertical = false; root.text-param-changed(); }
                 }
                 OptionsGroupSeg {
-                    label: "V";
+                    icon: "type-v";
                     tooltip: "Vertical Type";
                     selected: root.text-vertical;
                     is-last: true;
@@ -744,11 +749,20 @@ export component EditorOptionsBar inherits Rectangle {
 
             OptionsDropdown {
                 value: root.text-aa-label;
-                field-width: 84px;
+                field-width: 82px;
                 open: root.show-aa-picker;
                 tooltip: "Anti-aliasing Method";
                 y: (parent.height - self.height) / 2;
                 clicked => { root.text-open-aa-picker(); }
+            }
+
+            OptionsDropdown {
+                value: root.text-render-label;
+                field-width: 98px;
+                open: root.show-text-res-picker;
+                tooltip: "Text Mode: Vector (Crisp) or Raster Resolution";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-res-picker(); }
             }
 
             OptionsSeparator { y: (parent.height - self.height) / 2; }
@@ -796,7 +810,8 @@ export component EditorOptionsBar inherits Rectangle {
             }
 
             OptionsIconBtn {
-                label: "Char / ¶";
+                icon: "char-panel";
+                label: "Char";
                 active: root.show-char-panel;
                 tooltip: "Toggle Character and Paragraph Panels";
                 y: (parent.height - self.height) / 2;
@@ -817,10 +832,10 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
-                OptionsGroupSeg { label: "∪ Unite"; tooltip: "Pathfinder Unite"; is-first: true; clicked => { root.pathfinder(0); } }
-                OptionsGroupSeg { label: "− Subtract"; tooltip: "Pathfinder Subtract"; clicked => { root.pathfinder(1); } }
-                OptionsGroupSeg { label: "∩ Intersect"; tooltip: "Pathfinder Intersect"; clicked => { root.pathfinder(2); } }
-                OptionsGroupSeg { label: "⊕ Exclude"; tooltip: "Pathfinder Exclude"; is-last: true; clicked => { root.pathfinder(3); } }
+                OptionsGroupSeg { icon: "pathfinder-unite"; label: "Unite"; tooltip: "Pathfinder Unite"; is-first: true; clicked => { root.pathfinder(0); } }
+                OptionsGroupSeg { icon: "pathfinder-subtract"; label: "Subtract"; tooltip: "Pathfinder Subtract"; clicked => { root.pathfinder(1); } }
+                OptionsGroupSeg { icon: "pathfinder-intersect"; label: "Intersect"; tooltip: "Pathfinder Intersect"; clicked => { root.pathfinder(2); } }
+                OptionsGroupSeg { icon: "pathfinder-exclude"; label: "Exclude"; tooltip: "Pathfinder Exclude"; is-last: true; clicked => { root.pathfinder(3); } }
             }
         }
         if active-tool == 0 || active-tool == 16 : HorizontalLayout {
@@ -878,6 +893,12 @@ export component EditorOptionsBar inherits Rectangle {
             tooltip: "Commit Text Layer (Ctrl+Enter)";
             y: (parent.height - self.height) / 2;
             clicked => { root.text-commit(); }
+        }
+        if root.is-fullscreen : OptionsIconBtn {
+            icon: "fullscreen-exit";
+            tooltip: "Exit Fullscreen (F / F11 / Esc)";
+            y: (parent.height - self.height) / 2;
+            clicked => { root.toggle-fullscreen(); }
         }
     }
 }

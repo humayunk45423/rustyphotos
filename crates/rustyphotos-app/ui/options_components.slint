@@ -18,20 +18,20 @@ export component OptionsDropdown inherits Rectangle {
     callback right-clicked;
 
     width: field-width;
-    height: 26px;
+    height: 30px;
     border-radius: Theme.r-sm;
     background: open ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
     border-width: 1px;
     border-color: open ? Theme.accent : (ta.has-hover ? Theme.border-strong : Theme.border-subtle);
 
     HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 5px;
-        spacing: 4px;
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 5px;
 
         if icon != "" : VectorIcon {
             kind: icon;
-            icon-size: 13px;
+            icon-size: 16px;
             icon-color: Theme.text-muted;
             y: (parent.height - self.height) / 2;
         }
@@ -46,7 +46,7 @@ export component OptionsDropdown inherits Rectangle {
         }
         VectorIcon {
             kind: "chevron-down";
-            icon-size: 12px;
+            icon-size: 13px;
             icon-color: Theme.text-muted;
             y: (parent.height - self.height) / 2;
         }
@@ -86,11 +86,11 @@ export component OptionsIconBtn inherits Rectangle {
     in property <bool> active: false;
     in property <bool> primary: false;
     in property <bool> danger: false;
-    in property <length> btn-width: 26px;
+    in property <length> btn-width: 30px;
     callback clicked;
 
-    width: label != "" ? Math.max(btn-width, (icon != "" ? 18px : 0px) + lbl.preferred-width + 16px) : btn-width;
-    height: 26px;
+    width: label != "" ? Math.max(btn-width, (icon != "" ? 22px : 0px) + lbl.preferred-width + 18px) : btn-width;
+    height: 30px;
     border-radius: Theme.r-sm;
     background: primary ? (ta.pressed ? Theme.accent.darker(0.12) : Theme.accent)
         : (active ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg));
@@ -99,14 +99,14 @@ export component OptionsIconBtn inherits Rectangle {
         : (active ? Theme.accent : (ta.has-hover ? Theme.border-strong : Theme.border-subtle));
 
     HorizontalLayout {
-        padding-left: label != "" ? 6px : 0px;
-        padding-right: label != "" ? 6px : 0px;
-        spacing: label != "" && icon != "" ? 4px : 0px;
+        padding-left: label != "" ? 7px : 0px;
+        padding-right: label != "" ? 7px : 0px;
+        spacing: label != "" && icon != "" ? 5px : 0px;
         alignment: center;
 
         if icon != "" : VectorIcon {
             kind: icon;
-            icon-size: 14px;
+            icon-size: 18px;
             icon-color: primary ? Theme.accent-text : (danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary));
             y: (parent.height - self.height) / 2;
         }
@@ -150,11 +150,11 @@ export component OptionsGroupSeg inherits Rectangle {
     in property <bool> selected: false;
     in property <bool> is-first: false;
     in property <bool> is-last: false;
-    in property <length> seg-width: 26px;
+    in property <length> seg-width: 30px;
     callback clicked;
 
-    width: label != "" ? Math.max(seg-width, (icon != "" ? 16px : 0px) + lbl.preferred-width + 14px) : seg-width;
-    height: 26px;
+    width: label != "" ? Math.max(seg-width, (icon != "" ? 20px : 0px) + lbl.preferred-width + 16px) : seg-width;
+    height: 30px;
     background: selected ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
     border-width: 1px;
     border-color: selected ? Theme.accent : Theme.border-subtle;
@@ -165,10 +165,10 @@ export component OptionsGroupSeg inherits Rectangle {
 
     HorizontalLayout {
         alignment: center;
-        spacing: label != "" && icon != "" ? 3px : 0px;
+        spacing: label != "" && icon != "" ? 4px : 0px;
         if icon != "" : VectorIcon {
             kind: icon;
-            icon-size: 13px;
+            icon-size: 17px;
             icon-color: selected ? Theme.accent : Theme.text-primary;
             y: (parent.height - self.height) / 2;
         }
@@ -206,7 +206,7 @@ export component OptionsGroupSeg inherits Rectangle {
 
 export component OptionsIconGroup inherits HorizontalLayout {
     spacing: -1px;
-    height: 26px;
+    height: 30px;
     @children
 }
 
@@ -215,8 +215,8 @@ export component OptionsColorSwatch inherits Rectangle {
     in property <string> tooltip: "Color";
     callback clicked;
 
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
     border-radius: Theme.r-sm;
     background: Theme.card-bg;
     border-width: 1px;
