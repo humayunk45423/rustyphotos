@@ -766,8 +766,23 @@ impl LayerStack {
     pub fn composite_rgba(&self) -> Vec<u8> {
         let npx = (self.width as usize).saturating_mul(self.height as usize);
         let mut out = vec![0_u8; npx.saturating_mul(4)];
+        let mut first = true;
         for layer in &self.layers {
             if !layer.visible || layer.opacity <= 0.001 || layer.rgba.len() != out.len() {
+                continue;
+            }
+            // Fast path: a plain bottom layer over an empty canvas is a straight copy.
+            if std::mem::take(&mut first)
+                && layer.mask.is_none()
+                && layer.opacity >= 0.999
+                && layer.blend_mode == BlendMode::Normal
+            {
+                out.copy_from_slice(&layer.rgba);
+                out.par_chunks_exact_mut(4).for_each(|p| {
+                    if p[3] == 0 {
+                        p.fill(0);
+                    }
+                });
                 continue;
             }
             let op = layer.opacity.clamp(0.0, 1.0);

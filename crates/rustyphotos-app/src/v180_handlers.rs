@@ -273,6 +273,26 @@ pub fn push_active_layer_view(weak: &slint::Weak<MainWindow>, st: &AppState) {
     push_layer_composite(weak, st, qm);
 }
 
+/// Display only: paints a transparency checkerboard behind see-through pixels. Never exported.
+fn checkerboard_under(width: u32, rgba: &mut [u8]) {
+    let w = width.max(1) as usize;
+    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+        let a = u32::from(p[3]);
+        if a == 255 {
+            continue;
+        }
+        let bg = if (i % w / 12 + i / w / 12).is_multiple_of(2) {
+            204
+        } else {
+            255
+        };
+        for c in &mut p[..3] {
+            *c = ((u32::from(*c) * a + bg * (255 - a)) / 255) as u8;
+        }
+        p[3] = 255;
+    }
+}
+
 fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
     let Some(stack) = &st.layer_stack else { return };
     let ov = CanvasOverlay {
@@ -297,6 +317,7 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         h = eh;
         comp = edited;
     }
+    checkerboard_under(w, &mut comp);
     let can_u = stack.can_undo();
     let can_r = stack.can_redo();
     let ai_used = stack.used_ai_or_inpaint;

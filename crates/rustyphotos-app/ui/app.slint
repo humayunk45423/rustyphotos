@@ -585,7 +585,7 @@ export component MainWindow inherits Window {
                 if (event.text == Key.UpArrow)    { root.editor-nudge(0, event.modifiers.shift ? -10 : -1); return accept; }
                 if (event.text == Key.DownArrow)  { root.editor-nudge(0, event.modifiers.shift ? 10 : 1); return accept; }
             }
-            if (root.app-mode == 2 && !event.modifiers.control && !event.modifiers.alt && root.editor-tool != 15) {
+            if (root.app-mode == 2 && !event.modifiers.control && !event.modifiers.alt) {
                 if (event.text == "v" || event.text == "V") { if (event.modifiers.shift) { root.editor-cycle-tool(0); } else { root.editor-tool = 0; root.editor-select-tool(0); } return accept; }
                 if (event.text == "m" || event.text == "M") { if (event.modifiers.shift) { root.editor-cycle-tool(1); } else { root.editor-tool = 1; root.editor-select-tool(1); } return accept; }
                 if (event.text == "l" || event.text == "L") { if (event.modifiers.shift) { root.editor-cycle-tool(2); } else { root.editor-tool = 2; root.editor-select-tool(2); } return accept; }
@@ -642,6 +642,12 @@ export component MainWindow inherits Window {
                     root.set-mode(root.app-mode == 1 ? 0 : 1);
                     return accept;
                 }
+            }
+            if (root.app-mode == 2 && event.modifiers.control) {
+                if (event.text == "+" || event.text == "=") { root.zoom-in(); return accept; }
+                if (event.text == "-") { root.zoom-out(); return accept; }
+                if (event.text == "0") { root.zoom-fit(); return accept; }
+                if (event.text == "1") { root.zoom-actual(); return accept; }
             }
             if (root.app-mode == 1 || root.app-mode == 2 || root.app-mode == 3 || root.app-mode == 4) { return reject; }
             if (event.text == Key.LeftArrow || event.text == Key.Back) {
@@ -754,6 +760,7 @@ export component MainWindow inherits Window {
                 wand-tolerance <=> root.editor-wand-tolerance;
                 crop-preset: root.crop-preset;
                 text-draft <=> root.editor-text-draft;
+                release-focus => { key-handler.focus(); }
                 brush-size <=> root.brush-size;
                 pen-action(a) => { root.editor-pen-action(a); }
                 crop-action(a) => { root.editor-crop-action(a); }
@@ -1303,6 +1310,7 @@ export component MainWindow inherits Window {
                                 self.origin-pan-x = root.pan-x;
                                 self.origin-pan-y = root.pan-y;
                                 root.editor-flyout-open = false;
+                                key-handler.focus();
                                 if (root.app-mode == 2 && root.editor-tool != 18) {
                                     root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
                                 }
@@ -3854,6 +3862,7 @@ export component MainWindow inherits Window {
                         text <=> root.rename-draft;
                         accepted => { root.confirm-rename(self.text); }
                         init => { self.focus(); self.select-all(); }
+                        key-pressed(ev) => { if (ev.text == Key.Escape) { root.show-rename = false; key-handler.focus(); return accept; } return reject; }
                     }
                 }
 
