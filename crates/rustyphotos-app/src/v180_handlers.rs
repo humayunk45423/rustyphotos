@@ -49,6 +49,7 @@ use std::thread;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rustyphotos_codec::layers::SelectionOp;
 use rustyphotos_codec::{
     BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, SelectionClipboard, ShapeKind,
     TextAlign, TextAntiAliasMode, TextLayerData, TextWarpStyle, append_case_log,
@@ -108,6 +109,8 @@ pub enum TextDragMode {
 pub struct EditorRuntime {
     pub dragging: bool,
     pub move_pushed: bool,
+    pub selection_dragging: bool,
+    pub selection_cut_started: bool,
     pub start_px: (f32, f32),
     pub last_px: (f32, f32),
     pub last_stroke_px: Option<(f32, f32)>,
@@ -143,68 +146,75 @@ fn is_brush_tool(tool: i32) -> bool {
     matches!(tool, 6 | 7 | 8 | 9 | 10 | 12 | 13)
 }
 
-/// Exact Photoshop-matching flyout variant lists for every tool group (`0..=19`).
+/// Exact Photoshop-matching flyout variant lists for every tool group (`0..=21`).
 pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
-    let entries: &[(i32, &str, &str)] = match tool_id {
-        0 => &[(0, "Move Tool", "V")],
+    let entries: &[(i32, &str, &str, &str)] = match tool_id {
+        0 => &[(0, "Move Tool", "V", "move")],
         1 => &[
-            (0, "Rectangular Marquee Tool", "M"),
-            (1, "Elliptical Marquee Tool", "M"),
+            (0, "Rectangular Marquee Tool", "M", "marquee"),
+            (1, "Elliptical Marquee Tool", "M", "circle"),
         ],
-        2 => &[(0, "Lasso Tool", "L")],
-        3 => &[(0, "Magic Wand Tool", "W")],
-        4 => &[(0, "Crop Tool", "C")],
+        2 => &[(0, "Lasso Tool", "L", "lasso")],
+        3 => &[(0, "Magic Wand Tool", "W", "wand")],
+        4 => &[(0, "Crop Tool", "C", "crop")],
         5 => &[
-            (0, "Eyedropper Tool", "I"),
-            (1, "Ruler Tool", "I"),
-            (2, "Count Tool", "I"),
+            (0, "Eyedropper Tool", "I", "eyedropper"),
+            (1, "Ruler Tool", "I", "ruler"),
+            (2, "Count Tool", "I", "count"),
         ],
         6 => &[
-            (0, "Spot Healing Brush Tool", "J"),
-            (1, "Red Eye Tool", "J"),
+            (0, "Spot Healing Brush Tool", "J", "heal"),
+            (1, "Red Eye Tool", "J", "eye"),
         ],
         7 => &[
-            (0, "Brush Tool", "B"),
-            (1, "Pencil Tool", "B"),
-            (2, "Color Replacement Tool", "B"),
+            (0, "Brush Tool", "B", "brush"),
+            (1, "Pencil Tool", "B", "pen"),
+            (2, "Color Replacement Tool", "B", "color-replace"),
         ],
-        8 => &[(0, "Clone Stamp Tool", "S")],
-        9 => &[(0, "History Brush Tool", "Y")],
-        10 => &[(0, "Eraser Tool", "E"), (1, "Magic Eraser Tool", "E")],
-        11 => &[(0, "Gradient Tool", "G"), (1, "Paint Bucket Tool", "G")],
+        8 => &[(0, "Clone Stamp Tool", "S", "stamp")],
+        9 => &[(0, "History Brush Tool", "Y", "history")],
+        10 => &[
+            (0, "Eraser Tool", "E", "eraser"),
+            (1, "Magic Eraser Tool", "E", "wand"),
+        ],
+        11 => &[
+            (0, "Gradient Tool", "G", "grad-linear"),
+            (1, "Paint Bucket Tool", "G", "bucket"),
+        ],
         12 => &[
-            (0, "Blur Tool", "—"),
-            (1, "Sharpen Tool", "—"),
-            (2, "Smudge Tool", "—"),
+            (0, "Blur Tool", "—", "blur"),
+            (1, "Sharpen Tool", "—", "sharpen"),
+            (2, "Smudge Tool", "—", "smudge"),
         ],
         13 => &[
-            (0, "Dodge Tool", "O"),
-            (1, "Burn Tool", "O"),
-            (2, "Sponge Tool", "O"),
+            (0, "Dodge Tool", "O", "tone"),
+            (1, "Burn Tool", "O", "burn"),
+            (2, "Sponge Tool", "O", "sponge"),
         ],
-        14 => &[(0, "Pen Tool", "P")],
-        15 => &[(0, "Horizontal Type Tool", "T")],
-        16 => &[(0, "Path Selection Tool", "A")],
+        14 => &[(0, "Pen Tool", "P", "pen")],
+        15 => &[(0, "Horizontal Type Tool", "T", "text")],
+        16 => &[(0, "Path Selection Tool", "A", "path-select")],
         17 => &[
-            (0, "Rectangle Tool", "U"),
-            (1, "Rounded Rectangle Tool", "U"),
-            (2, "Ellipse Tool", "U"),
-            (3, "Triangle Tool", "U"),
-            (4, "Star Tool", "U"),
-            (5, "Line Tool", "U"),
+            (0, "Rectangle Tool", "U", "shape"),
+            (1, "Rounded Rectangle Tool", "U", "shape-round"),
+            (2, "Ellipse Tool", "U", "circle"),
+            (3, "Triangle Tool", "U", "shape-tri"),
+            (4, "Star Tool", "U", "shape-star"),
+            (5, "Line Tool", "U", "shape-line"),
         ],
-        18 => &[(0, "Hand Tool", "H")],
-        19 => &[(0, "Zoom Tool", "Z")],
-        20 => &[(0, "Frame Tool", "K")],
-        21 => &[(0, "Rotate View Tool", "R")],
+        18 => &[(0, "Hand Tool", "H", "hand")],
+        19 => &[(0, "Zoom Tool", "Z", "zoom-in")],
+        20 => &[(0, "Frame Tool", "K", "crop")],
+        21 => &[(0, "Rotate View Tool", "R", "rotate-right")],
         _ => &[],
     };
     entries
         .iter()
-        .map(|&(sub_index, name, shortcut)| FlyoutVariant {
+        .map(|&(sub_index, name, shortcut, icon)| FlyoutVariant {
             sub_index,
             name: SharedString::from(name),
             shortcut: SharedString::from(shortcut),
+            icon: SharedString::from(icon),
         })
         .collect()
 }
@@ -910,10 +920,30 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     // Pointer DOWN
                     st.editor_rt.dragging = true;
                     st.editor_rt.move_pushed = false;
+                    st.editor_rt.selection_dragging = false;
+                    st.editor_rt.selection_cut_started = false;
                     st.editor_rt.start_px = (px, py);
                     st.editor_rt.last_px = (px, py);
+                    let sel_op = if shift {
+                        SelectionOp::Add
+                    } else if alt {
+                        SelectionOp::Subtract
+                    } else {
+                        SelectionOp::from_index(ui.get_editor_sel_mode())
+                    };
+                    let inside_sel = !shift
+                        && !alt
+                        && sel_op == SelectionOp::Replace
+                        && st
+                            .layer_stack
+                            .as_ref()
+                            .is_some_and(|ls| ls.point_in_selection(ux, uy));
                     match tool {
                         0 => {}
+                        1..=3 if inside_sel => {
+                            st.editor_rt.selection_dragging = true;
+                            set_status(&w, "Drag to cut & move selection");
+                        }
                         1 => {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
@@ -922,7 +952,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         3 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                let n = ls.select_magic_wand(ux, uy, tol);
+                                let n = ls.select_magic_wand_op(ux, uy, tol, sel_op);
                                 set_status(&w, format!("Magic Wand selected {n} px (tol {tol})"));
                             }
                         }
@@ -1210,6 +1240,22 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 ls.translate_active_layer(dx.round() as i32, dy.round() as i32);
                             }
                         }
+                        1..=3 if st.editor_rt.selection_dragging => {
+                            if !st.editor_rt.selection_cut_started
+                                && let Some(ls) = &mut st.layer_stack
+                                && ls.cut_selection_to_new_layer()
+                            {
+                                st.editor_rt.selection_cut_started = true;
+                            }
+                            if st.editor_rt.selection_cut_started
+                                && let Some(ls) = &mut st.layer_stack
+                            {
+                                let dxi = dx.round() as i32;
+                                let dyi = dy.round() as i32;
+                                ls.translate_active_layer(dxi, dyi);
+                                ls.translate_selection(dxi, dyi);
+                            }
+                        }
                         1 | 17 => {
                             let (sx, sy) = st.editor_rt.start_px;
                             st.editor_rt.drag_rect =
@@ -1452,20 +1498,43 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     }
                     let (sx, sy) = st.editor_rt.start_px;
                     let (sxu, syu) = (sx.round() as u32, sy.round() as u32);
+                    let sel_op = if shift {
+                        SelectionOp::Add
+                    } else if alt {
+                        SelectionOp::Subtract
+                    } else {
+                        SelectionOp::from_index(ui.get_editor_sel_mode())
+                    };
                     match tool {
+                        1..=3 if st.editor_rt.selection_dragging => {
+                            let was_cut = st.editor_rt.selection_cut_started;
+                            st.editor_rt.selection_dragging = false;
+                            st.editor_rt.selection_cut_started = false;
+                            if !was_cut && let Some(ls) = &mut st.layer_stack {
+                                if tool == 3 {
+                                    let n = ls.select_magic_wand_op(ux, uy, tol, sel_op);
+                                    set_status(&w, format!("Magic Wand selected {n} px"));
+                                } else {
+                                    ls.selection = None;
+                                    set_status(&w, "Selection cleared");
+                                }
+                            } else if was_cut {
+                                set_status(&w, "Moved cut selection to new layer");
+                            }
+                        }
                         1 => {
                             st.editor_rt.drag_rect = None;
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.select_marquee(sxu, syu, ux, uy, sub);
-                                set_status(&w, "Selection active (Ctrl+D to clear)");
+                                let n = ls.select_marquee_op(sxu, syu, ux, uy, sub, sel_op);
+                                set_status(&w, format!("Selection active: {n} px (Shift + / Ctrl −)"));
                             }
                         }
                         2 => {
                             st.editor_rt.drag_line = None;
                             let pts = std::mem::take(&mut st.editor_rt.lasso_pts);
                             if let Some(ls) = &mut st.layer_stack {
-                                let n = ls.select_polygon(&pts);
-                                set_status(&w, format!("Lasso selected {n} px"));
+                                let n = ls.select_polygon_op(&pts, sel_op);
+                                set_status(&w, format!("Lasso selected {n} px (Shift + / Ctrl −)"));
                             }
                         }
                         5 if sub == 1 => {

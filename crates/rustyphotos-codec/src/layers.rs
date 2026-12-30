@@ -604,6 +604,31 @@ struct StrokeCoverage {
 
 const MAX_UNDO_STEPS: usize = 24;
 
+/// How a new selection combines with an existing selection mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionOp {
+    /// Replace any previous selection.
+    Replace = 0,
+    /// Union with the previous selection (`Shift`).
+    Add = 1,
+    /// Subtract from the previous selection (`Ctrl` / `Alt`).
+    Subtract = 2,
+    /// Intersect with the previous selection.
+    Intersect = 3,
+}
+
+impl SelectionOp {
+    /// Converts a UI mode index (`0..=3`) into a `SelectionOp`.
+    pub fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => Self::Add,
+            2 => Self::Subtract,
+            3 => Self::Intersect,
+            _ => Self::Replace,
+        }
+    }
+}
+
 impl LayerStack {
     /// Creates a new stack initialized from a single `Background` image layer.
     pub fn from_background(width: u32, height: u32, rgba: Vec<u8>) -> Self {
@@ -2493,6 +2518,19 @@ impl LayerStack {
 
     /// Rectangular (`mode=0`), Elliptical (`mode=1`), Row (`mode=2`), or Column (`mode=3`) Marquee selection.
     pub fn select_marquee(&mut self, x0: u32, y0: u32, x1: u32, y1: u32, mode: i32) {
+        self.select_marquee_op(x0, y0, x1, y1, mode, SelectionOp::Replace);
+    }
+
+    /// Marquee selection combined with existing selection via `op` (Replace / Add / Subtract / Intersect).
+    pub fn select_marquee_op(
+        &mut self,
+        x0: u32,
+        y0: u32,
+        x1: u32,
+        y1: u32,
+        mode: i32,
+        op: SelectionOp,
+    ) -> usize {
         let (lx, rx) = (x0.min(x1).min(self.width), x0.max(x1).min(self.width));
         let (ty, by) = (y0.min(y1).min(self.height), y0.max(y1).min(self.height));
         let (w, h) = (self.width as usize, self.height as usize);
@@ -2516,17 +2554,21 @@ impl LayerStack {
                 }
             }
         }
-        self.selection = Some(mask);
+        self.combine_selection_mask(mask, op)
     }
 
     /// Rasterizes a freehand/polygonal Lasso selection mask using even-odd scanline test.
     pub fn select_polygon(&mut self, pts: &[(f32, f32)]) -> usize {
+        self.select_polygon_op(pts, SelectionOp::Replace)
+    }
+
+    /// Lasso selection combined with existing selection via `op` (Replace / Add / Subtract / Intersect).
+    pub fn select_polygon_op(&mut self, pts: &[(f32, f32)], op: SelectionOp) -> usize {
         if pts.len() < 3 {
             return 0;
         }
         let (w, h) = (self.width as usize, self.height as usize);
         let mut mask = vec![0_u8; w * h];
-        let mut count = 0_usize;
         for y in 0..h {
             let fy = y as f32 + 0.5;
             let mut xs = Vec::new();
@@ -2543,12 +2585,111 @@ impl LayerStack {
                 let end = (pair[1].ceil() as usize).min(w);
                 for x in start..end {
                     mask[y * w + x] = 255;
-                    count += 1;
                 }
             }
         }
-        self.selection = Some(mask);
+        self.combine_selection_mask(mask, op)
+    }
+
+    fn combine_selection_mask(&mut self, mut mask: Vec<u8>, op: SelectionOp) -> usize {
+        if let Some(prev) = &self.selection
+            && prev.len() == mask.len()
+        {
+            match op {
+                SelectionOp::Replace => {}
+                SelectionOp::Add => {
+                    for (m, &p) in mask.iter_mut().zip(prev.iter()) {
+                        *m = (*m).max(p);
+                    }
+                }
+                SelectionOp::Subtract => {
+                    for (m, &p) in mask.iter_mut().zip(prev.iter()) {
+                        *m = if *m >= 128 { 0 } else { p };
+                    }
+                }
+                SelectionOp::Intersect => {
+                    for (m, &p) in mask.iter_mut().zip(prev.iter()) {
+                        *m = (*m).min(p);
+                    }
+                }
+            }
+        } else if op == SelectionOp::Subtract || op == SelectionOp::Intersect {
+            mask.fill(0);
+        }
+        let count = mask.iter().filter(|&&v| v >= 128).count();
+        self.selection = if count > 0 { Some(mask) } else { None };
         count
+    }
+
+    /// Returns `true` if `(x, y)` lies inside the active selection mask.
+    pub fn point_in_selection(&self, x: u32, y: u32) -> bool {
+        let Some(sel) = &self.selection else {
+            return false;
+        };
+        if x >= self.width || y >= self.height {
+            return false;
+        }
+        sel.get((y as usize) * (self.width as usize) + (x as usize))
+            .copied()
+            .unwrap_or(0)
+            >= 128
+    }
+
+    /// Cuts the selected pixels from the active layer into a new floating `"Selection"` layer
+    /// so grabbing and dragging inside a Lasso/Marquee selection immediately moves the cut piece.
+    pub fn cut_selection_to_new_layer(&mut self) -> bool {
+        let Some(sel) = self.selection.clone() else {
+            return false;
+        };
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
+            return false;
+        }
+        self.push_undo("Cut & Drag Selection");
+        let len = (self.width as usize) * (self.height as usize) * 4;
+        let mut cut_rgba = vec![0_u8; len];
+        if let Some(layer) = self.layers.get_mut(self.active_index) {
+            for (i, &m) in sel.iter().enumerate() {
+                if m >= 128 {
+                    let o = i * 4;
+                    if o + 3 < layer.rgba.len() {
+                        cut_rgba[o..o + 4].copy_from_slice(&layer.rgba[o..o + 4]);
+                        layer.rgba[o..o + 4].fill(0);
+                    }
+                }
+            }
+        }
+        let idx = self.add_layer("Selection");
+        if let Some(nl) = self.layers.get_mut(idx) {
+            nl.rgba = cut_rgba;
+        }
+        true
+    }
+
+    /// Translates the active selection mask by `(dx, dy)` pixels (used when dragging a cut selection).
+    pub fn translate_selection(&mut self, dx: i32, dy: i32) {
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let Some(old) = self.selection.take() else {
+            return;
+        };
+        let (w, h) = (self.width as i32, self.height as i32);
+        let mut next = vec![0_u8; old.len()];
+        for y in 0..h {
+            let sy = y - dy;
+            if sy < 0 || sy >= h {
+                continue;
+            }
+            for x in 0..w {
+                let sx = x - dx;
+                if sx < 0 || sx >= w {
+                    continue;
+                }
+                next[(y as usize) * (w as usize) + (x as usize)] =
+                    old[(sy as usize) * (w as usize) + (sx as usize)];
+            }
+        }
+        self.selection = Some(next);
     }
 
     /// Inverts active selection mask (`Ctrl+Shift+I`).
@@ -2609,11 +2750,21 @@ impl LayerStack {
 
     /// Magic Wand contiguous flood-fill selection mask based on RGBA tolerance (`0..=255`).
     pub fn select_magic_wand(&mut self, sx: u32, sy: u32, tolerance: u8) -> usize {
-        let Some((mask, count)) = self.compute_wand_mask(sx, sy, tolerance) else {
+        self.select_magic_wand_op(sx, sy, tolerance, SelectionOp::Replace)
+    }
+
+    /// Magic Wand selection combined with existing selection via `op` (Replace / Add / Subtract / Intersect).
+    pub fn select_magic_wand_op(
+        &mut self,
+        sx: u32,
+        sy: u32,
+        tolerance: u8,
+        op: SelectionOp,
+    ) -> usize {
+        let Some((mask, _)) = self.compute_wand_mask(sx, sy, tolerance) else {
             return 0;
         };
-        self.selection = Some(mask);
-        count
+        self.combine_selection_mask(mask, op)
     }
 
     /// Paint Bucket (`erase=false`) or Magic Eraser (`erase=true`) flood fill.

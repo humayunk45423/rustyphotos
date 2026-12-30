@@ -79,6 +79,7 @@ export struct FlyoutVariant {
     sub-index: int,
     name: string,
     shortcut: string,
+    icon: string,
 }
 
 export component EditorToolBar inherits Rectangle {
@@ -360,6 +361,7 @@ export component EditorOptionsBar inherits Rectangle {
     in property <int> active-tool: 7;
     in property <string> active-tool-name: "Brush";
     in-out property <int> sub-tool: 0;
+    in-out property <int> sel-mode: 0; // 0=New, 1=Add(+), 2=Subtract(-), 3=Intersect
     in-out property <float> brush-size: 28;
     in-out property <float> brush-hardness: 0.35;
     in-out property <float> brush-opacity: 100;
@@ -453,6 +455,14 @@ export component EditorOptionsBar inherits Rectangle {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "sel-new"; tooltip: "New Selection"; selected: root.sel-mode == 0; is-first: true; clicked => { root.sel-mode = 0; } }
+                OptionsGroupSeg { icon: "sel-add"; tooltip: "Add to Selection (Shift)"; selected: root.sel-mode == 1; clicked => { root.sel-mode = 1; } }
+                OptionsGroupSeg { icon: "sel-sub"; tooltip: "Subtract from Selection (Ctrl / Alt)"; selected: root.sel-mode == 2; clicked => { root.sel-mode = 2; } }
+                OptionsGroupSeg { icon: "sel-intersect"; tooltip: "Intersect Selection"; selected: root.sel-mode == 3; is-last: true; clicked => { root.sel-mode = 3; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "marquee"; label: "Rect"; tooltip: "Rectangular Marquee (M)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
                 OptionsGroupSeg { icon: "circle"; label: "Ellipse"; tooltip: "Elliptical Marquee (Shift+M)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
             }
@@ -467,6 +477,14 @@ export component EditorOptionsBar inherits Rectangle {
         }
         if active-tool == 2 : HorizontalLayout {
             spacing: 6px;
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "sel-new"; tooltip: "New Selection"; selected: root.sel-mode == 0; is-first: true; clicked => { root.sel-mode = 0; } }
+                OptionsGroupSeg { icon: "sel-add"; tooltip: "Add to Selection (Shift)"; selected: root.sel-mode == 1; clicked => { root.sel-mode = 1; } }
+                OptionsGroupSeg { icon: "sel-sub"; tooltip: "Subtract from Selection (Ctrl / Alt)"; selected: root.sel-mode == 2; clicked => { root.sel-mode = 2; } }
+                OptionsGroupSeg { icon: "sel-intersect"; tooltip: "Intersect Selection"; selected: root.sel-mode == 3; is-last: true; clicked => { root.sel-mode = 3; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
             OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
             OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
@@ -477,6 +495,14 @@ export component EditorOptionsBar inherits Rectangle {
         }
         if active-tool == 3 : HorizontalLayout {
             spacing: 6px;
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "sel-new"; tooltip: "New Selection"; selected: root.sel-mode == 0; is-first: true; clicked => { root.sel-mode = 0; } }
+                OptionsGroupSeg { icon: "sel-add"; tooltip: "Add to Selection (Shift)"; selected: root.sel-mode == 1; clicked => { root.sel-mode = 1; } }
+                OptionsGroupSeg { icon: "sel-sub"; tooltip: "Subtract from Selection (Ctrl / Alt)"; selected: root.sel-mode == 2; clicked => { root.sel-mode = 2; } }
+                OptionsGroupSeg { icon: "sel-intersect"; tooltip: "Intersect Selection"; selected: root.sel-mode == 3; is-last: true; clicked => { root.sel-mode = 3; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
                 label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 78px;
                 tooltip: "Magic Wand Tolerance (scrub, type, wheel)";

@@ -144,6 +144,8 @@ export component MainWindow inherits Window {
     in-out property <int> editor-tool: 7;
     in-out property <string> editor-tool-name: "Brush";
     in-out property <int> editor-sub-tool: 0;
+    in-out property <int> editor-sel-mode: 0;
+    in-out property <int> canvas-mod-badge: 0; // 0=none, 1=add(+), 2=subtract(-)
     in-out property <[FlyoutVariant]> editor-flyout-variants: [];
     in-out property <bool> editor-flyout-open: false;
     in-out property <int> editor-flyout-tool-id: -1;
@@ -877,6 +879,7 @@ export component MainWindow inherits Window {
                 active-tool: root.editor-tool;
                 active-tool-name: root.editor-tool-name;
                 sub-tool <=> root.editor-sub-tool;
+                sel-mode <=> root.editor-sel-mode;
                 wand-tolerance <=> root.editor-wand-tolerance;
                 crop-preset: root.crop-preset;
                 text-editing: root.text-editing;
@@ -1500,12 +1503,14 @@ export component MainWindow inherits Window {
                                 root.editor-flyout-open = false;
                                 key-handler.focus();
                                 if (root.app-mode == 2 && root.editor-tool != 18) {
-                                    root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
+                                    root.canvas-mod-badge = event.modifiers.shift ? 1 : ((event.modifiers.alt || event.modifiers.control) ? 2 : 0);
+                                    root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt || event.modifiers.control, event.modifiers.shift);
                                 }
                             }
                             if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && event.button == PointerEventButton.left) {
+                                root.canvas-mod-badge = 0;
                                 if (root.app-mode == 2 && root.editor-tool != 18) {
-                                    root.editor-pointer(2, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt, event.modifiers.shift);
+                                    root.editor-pointer(2, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt || event.modifiers.control, event.modifiers.shift);
                                 }
                             }
                         }
@@ -1588,6 +1593,30 @@ export component MainWindow inherits Window {
                             background: #ffffff;
                             border-width: 0.5px;
                             border-color: #000000aa;
+                        }
+                    }
+
+                    // Photoshop-style + / - Selection Mode Indicator next to cursor
+                    if has-image && app-mode == 2 && canvas-wrap.cursor-in
+                        && (root.editor-tool == 1 || root.editor-tool == 2 || root.editor-tool == 3)
+                        && (root.canvas-mod-badge != 0 || root.editor-sel-mode == 1 || root.editor-sel-mode == 2) : Rectangle {
+                        x: canvas-wrap.cursor-x + 12px;
+                        y: canvas-wrap.cursor-y + 12px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 3px;
+                        background: #14161be0;
+                        border-width: 1px;
+                        border-color: #ffffff88;
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: (root.canvas-mod-badge == 2 || (root.canvas-mod-badge == 0 && root.editor-sel-mode == 2)) ? "−" : "+";
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                     }
 
@@ -2830,12 +2859,6 @@ export component MainWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         clicked => { root.toggle-theme(); }
                     }
-                    PrimaryBtn {
-                        icon: "save";
-                        label: "Save Copy…";
-                        y: (parent.height - self.height) / 2;
-                        clicked => { root.edit-save-copy(); }
-                    }
                 }
             }
 
@@ -3126,7 +3149,7 @@ export component MainWindow inherits Window {
         Rectangle {
             x: 86px;
             y: Math.max(54px, Math.min(parent.height - self.height - 16px, root.editor-flyout-y));
-            width: 224px;
+            width: 248px;
             height: root.editor-flyout-variants.length * 32px + 12px;
             border-radius: Theme.r-lg;
             background: Theme.base-surface;
@@ -3149,6 +3172,12 @@ export component MainWindow inherits Window {
                             border-radius: 1px;
                             background: (root.editor-tool == root.editor-flyout-tool-id && root.editor-sub-tool == v.sub-index)
                                 ? Theme.accent : transparent;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        if v.icon != "" : VectorIcon {
+                            kind: v.icon;
+                            icon-size: 16px;
+                            icon-color: vta.has-hover ? Theme.accent : Theme.text-primary;
                             y: (parent.height - self.height) / 2;
                         }
                         Text {
