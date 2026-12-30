@@ -934,11 +934,18 @@ impl LayerStack {
 
     /// Flattens all visible layers using exact 27 blend modes, opacities, and masks in parallel.
     pub fn composite_rgba(&self) -> Vec<u8> {
+        self.composite_rgba_filtered(true)
+    }
+
+    fn composite_rgba_filtered(&self, include_vector_text: bool) -> Vec<u8> {
         let npx = (self.width as usize).saturating_mul(self.height as usize);
         let mut out = vec![0_u8; npx.saturating_mul(4)];
         let mut first = true;
         for layer in &self.layers {
             if !layer.visible || layer.opacity <= 0.001 || layer.rgba.len() != out.len() {
+                continue;
+            }
+            if !include_vector_text && layer.text_data.as_ref().is_some_and(|td| td.is_vector) {
                 continue;
             }
             // Fast path: a plain bottom layer over an empty canvas is a straight copy.
@@ -996,7 +1003,125 @@ impl LayerStack {
     /// Renders composite image PLUS interactive editor overlays (marching ants, Quick Mask,
     /// crop rule-of-thirds frame, drag boxes, Pen anchors, Count pins, Clone source crosshair).
     pub fn composite_with_overlays(&self, ov: &CanvasOverlay<'_>) -> Vec<u8> {
-        let mut out = self.composite_rgba();
+        let out = self.composite_rgba_filtered(true);
+        self.apply_overlays_to(out, ov)
+    }
+
+    /// Renders a display-optimized composite where any `is_vector` text layer is rasterized
+    /// directly at `min_vector_edge` resolution (up to 4× on small images) so vector edges
+    /// stay razor-sharp on screen regardless of background photo resolution.
+    pub fn composite_display_with_overlays(
+        &self,
+        ov: &CanvasOverlay<'_>,
+        min_vector_edge: u32,
+    ) -> (u32, u32, Vec<u8>) {
+        let max_dim = self.width.max(self.height);
+        let has_vector = self.layers.iter().any(|l| {
+            l.visible
+                && l.opacity > 0.001
+                && l.text_data
+                    .as_ref()
+                    .is_some_and(|td| td.is_vector && !td.text.is_empty())
+        });
+        if !has_vector || max_dim == 0 || max_dim >= min_vector_edge {
+            return (self.width, self.height, self.composite_with_overlays(ov));
+        }
+
+        let disp_scale = (min_vector_edge as f32 / max_dim as f32).clamp(1.0, 4.0);
+        let dw = ((self.width as f32) * disp_scale).round().max(1.0) as u32;
+        let dh = ((self.height as f32) * disp_scale).round().max(1.0) as u32;
+
+        let base_lo = self.apply_overlays_to(self.composite_rgba_filtered(false), ov);
+        let (sw, sh) = (self.width as usize, self.height as usize);
+        let (dw_u, dh_u) = (dw as usize, dh as usize);
+        let mut out = vec![0_u8; dw_u * dh_u * 4];
+        out.par_chunks_exact_mut(dw_u * 4)
+            .enumerate()
+            .for_each(|(dy, row)| {
+                let fy = ((dy as f32 + 0.5) / disp_scale - 0.5)
+                    .clamp(0.0, (sh.saturating_sub(1)) as f32);
+                let y0 = fy.floor() as usize;
+                let y1 = (y0 + 1).min(sh.saturating_sub(1));
+                let wy = fy - y0 as f32;
+                for dx in 0..dw_u {
+                    let fx = ((dx as f32 + 0.5) / disp_scale - 0.5)
+                        .clamp(0.0, (sw.saturating_sub(1)) as f32);
+                    let x0 = fx.floor() as usize;
+                    let x1 = (x0 + 1).min(sw.saturating_sub(1));
+                    let wx = fx - x0 as f32;
+                    let i00 = (y0 * sw + x0) * 4;
+                    let i10 = (y0 * sw + x1) * 4;
+                    let i01 = (y1 * sw + x0) * 4;
+                    let i11 = (y1 * sw + x1) * 4;
+                    let o = dx * 4;
+                    for c in 0..4 {
+                        let v0 = f32::from(base_lo[i00 + c]) * (1.0 - wx)
+                            + f32::from(base_lo[i10 + c]) * wx;
+                        let v1 = f32::from(base_lo[i01 + c]) * (1.0 - wx)
+                            + f32::from(base_lo[i11 + c]) * wx;
+                        row[o + c] = clamp_u8(v0 * (1.0 - wy) + v1 * wy);
+                    }
+                }
+            });
+
+        for layer in &self.layers {
+            if !layer.visible || layer.opacity <= 0.001 {
+                continue;
+            }
+            let Some(td) = &layer.text_data else { continue };
+            if !td.is_vector || td.text.is_empty() {
+                continue;
+            }
+            let mut scaled = td.clone();
+            scaled.x *= disp_scale;
+            scaled.y *= disp_scale;
+            scaled.box_width *= disp_scale;
+            scaled.box_height *= disp_scale;
+            scaled.size_px *= disp_scale;
+            scaled.outline_width *= disp_scale;
+            scaled.shadow_blur *= disp_scale;
+            scaled.shadow_offset_x *= disp_scale;
+            scaled.shadow_offset_y *= disp_scale;
+            scaled.indent_left *= disp_scale;
+            scaled.para_spacing *= disp_scale;
+            scaled.baseline_shift *= disp_scale;
+
+            let text_rgba = crate::text_engine::render_text_layer_rgba(&scaled, dw, dh);
+            let op = layer.opacity.clamp(0.0, 1.0);
+            let mode = layer.blend_mode;
+            out.par_chunks_exact_mut(4)
+                .enumerate()
+                .for_each(|(i, dst)| {
+                    let s_off = i * 4;
+                    let sa = (f32::from(text_rgba[s_off + 3]) / 255.0) * op;
+                    if sa <= 0.001 {
+                        return;
+                    }
+                    let ba = f32::from(dst[3]) / 255.0;
+                    let br = f32::from(dst[0]) / 255.0;
+                    let bg = f32::from(dst[1]) / 255.0;
+                    let bb = f32::from(dst[2]) / 255.0;
+                    let sr = f32::from(text_rgba[s_off]) / 255.0;
+                    let sg = f32::from(text_rgba[s_off + 1]) / 255.0;
+                    let sb = f32::from(text_rgba[s_off + 2]) / 255.0;
+                    let (bl_r, bl_g, bl_b) = blend_rgb((br, bg, bb), (sr, sg, sb), mode, i);
+                    let out_a = sa + ba * (1.0 - sa);
+                    if out_a <= 0.0001 {
+                        return;
+                    }
+                    let cr = (sa * (1.0 - ba) * sr + sa * ba * bl_r + ba * (1.0 - sa) * br) / out_a;
+                    let cg = (sa * (1.0 - ba) * sg + sa * ba * bl_g + ba * (1.0 - sa) * bg) / out_a;
+                    let cb = (sa * (1.0 - ba) * sb + sa * ba * bl_b + ba * (1.0 - sa) * bb) / out_a;
+                    dst[0] = clamp_u8(cr * 255.0);
+                    dst[1] = clamp_u8(cg * 255.0);
+                    dst[2] = clamp_u8(cb * 255.0);
+                    dst[3] = clamp_u8(out_a * 255.0);
+                });
+        }
+        (dw, dh, out)
+    }
+
+    fn apply_overlays_to(&self, mut out: Vec<u8>, ov: &CanvasOverlay<'_>) -> Vec<u8> {
         let (w, h) = (self.width as usize, self.height as usize);
         if w == 0 || h == 0 {
             return out;

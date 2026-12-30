@@ -487,8 +487,7 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         text_rot_handle: None,
         text_caret: None,
     };
-    let mut comp = stack.composite_with_overlays(&ov);
-    let (mut w, mut h) = (stack.width, stack.height);
+    let (mut w, mut h, mut comp) = stack.composite_display_with_overlays(&ov, 2560);
     // Display proxy for UI responsiveness: keep full-res LayerStack in memory & export at full res,
     // while downscaling the live Edit-mode viewport preview to <= 2560 px max edge.
     if w.max(h) > 2560 {

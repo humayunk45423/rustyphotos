@@ -98,10 +98,26 @@ export component OptionsIconBtn inherits Rectangle {
     border-color: primary ? Theme.accent
         : (active ? Theme.accent : (ta.has-hover ? Theme.border-strong : Theme.border-subtle));
 
-    HorizontalLayout {
-        padding-left: label != "" ? 7px : 0px;
-        padding-right: label != "" ? 7px : 0px;
-        spacing: label != "" && icon != "" ? 5px : 0px;
+    if label == "" && icon != "" : VectorIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        kind: icon;
+        icon-size: 18px;
+        icon-color: primary ? Theme.accent-text : (danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary));
+    }
+
+    lbl := Text {
+        visible: false;
+        text: label;
+        font-family: Theme.font-text;
+        font-size: 11px;
+        font-weight: active || primary ? 600 : 400;
+    }
+
+    if label != "" : HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: icon != "" ? 5px : 0px;
         alignment: center;
 
         if icon != "" : VectorIcon {
@@ -110,9 +126,8 @@ export component OptionsIconBtn inherits Rectangle {
             icon-color: primary ? Theme.accent-text : (danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary));
             y: (parent.height - self.height) / 2;
         }
-        lbl := Text {
+        Text {
             text: label;
-            visible: label != "";
             font-family: Theme.font-text;
             font-size: 11px;
             font-weight: active || primary ? 600 : 400;
@@ -163,18 +178,32 @@ export component OptionsGroupSeg inherits Rectangle {
     border-top-right-radius: is-last ? Theme.r-sm : 0px;
     border-bottom-right-radius: is-last ? Theme.r-sm : 0px;
 
-    HorizontalLayout {
+    if label == "" && icon != "" : VectorIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        kind: icon;
+        icon-size: 17px;
+        icon-color: selected ? Theme.accent : Theme.text-primary;
+    }
+
+    lbl := Text {
+        visible: false;
+        text: label;
+        font-size: 11px;
+        font-weight: selected ? 600 : 400;
+    }
+
+    if label != "" : HorizontalLayout {
         alignment: center;
-        spacing: label != "" && icon != "" ? 4px : 0px;
+        spacing: icon != "" ? 4px : 0px;
         if icon != "" : VectorIcon {
             kind: icon;
             icon-size: 17px;
             icon-color: selected ? Theme.accent : Theme.text-primary;
             y: (parent.height - self.height) / 2;
         }
-        lbl := Text {
+        Text {
             text: label;
-            visible: label != "";
             font-size: 11px;
             font-weight: selected ? 600 : 400;
             color: selected ? Theme.accent : Theme.text-primary;

@@ -894,11 +894,5 @@ export component EditorOptionsBar inherits Rectangle {
             y: (parent.height - self.height) / 2;
             clicked => { root.text-commit(); }
         }
-        if root.is-fullscreen : OptionsIconBtn {
-            icon: "fullscreen-exit";
-            tooltip: "Exit Fullscreen (F / F11 / Esc)";
-            y: (parent.height - self.height) / 2;
-            clicked => { root.toggle-fullscreen(); }
-        }
     }
 }
