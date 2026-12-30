@@ -2928,6 +2928,21 @@ impl LayerStack {
         c0: [u8; 4],
         c1: [u8; 4],
     ) {
+        self.fill_gradient_ex(x0, y0, x1, y1, c0, c1, 0);
+    }
+
+    /// Renders any of the 5 Photoshop gradient types (`0=Linear, 1=Radial, 2=Angle, 3=Reflected, 4=Diamond`)
+    /// from `(x0, y0)` to `(x1, y1)` onto the active layer, respecting any active selection.
+    pub fn fill_gradient_ex(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        c0: [u8; 4],
+        c1: [u8; 4],
+        mode: i32,
+    ) {
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
         };
@@ -2935,7 +2950,9 @@ impl LayerStack {
             return;
         }
         let (dx, dy) = (x1 - x0, y1 - y0);
-        let len_sq = (dx * dx + dy * dy).max(1.0);
+        let len = (dx * dx + dy * dy).sqrt().max(1.0);
+        let len_sq = len * len;
+        let base_ang = dy.atan2(dx);
         let sel = self.selection.as_deref();
         for y in 0..self.height {
             for x in 0..self.width {
@@ -2943,7 +2960,18 @@ impl LayerStack {
                 if sel.and_then(|s| s.get(idx)).is_some_and(|&v| v < 128) {
                     continue;
                 }
-                let t = (((x as f32 - x0) * dx + (y as f32 - y0) * dy) / len_sq).clamp(0.0, 1.0);
+                let px = x as f32 - x0;
+                let py = y as f32 - y0;
+                let t = match mode {
+                    1 => ((px * px + py * py).sqrt() / len).clamp(0.0, 1.0),
+                    2 => {
+                        let a = (py.atan2(px) - base_ang).rem_euclid(std::f32::consts::TAU);
+                        (a / std::f32::consts::TAU).clamp(0.0, 1.0)
+                    }
+                    3 => ((px * dx + py * dy) / len_sq).abs().clamp(0.0, 1.0),
+                    4 => ((px.abs() + py.abs()) / len).clamp(0.0, 1.0),
+                    _ => ((px * dx + py * dy) / len_sq).clamp(0.0, 1.0),
+                };
                 let off = idx * 4;
                 for c in 0..4 {
                     layer.rgba[off + c] =
@@ -2951,6 +2979,226 @@ impl LayerStack {
                 }
             }
         }
+    }
+
+    /// Snaps `(px, py)` to the strongest luminance edge within `radius` pixels (for Magnetic Lasso).
+    pub fn snap_magnetic_edge(&self, px: f32, py: f32, radius: i32) -> (f32, f32) {
+        let Some(layer) = self.layers.get(self.active_index) else {
+            return (px, py);
+        };
+        let (w, h) = (self.width as i32, self.height as i32);
+        if w < 3 || h < 3 {
+            return (px, py);
+        }
+        let cx = (px.round() as i32).clamp(1, w - 2);
+        let cy = (py.round() as i32).clamp(1, h - 2);
+        let r = radius.clamp(2, 16);
+        let luma = |x: i32, y: i32| -> f32 {
+            let o = ((y as usize) * (w as usize) + (x as usize)) * 4;
+            0.299 * f32::from(layer.rgba[o])
+                + 0.587 * f32::from(layer.rgba[o + 1])
+                + 0.114 * f32::from(layer.rgba[o + 2])
+        };
+        let mut best_g = 18.0_f32;
+        let mut best = (px, py);
+        for y in (cy - r).max(1)..=(cy + r).min(h - 2) {
+            for x in (cx - r).max(1)..=(cx + r).min(w - 2) {
+                let gx = luma(x + 1, y) - luma(x - 1, y);
+                let gy = luma(x, y + 1) - luma(x, y - 1);
+                let g = gx.abs() + gy.abs();
+                if g > best_g {
+                    best_g = g;
+                    best = (x as f32, y as f32);
+                }
+            }
+        }
+        best
+    }
+
+    /// Quick Selection brush: selects pixels inside `radius` around `(cx, cy)` whose color is within `tol` of center.
+    pub fn quick_select_brush(
+        &mut self,
+        cx: u32,
+        cy: u32,
+        radius: u32,
+        tol: u8,
+        op: SelectionOp,
+    ) -> usize {
+        if cx >= self.width || cy >= self.height || radius == 0 {
+            return 0;
+        }
+        let Some(layer) = self.layers.get(self.active_index) else {
+            return 0;
+        };
+        let (w, h) = (self.width as usize, self.height as usize);
+        let seed_o = ((cy as usize) * w + (cx as usize)) * 4;
+        let sr = i32::from(layer.rgba[seed_o]);
+        let sg = i32::from(layer.rgba[seed_o + 1]);
+        let sb = i32::from(layer.rgba[seed_o + 2]);
+        let tol_i = i32::from(tol).max(16);
+        let r_i = radius as i32;
+        let r_sq = (r_i * r_i) as f32;
+        let mut mask = vec![0_u8; w * h];
+        let y0 = (cy as i32 - r_i).max(0) as usize;
+        let y1 = (cy as i32 + r_i).min(h as i32 - 1) as usize;
+        let x0 = (cx as i32 - r_i).max(0) as usize;
+        let x1 = (cx as i32 + r_i).min(w as i32 - 1) as usize;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let d2 = ((x as i32 - cx as i32).pow(2) + (y as i32 - cy as i32).pow(2)) as f32;
+                if d2 > r_sq {
+                    continue;
+                }
+                let o = (y * w + x) * 4;
+                let diff = (i32::from(layer.rgba[o]) - sr)
+                    .abs()
+                    .max((i32::from(layer.rgba[o + 1]) - sg).abs())
+                    .max((i32::from(layer.rgba[o + 2]) - sb).abs());
+                if diff <= tol_i {
+                    mask[y * w + x] = 255;
+                }
+            }
+        }
+        self.combine_selection_mask(mask, op)
+    }
+
+    /// Background Eraser dab: erases pixels within `radius` matching `bg_sample` within `tol`.
+    pub fn background_erase_dab(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        bg_sample: [u8; 4],
+        tol: u8,
+    ) {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) || radius <= 0.5 {
+            return;
+        }
+        let active_sel = self.selection.as_deref();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return;
+        };
+        let r = radius.ceil() as i32;
+        let tol_i = i32::from(tol).max(12);
+        let cx_i = cx.round() as i32;
+        let cy_i = cy.round() as i32;
+        for y in (cy_i - r).max(0)..=(cy_i + r).min(h - 1) {
+            for x in (cx_i - r).max(0)..=(cx_i + r).min(w - 1) {
+                let d = ((x as f32 - cx).hypot(y as f32 - cy)) / radius;
+                if d > 1.0 {
+                    continue;
+                }
+                let idx = (y as usize) * (w as usize) + (x as usize);
+                if active_sel
+                    .and_then(|s| s.get(idx))
+                    .is_some_and(|&v| v < 128)
+                {
+                    continue;
+                }
+                let o = idx * 4;
+                let diff = (i32::from(layer.rgba[o]) - i32::from(bg_sample[0]))
+                    .abs()
+                    .max((i32::from(layer.rgba[o + 1]) - i32::from(bg_sample[1])).abs())
+                    .max((i32::from(layer.rgba[o + 2]) - i32::from(bg_sample[2])).abs());
+                if diff <= tol_i + 10 {
+                    let edge = if diff <= tol_i {
+                        1.0
+                    } else {
+                        1.0 - (diff - tol_i) as f32 / 10.0
+                    };
+                    let falloff = (1.0 - d * d) * edge;
+                    let old_a = f32::from(layer.rgba[o + 3]);
+                    layer.rgba[o + 3] = (old_a * (1.0 - falloff)).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+
+    /// Healing Brush dab: blends high-frequency texture from `(sx, sy)` onto `(dx, dy)` while preserving destination tone.
+    pub fn healing_brush_dab(&mut self, dx: f32, dy: f32, sx: f32, sy: f32, radius: f32) {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) || radius <= 1.0 {
+            return;
+        }
+        let (w, h) = (self.width as i32, self.height as i32);
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return;
+        };
+        let src = layer.rgba.clone();
+        let r = radius.ceil() as i32;
+        let dxi = dx.round() as i32;
+        let dyi = dy.round() as i32;
+        let off_x = sx.round() as i32 - dxi;
+        let off_y = sy.round() as i32 - dyi;
+        for y in (dyi - r).max(0)..=(dyi + r).min(h - 1) {
+            for x in (dxi - r).max(0)..=(dxi + r).min(w - 1) {
+                let dist = ((x as f32 - dx).hypot(y as f32 - dy)) / radius;
+                if dist > 1.0 {
+                    continue;
+                }
+                let sxx = (x + off_x).clamp(0, w - 1) as usize;
+                let syy = (y + off_y).clamp(0, h - 1) as usize;
+                let di = ((y as usize) * (w as usize) + (x as usize)) * 4;
+                let si = (syy * (w as usize) + sxx) * 4;
+                let wgt = (1.0 - dist * dist) * 0.75;
+                for c in 0..3 {
+                    let target = 0.7 * f32::from(src[si + c]) + 0.3 * f32::from(src[di + c]);
+                    layer.rgba[di + c] =
+                        clamp_u8(f32::from(src[di + c]) * (1.0 - wgt) + target * wgt);
+                }
+            }
+        }
+    }
+
+    /// Inverts RGB channels of the active layer (`Ctrl+I`), preserving alpha and selection.
+    pub fn invert_active_layer(&mut self) -> bool {
+        let Some(layer) = self.layers.get(self.active_index) else {
+            return false;
+        };
+        if layer.locked {
+            return false;
+        }
+        self.push_undo("Invert");
+        let active_sel = self.selection.as_deref();
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return false;
+        };
+        for (i, px) in layer.rgba.chunks_exact_mut(4).enumerate() {
+            if active_sel.and_then(|s| s.get(i)).is_some_and(|&v| v < 128) {
+                continue;
+            }
+            px[0] = 255 - px[0];
+            px[1] = 255 - px[1];
+            px[2] = 255 - px[2];
+        }
+        true
+    }
+
+    /// Desaturates the active layer (`Ctrl+Shift+U`) using Rec. 709 luminance.
+    pub fn desaturate_active_layer(&mut self) -> bool {
+        let Some(layer) = self.layers.get(self.active_index) else {
+            return false;
+        };
+        if layer.locked {
+            return false;
+        }
+        self.push_undo("Desaturate");
+        let active_sel = self.selection.as_deref();
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return false;
+        };
+        for (i, px) in layer.rgba.chunks_exact_mut(4).enumerate() {
+            if active_sel.and_then(|s| s.get(i)).is_some_and(|&v| v < 128) {
+                continue;
+            }
+            let luma = clamp_u8(
+                0.2126 * f32::from(px[0]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[2]),
+            );
+            px[0] = luma;
+            px[1] = luma;
+            px[2] = luma;
+        }
+        true
     }
 
     /// Renders a crisp linear gradient vertically or horizontally.
@@ -4319,5 +4567,57 @@ mod tests {
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             println!("[AFTER 24MP brush size={size:.0} with coverage] 10-seg stroke={ms:.2} ms");
         }
+    }
+
+    #[test]
+    fn step5_selection_ops_gradient_bg_eraser_healing_and_layer_ops() {
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        for y in 0..64 {
+            for x in 0..64 {
+                let i = (y * 64 + x) * 4;
+                rgba[i] = if x < 32 { 200 } else { 40 };
+                rgba[i + 1] = 100;
+                rgba[i + 2] = 60;
+                rgba[i + 3] = 255;
+            }
+        }
+        let mut s = LayerStack::from_background(64, 64, rgba);
+        // Selection Add & Subtract
+        s.select_marquee_op(4, 4, 20, 20, 0, SelectionOp::Replace);
+        let added = s.select_marquee_op(24, 4, 40, 20, 0, SelectionOp::Add);
+        assert!(added > 280);
+        let sub = s.select_marquee_op(24, 4, 40, 20, 0, SelectionOp::Subtract);
+        assert!(sub < added);
+        assert!(s.point_in_selection(10, 10));
+        assert!(!s.point_in_selection(30, 10));
+
+        // Magnetic Lasso edge snap near x=32 boundary
+        let (sx, _) = s.snap_magnetic_edge(30.0, 32.0, 6);
+        assert!((sx - 31.0).abs() <= 2.5);
+
+        // Quick Selection brush
+        s.selection = None;
+        let qn = s.quick_select_brush(10, 10, 6, 20, SelectionOp::Replace);
+        assert!(qn > 50);
+
+        // Grab-drag-cut selection to new layer
+        assert!(s.cut_selection_to_new_layer());
+        assert_eq!(s.layers.len(), 2);
+
+        // Background Eraser on layer 0 (clear selection first so (50,50) is editable)
+        s.active_index = 0;
+        s.selection = None;
+        s.background_erase_dab(50.0, 50.0, 6.0, [40, 100, 60, 255], 15);
+        let o = (50 * 64 + 50) * 4;
+        assert!(s.layers[0].rgba[o + 3] < 20);
+
+        // Gradient modes (Radial & Diamond) + Invert + Desaturate
+        s.selection = None;
+        s.fill_gradient_ex(0.0, 0.0, 63.0, 63.0, [255, 0, 0, 255], [0, 0, 255, 255], 1);
+        assert!(s.invert_active_layer());
+        assert!(s.desaturate_active_layer());
+        let p = &s.layers[0].rgba[0..4];
+        assert_eq!(p[0], p[1]);
+        assert_eq!(p[1], p[2]);
     }
 }

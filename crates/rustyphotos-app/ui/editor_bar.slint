@@ -362,6 +362,7 @@ export component EditorOptionsBar inherits Rectangle {
     in property <string> active-tool-name: "Brush";
     in-out property <int> sub-tool: 0;
     in-out property <int> sel-mode: 0; // 0=New, 1=Add(+), 2=Subtract(-), 3=Intersect
+    in-out property <int> grad-mode: 0; // 0=Linear, 1=Radial, 2=Angle, 3=Reflected, 4=Diamond
     in-out property <float> brush-size: 28;
     in-out property <float> brush-hardness: 0.35;
     in-out property <float> brush-opacity: 100;
@@ -464,7 +465,16 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "marquee"; label: "Rect"; tooltip: "Rectangular Marquee (M)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { icon: "circle"; label: "Ellipse"; tooltip: "Elliptical Marquee (Shift+M)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "circle"; label: "Ellipse"; tooltip: "Elliptical Marquee (Shift+M)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { label: "Row"; tooltip: "Single Row Marquee (Shift+M)"; selected: root.sub-tool == 2; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { label: "Col"; tooltip: "Single Column Marquee (Shift+M)"; selected: root.sub-tool == 3; is-last: true; clicked => { root.sub-tool = 3; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "lasso"; label: "Free"; tooltip: "Freehand Lasso (L)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
@@ -485,6 +495,13 @@ export component EditorOptionsBar inherits Rectangle {
                 OptionsGroupSeg { icon: "sel-intersect"; tooltip: "Intersect Selection"; selected: root.sel-mode == 3; is-last: true; clicked => { root.sel-mode = 3; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "lasso"; label: "Free"; tooltip: "Freehand Lasso (L)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
             OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
             OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
@@ -503,12 +520,25 @@ export component EditorOptionsBar inherits Rectangle {
                 OptionsGroupSeg { icon: "sel-intersect"; tooltip: "Intersect Selection"; selected: root.sel-mode == 3; is-last: true; clicked => { root.sel-mode = 3; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "wand"; label: "Wand"; tooltip: "Magic Wand (W)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { icon: "brush"; label: "Quick"; tooltip: "Quick Selection Brush (Shift+W)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
                 label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 78px;
                 tooltip: "Magic Wand Tolerance (scrub, type, wheel)";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.wand-tolerance = v; }
                 release-focus => { root.release-focus(); }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "lasso"; label: "Free"; tooltip: "Freehand Lasso (L)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
@@ -553,7 +583,8 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "heal"; label: "Spot Heal"; tooltip: "Spot Healing Brush (J)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { icon: "eye"; label: "Red Eye"; tooltip: "Red Eye Tool (Shift+J)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "eye"; label: "Red Eye"; tooltip: "Red Eye Tool (Shift+J)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "heal"; label: "Healing"; tooltip: "Healing Brush (Shift+J · Alt+Click source)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -620,10 +651,11 @@ export component EditorOptionsBar inherits Rectangle {
             if active-tool == 10 : OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "eraser"; label: "Eraser"; tooltip: "Eraser Tool (E)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { icon: "wand"; label: "Magic"; tooltip: "Magic Eraser (Shift+E)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "wand"; label: "Magic"; tooltip: "Magic Eraser (Shift+E)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "broom"; label: "Bg Eraser"; tooltip: "Background Eraser (Shift+E)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             if active-tool == 10 : OptionsSeparator { y: (parent.height - self.height) / 2; }
-            if active-tool == 9 || root.sub-tool == 0 : OptionsNumberField {
+            if active-tool == 9 || root.sub-tool == 0 || root.sub-tool == 2 : OptionsNumberField {
                 label: "Size"; unit: "px"; value <=> root.brush-size; min-val: 4.0; max-val: 200.0; step: 2.0; field-width: 86px;
                 tooltip: "Size ([ / ])";
                 y: (parent.height - self.height) / 2;
@@ -644,9 +676,9 @@ export component EditorOptionsBar inherits Rectangle {
                 value-committed(v) => { root.brush-flow = v; }
                 release-focus => { root.release-focus(); }
             }
-            if active-tool == 10 && root.sub-tool == 1 : OptionsNumberField {
+            if active-tool == 10 && (root.sub-tool == 1 || root.sub-tool == 2) : OptionsNumberField {
                 label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 80px;
-                tooltip: "Magic Eraser Tolerance";
+                tooltip: "Eraser Tolerance";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.wand-tolerance = v; }
                 release-focus => { root.release-focus(); }
@@ -658,6 +690,15 @@ export component EditorOptionsBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "grad-linear"; label: "Gradient"; tooltip: "Gradient Tool (G)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
                 OptionsGroupSeg { icon: "bucket"; label: "Paint Bucket"; tooltip: "Paint Bucket (Shift+G)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+            }
+            if root.sub-tool == 0 : OptionsSeparator { y: (parent.height - self.height) / 2; }
+            if root.sub-tool == 0 : OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "grad-linear"; tooltip: "Linear Gradient"; selected: root.grad-mode == 0; is-first: true; clicked => { root.grad-mode = 0; } }
+                OptionsGroupSeg { icon: "grad-radial"; tooltip: "Radial Gradient"; selected: root.grad-mode == 1; clicked => { root.grad-mode = 1; } }
+                OptionsGroupSeg { icon: "grad-angle"; tooltip: "Angle Gradient"; selected: root.grad-mode == 2; clicked => { root.grad-mode = 2; } }
+                OptionsGroupSeg { icon: "grad-reflected"; tooltip: "Reflected Gradient"; selected: root.grad-mode == 3; clicked => { root.grad-mode = 3; } }
+                OptionsGroupSeg { icon: "grad-diamond"; tooltip: "Diamond Gradient"; selected: root.grad-mode == 4; is-last: true; clicked => { root.grad-mode = 4; } }
             }
             if root.sub-tool == 1 : OptionsSeparator { y: (parent.height - self.height) / 2; }
             if root.sub-tool == 1 : OptionsNumberField {
@@ -873,6 +914,15 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "flip-h"; tooltip: "Flip Horizontal"; y: (parent.height - self.height) / 2; clicked => { root.flip-h(); } }
             OptionsIconBtn { icon: "flip-v"; tooltip: "Flip Vertical"; y: (parent.height - self.height) / 2; clicked => { root.flip-v(); } }
+        }
+        if active-tool == 20 : HorizontalLayout {
+            spacing: 6px;
+            Text { text: "Drag on canvas to create a Frame Layer (K)"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+        }
+        if active-tool == 21 : HorizontalLayout {
+            spacing: 6px;
+            OptionsIconBtn { icon: "rotate-left"; label: "-90°"; tooltip: "Rotate Canvas Left 90°"; y: (parent.height - self.height) / 2; clicked => { root.rotate-left(); } }
+            OptionsIconBtn { icon: "rotate-right"; label: "+90°"; tooltip: "Rotate Canvas Right 90°"; y: (parent.height - self.height) / 2; clicked => { root.rotate-right(); } }
         }
         if active-tool == 18 || active-tool == 19 : HorizontalLayout {
             spacing: 6px;

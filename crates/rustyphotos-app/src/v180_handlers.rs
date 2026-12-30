@@ -111,6 +111,7 @@ pub struct EditorRuntime {
     pub move_pushed: bool,
     pub selection_dragging: bool,
     pub selection_cut_started: bool,
+    pub bg_eraser_sample: Option<[u8; 4]>,
     pub start_px: (f32, f32),
     pub last_px: (f32, f32),
     pub last_stroke_px: Option<(f32, f32)>,
@@ -153,9 +154,18 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         1 => &[
             (0, "Rectangular Marquee Tool", "M", "marquee"),
             (1, "Elliptical Marquee Tool", "M", "circle"),
+            (2, "Single Row Marquee Tool", "M", "marquee"),
+            (3, "Single Column Marquee Tool", "M", "marquee"),
         ],
-        2 => &[(0, "Lasso Tool", "L", "lasso")],
-        3 => &[(0, "Magic Wand Tool", "W", "wand")],
+        2 => &[
+            (0, "Lasso Tool", "L", "lasso"),
+            (1, "Polygonal Lasso Tool", "L", "lasso"),
+            (2, "Magnetic Lasso Tool", "L", "lasso"),
+        ],
+        3 => &[
+            (0, "Magic Wand Tool", "W", "wand"),
+            (1, "Quick Selection Tool", "W", "brush"),
+        ],
         4 => &[(0, "Crop Tool", "C", "crop")],
         5 => &[
             (0, "Eyedropper Tool", "I", "eyedropper"),
@@ -165,6 +175,7 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         6 => &[
             (0, "Spot Healing Brush Tool", "J", "heal"),
             (1, "Red Eye Tool", "J", "eye"),
+            (2, "Healing Brush Tool", "J", "heal"),
         ],
         7 => &[
             (0, "Brush Tool", "B", "brush"),
@@ -176,6 +187,7 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         10 => &[
             (0, "Eraser Tool", "E", "eraser"),
             (1, "Magic Eraser Tool", "E", "wand"),
+            (2, "Background Eraser Tool", "E", "broom"),
         ],
         11 => &[
             (0, "Gradient Tool", "G", "grad-linear"),
@@ -942,6 +954,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             .as_ref()
                             .is_some_and(|ls| ls.point_in_selection(ux, uy));
                     match tool {
+                        0 if alt => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.duplicate_active_layer();
+                                st.editor_rt.move_pushed = true;
+                                set_status(&w, "Alt+Drag: duplicated active layer");
+                            }
+                        }
                         0 => {}
                         1..=3 if inside_sel => {
                             st.editor_rt.selection_dragging = true;
@@ -951,12 +970,34 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
                         2 => {
-                            st.editor_rt.lasso_pts = vec![(px, py)];
+                            if sub == 1 {
+                                st.editor_rt.lasso_pts.push((px, py));
+                            } else {
+                                let pt = if sub == 2 {
+                                    st.layer_stack
+                                        .as_ref()
+                                        .map_or((px, py), |ls| ls.snap_magnetic_edge(px, py, 8))
+                                } else {
+                                    (px, py)
+                                };
+                                st.editor_rt.lasso_pts = vec![pt];
+                            }
                         }
                         3 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                let n = ls.select_magic_wand_op(ux, uy, tol, sel_op);
-                                set_status(&w, format!("Magic Wand selected {n} px (tol {tol})"));
+                                if sub == 1 {
+                                    let n = ls.quick_select_brush(
+                                        ux,
+                                        uy,
+                                        (size * 0.5).max(8.0) as u32,
+                                        tol,
+                                        sel_op,
+                                    );
+                                    set_status(&w, format!("Quick Select: {n} px"));
+                                } else {
+                                    let n = ls.select_magic_wand_op(ux, uy, tol, sel_op);
+                                    set_status(&w, format!("Magic Wand selected {n} px (tol {tol})"));
+                                }
                             }
                         }
                         4 => {
@@ -984,13 +1025,44 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         6 => {
-                            if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo(if sub == 1 { "Red Eye" } else { "Spot Heal" });
+                            let clone_src = st.editor_rt.clone_source;
+                            let mut new_off = None;
+                            if sub == 2 && alt {
+                                st.editor_rt.clone_source = Some((ux, uy));
+                                st.editor_rt.clone_offset = None;
+                                st.editor_rt.dragging = false;
+                                set_status(&w, format!("Healing source set at ({ux}, {uy})"));
+                            } else if let Some(ls) = &mut st.layer_stack {
+                                ls.push_undo(if sub == 1 {
+                                    "Red Eye"
+                                } else if sub == 2 {
+                                    "Healing Brush"
+                                } else {
+                                    "Spot Heal"
+                                });
                                 if sub == 1 {
                                     ls.reduce_red_eye(ux, uy, (size * 0.5) as u32);
+                                } else if sub == 2 {
+                                    if let Some((csx, csy)) = clone_src {
+                                        let ox = csx as i32 - px.round() as i32;
+                                        let oy = csy as i32 - py.round() as i32;
+                                        new_off = Some((ox, oy));
+                                        ls.healing_brush_dab(
+                                            px,
+                                            py,
+                                            csx as f32,
+                                            csy as f32,
+                                            size * 0.5,
+                                        );
+                                    } else {
+                                        ls.spot_heal(ux, uy, (size * 0.5) as u32);
+                                    }
                                 } else {
                                     ls.spot_heal(ux, uy, (size * 0.5) as u32);
                                 }
+                            }
+                            if let Some(off) = new_off {
+                                st.editor_rt.clone_offset = Some(off);
                             }
                         }
                         7 => {
@@ -1054,11 +1126,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             } else {
                                 None
                             };
+                            let mut new_bg_sample = None;
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo(if alt {
                                     "Erase to History"
                                 } else if sub == 1 {
                                     "Magic Eraser"
+                                } else if sub == 2 {
+                                    "Background Eraser"
                                 } else {
                                     "Eraser"
                                 });
@@ -1067,6 +1142,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 } else if sub == 1 {
                                     let n = ls.flood_fill_or_erase(ux, uy, tol, [0, 0, 0, 0], true);
                                     set_status(&w, format!("Magic erased {n} px"));
+                                } else if sub == 2 {
+                                    let sample = ls.sample_color(ux, uy);
+                                    new_bg_sample = Some(sample);
+                                    ls.background_erase_dab(px, py, size * 0.5, sample, tol);
                                 } else {
                                     ls.begin_stroke();
                                     let (sx, sy) = prev_pt.unwrap_or((px, py));
@@ -1084,6 +1163,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                         false,
                                     );
                                 }
+                            }
+                            if let Some(sample) = new_bg_sample {
+                                st.editor_rt.bg_eraser_sample = Some(sample);
                             }
                             if sub == 0 {
                                 st.editor_rt.last_stroke_px = Some((px, py));
@@ -1208,7 +1290,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 set_status(&w, format!("Selected layer '{name}'"));
                             }
                         }
-                        17 => {
+                        17 | 20 => {
                             st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                         }
                         19 => {
@@ -1267,14 +1349,33 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 ls.translate_selection(dxi, dyi);
                             }
                         }
-                        1 | 17 => {
+                        1 | 17 | 20 => {
                             let (sx, sy) = st.editor_rt.start_px;
                             st.editor_rt.drag_rect =
                                 Some((sx.round() as u32, sy.round() as u32, ux, uy));
                         }
                         2 => {
-                            // Pure Photoshop freehand Lasso hairline — NO diagonal blue line back to start!
-                            st.editor_rt.lasso_pts.push((px, py));
+                            if sub == 2 {
+                                let pt = st
+                                    .layer_stack
+                                    .as_ref()
+                                    .map_or((px, py), |ls| ls.snap_magnetic_edge(px, py, 8));
+                                st.editor_rt.lasso_pts.push(pt);
+                            } else if sub == 0 {
+                                // Pure Photoshop freehand Lasso hairline — NO diagonal blue line back to start!
+                                st.editor_rt.lasso_pts.push((px, py));
+                            }
+                        }
+                        3 if sub == 1 => {
+                            if let Some(ls) = &mut st.layer_stack {
+                                ls.quick_select_brush(
+                                    ux,
+                                    uy,
+                                    (size * 0.5).max(8.0) as u32,
+                                    tol,
+                                    SelectionOp::Add,
+                                );
+                            }
                         }
                         4 => {
                             let (sx, sy) = st.editor_rt.start_px;
@@ -1290,9 +1391,22 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             set_status(&w, format!("Ruler: {d:.1} px · Angle: {ang:.1}°"));
                         }
                         6 => {
+                            let heal_off = st.editor_rt.clone_offset;
                             if let Some(ls) = &mut st.layer_stack {
                                 if sub == 1 {
                                     ls.reduce_red_eye(ux, uy, (size * 0.5) as u32);
+                                } else if sub == 2 {
+                                    if let Some((ox, oy)) = heal_off {
+                                        ls.healing_brush_dab(
+                                            px,
+                                            py,
+                                            px + ox as f32,
+                                            py + oy as f32,
+                                            size * 0.5,
+                                        );
+                                    } else {
+                                        ls.spot_heal(ux, uy, (size * 0.5) as u32);
+                                    }
                                 } else {
                                     ls.spot_heal(ux, uy, (size * 0.5) as u32);
                                 }
@@ -1343,6 +1457,13 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     hardness,
                                     0.85,
                                 );
+                            }
+                        }
+                        10 if sub == 2 => {
+                            if let Some(sample) = st.editor_rt.bg_eraser_sample
+                                && let Some(ls) = &mut st.layer_stack
+                            {
+                                ls.background_erase_dab(px, py, size * 0.5, sample, tol);
                             }
                         }
                         10 if sub == 0 => {
@@ -1542,10 +1663,36 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         2 => {
                             st.editor_rt.drag_line = None;
-                            let pts = std::mem::take(&mut st.editor_rt.lasso_pts);
-                            if let Some(ls) = &mut st.layer_stack {
-                                let n = ls.select_polygon_op(&pts, sel_op);
-                                set_status(&w, format!("Lasso selected {n} px (Shift + / Ctrl −)"));
+                            if sub == 1 {
+                                // Polygonal Lasso: close when clicking near start point
+                                let close = st.editor_rt.lasso_pts.len() >= 3 && {
+                                    let (fx, fy) = st.editor_rt.lasso_pts[0];
+                                    (px - fx).hypot(py - fy) < 12.0
+                                };
+                                if close {
+                                    let pts = std::mem::take(&mut st.editor_rt.lasso_pts);
+                                    if let Some(ls) = &mut st.layer_stack {
+                                        let n = ls.select_polygon_op(&pts, sel_op);
+                                        set_status(&w, format!("Polygonal Lasso selected {n} px"));
+                                    }
+                                } else {
+                                    set_status(
+                                        &w,
+                                        format!(
+                                            "Polygonal Lasso: {} pts (click start to close)",
+                                            st.editor_rt.lasso_pts.len()
+                                        ),
+                                    );
+                                }
+                            } else {
+                                let pts = std::mem::take(&mut st.editor_rt.lasso_pts);
+                                if let Some(ls) = &mut st.layer_stack {
+                                    let n = ls.select_polygon_op(&pts, sel_op);
+                                    set_status(
+                                        &w,
+                                        format!("Lasso selected {n} px (Shift + / Ctrl −)"),
+                                    );
+                                }
                             }
                         }
                         5 if sub == 1 => {
@@ -1553,10 +1700,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         11 if sub == 0 => {
                             st.editor_rt.drag_line = None;
+                            let gmode = ui.get_editor_grad_mode();
                             if let Some(ls) = &mut st.layer_stack {
                                 let (fg, bg) = (ls.fg_color, ls.bg_color);
                                 ls.push_undo("Gradient Fill");
-                                ls.fill_gradient_line(sx, sy, px, py, fg, bg);
+                                ls.fill_gradient_ex(sx, sy, px, py, fg, bg, gmode);
                             }
                         }
                         15 => {
@@ -1613,6 +1761,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 ls.add_layer("Shape Layer");
                                 ls.draw_shape_bbox(kind, sxu, syu, ux, uy, fg);
                                 set_status(&w, "Vector shape layer created");
+                            }
+                        }
+                        20 => {
+                            st.editor_rt.drag_rect = None;
+                            if let Some(ls) = &mut st.layer_stack {
+                                let fg = ls.fg_color;
+                                ls.add_layer("Frame Layer");
+                                ls.draw_shape_bbox(ShapeKind::Rect, sxu, syu, ux, uy, fg);
+                                set_status(&w, "Frame layer created");
                             }
                         }
                         _ => {}
@@ -1795,6 +1952,44 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     if let Some(ls) = &mut st.layer_stack {
                         ls.select_all();
                         set_status(&w, format!("Selected all ({}×{})", ls.width, ls.height));
+                    }
+                }
+                8 => {
+                    // Ctrl+Shift+J: Layer via Cut
+                    if let Some(ls) = &mut st.layer_stack {
+                        if ls.cut_selection_to_new_layer() {
+                            set_status(&w, "Layer via Cut");
+                        } else {
+                            set_status(&w, "Make a selection first for Layer via Cut");
+                        }
+                    }
+                }
+                9 => {
+                    // Ctrl+J: Layer via Copy (or Duplicate Layer if no selection)
+                    if let Some(ls) = &mut st.layer_stack {
+                        if let Some(clip) = ls.copy_selection() {
+                            ls.paste_clipboard(&clip, true);
+                            ls.selection = None;
+                            set_status(&w, "Layer via Copy");
+                        } else if ls.duplicate_active_layer().is_some() {
+                            set_status(&w, "Duplicated active layer");
+                        }
+                    }
+                }
+                10 => {
+                    // Ctrl+I: Invert active layer colors
+                    if let Some(ls) = &mut st.layer_stack
+                        && ls.invert_active_layer()
+                    {
+                        set_status(&w, "Inverted layer colors");
+                    }
+                }
+                11 => {
+                    // Ctrl+Shift+U: Desaturate active layer
+                    if let Some(ls) = &mut st.layer_stack
+                        && ls.desaturate_active_layer()
+                    {
+                        set_status(&w, "Desaturated active layer");
                     }
                 }
                 _ => {}
