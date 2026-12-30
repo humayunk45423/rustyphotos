@@ -651,7 +651,8 @@ fn build_text_path(data: &TextLayerData) -> Option<(Path, (f32, f32, f32, f32))>
 
     for line in layout.lines() {
         let metrics = line.metrics();
-        let line_y = data.y + metrics.baseline;
+        // `positioned_glyphs()` already places `g.y` at the line's baseline in layout coords!
+        let line_y = data.y;
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                 continue;
@@ -699,7 +700,7 @@ fn build_text_path(data: &TextLayerData) -> Option<(Path, (f32, f32, f32, f32))>
         if data.underline {
             let ux0 = data.x + metrics.offset;
             let ux1 = ux0 + metrics.advance;
-            let uy = line_y + (data.size_px * 0.1).max(1.5);
+            let uy = data.y + metrics.baseline + (data.size_px * 0.1).max(1.5);
             let th = (data.size_px * 0.06).max(1.2);
             let (p0x, p0y) = apply_warp(ux0, uy, bbox, data.warp_style, data.warp_bend);
             let (p1x, p1y) = apply_warp(ux1, uy, bbox, data.warp_style, data.warp_bend);
@@ -922,5 +923,39 @@ mod tests {
         box_txt.rotation_deg = 25.0;
         let bbox = measure_text_bbox(&box_txt);
         assert!(point_in_text_box(&box_txt, bbox, 50.0, 40.0));
+    }
+
+    #[test]
+    fn rendered_text_stays_inside_measured_bbox() {
+        let td = TextLayerData {
+            text: "Where is the textbox?".to_owned(),
+            x: 40.0,
+            y: 80.0,
+            size_px: 48.0,
+            ..TextLayerData::default()
+        };
+        let bbox = measure_text_bbox(&td);
+        let buf = render_text_layer_rgba(&td, 640, 260);
+        let mut min_y = u32::MAX;
+        let mut max_y = 0u32;
+        for y in 0..260u32 {
+            for x in 0..640u32 {
+                if buf[((y * 640 + x) * 4 + 3) as usize] > 20 {
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        println!(
+            "bbox={bbox:?}, rendered y=[{min_y}..{max_y}], expected y=[{:.1}..{:.1}]",
+            bbox.1,
+            bbox.1 + bbox.3
+        );
+        assert!(
+            min_y as f32 >= bbox.1 - 4.0 && (max_y as f32) <= bbox.1 + bbox.3 + 8.0,
+            "rendered text y=[{min_y}..{max_y}] escaped bbox y=[{:.1}..{:.1}]",
+            bbox.1,
+            bbox.1 + bbox.3
+        );
     }
 }

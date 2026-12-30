@@ -387,52 +387,6 @@ fn read_text_data_from_ui(ui: &MainWindow, base: &TextLayerData) -> TextLayerDat
     d
 }
 
-struct ActiveTextOverlay {
-    box_corners: Option<[(f32, f32); 4]>,
-    rot_handle: Option<((f32, f32), (f32, f32))>,
-    caret: Option<((f32, f32), (f32, f32))>,
-}
-
-fn active_text_overlay(ls: &LayerStack, rt: &EditorRuntime, tool: i32) -> ActiveTextOverlay {
-    if !(rt.text_editing || tool == 15) {
-        return ActiveTextOverlay {
-            box_corners: None,
-            rot_handle: None,
-            caret: None,
-        };
-    }
-    let Some(td) = ls
-        .layers
-        .get(ls.active_index)
-        .and_then(|l| l.text_data.as_ref())
-    else {
-        return ActiveTextOverlay {
-            box_corners: None,
-            rot_handle: None,
-            caret: None,
-        };
-    };
-    let bbox = measure_text_bbox(td);
-    let corners = rotated_box_corners(bbox, td.rotation_deg);
-    let top_mid = (
-        (corners[0].0 + corners[1].0) * 0.5,
-        (corners[0].1 + corners[1].1) * 0.5,
-    );
-    let cx = bbox.0 + bbox.2 * 0.5;
-    let cy = bbox.1 + bbox.3 * 0.5;
-    let rot_knob = rotate_pt(cx, bbox.1 - 28.0, cx, cy, td.rotation_deg);
-    let caret = if rt.text_editing && rt.text_caret_visible {
-        Some(caret_segment(td, rt.text_caret))
-    } else {
-        None
-    };
-    ActiveTextOverlay {
-        box_corners: Some(corners),
-        rot_handle: Some((top_mid, rot_knob)),
-        caret,
-    }
-}
-
 fn text_handle_hit(td: &TextLayerData, px: f32, py: f32, zoom: f32) -> TextDragMode {
     let tol = (12.0 / zoom.max(0.15)).clamp(8.0, 32.0);
     let bbox = measure_text_bbox(td);
@@ -476,7 +430,6 @@ fn text_handle_hit(td: &TextLayerData, px: f32, py: f32, zoom: f32) -> TextDragM
 fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
     let Some(stack) = &st.layer_stack else { return };
     let tool = weak.upgrade().map_or(7, |u| u.get_editor_tool());
-    let text_ov = active_text_overlay(stack, &st.editor_rt, tool);
     let ov = CanvasOverlay {
         quick_mask,
         drag_rect: st.editor_rt.drag_rect,
@@ -487,9 +440,9 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         crop_frame: st.editor_rt.crop_frame,
         clone_source: st.editor_rt.clone_source,
         brush_cursor: st.editor_rt.brush_cursor,
-        text_box_corners: text_ov.box_corners,
-        text_rot_handle: text_ov.rot_handle,
-        text_caret: text_ov.caret,
+        text_box_corners: None,
+        text_rot_handle: None,
+        text_caret: None,
     };
     let mut comp = stack.composite_with_overlays(&ov);
     let (mut w, mut h) = (stack.width, stack.height);
@@ -564,6 +517,34 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         ui.set_editor_history_steps(ModelRc::from(Rc::new(VecModel::from(hist_vec))));
         ui.set_editor_fg_color(rgba_color_to_slint(stack.fg_color));
         ui.set_editor_bg_color(rgba_color_to_slint(stack.bg_color));
+        if (st.editor_rt.text_editing || tool == 15)
+            && let Some(td) = stack
+                .layers
+                .get(stack.active_index)
+                .and_then(|l| l.text_data.as_ref())
+        {
+            let bbox = measure_text_bbox(td);
+            let cx = bbox.0 + bbox.2 * 0.5;
+            let cy = bbox.1 + bbox.3 * 0.5;
+            let ((rx0, ry0), (_rx1, ry1)) = caret_segment(td, st.editor_rt.text_caret);
+            let (ux, uy0) = rotate_pt(rx0, ry0, cx, cy, -td.rotation_deg);
+            let (_, uy1) = rotate_pt(rx0, ry1, cx, cy, -td.rotation_deg);
+            ui.set_text_box_visible(true);
+            ui.set_text_doc_w(stack.width as f32);
+            ui.set_text_doc_h(stack.height as f32);
+            ui.set_text_box_x(bbox.0);
+            ui.set_text_box_y(bbox.1);
+            ui.set_text_box_w(bbox.2);
+            ui.set_text_box_h(bbox.3);
+            ui.set_text_box_rot(td.rotation_deg);
+            ui.set_text_caret_on(st.editor_rt.text_caret_visible);
+            ui.set_text_caret_x(ux);
+            ui.set_text_caret_y0(uy0);
+            ui.set_text_caret_y1(uy1);
+        } else {
+            ui.set_text_box_visible(false);
+            ui.set_text_caret_on(false);
+        }
     }
 }
 
@@ -1686,7 +1667,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     && st.editor_rt.text_editing
                 {
                     st.editor_rt.text_caret_visible = !st.editor_rt.text_caret_visible;
-                    push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+                    ui.set_text_caret_on(st.editor_rt.text_caret_visible);
                 }
             },
         );
