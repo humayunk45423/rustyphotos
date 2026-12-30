@@ -438,6 +438,8 @@ pub struct Layer {
     pub offset_x: i32,
     /// Cumulative layer pixel offset relative to original canvas (Move tool `V` / `A`).
     pub offset_y: i32,
+    /// Per-layer untouched pixel snapshot for **History Brush (`Y`)** (never leaks another layer's image!).
+    pub original_rgba: Option<Vec<u8>>,
 }
 
 /// Undo/Redo history snapshot entry (captures entire layer stack for safe crop/layer ops!).
@@ -506,6 +508,7 @@ impl LayerStack {
             svg_path: None,
             offset_x: 0,
             offset_y: 0,
+            original_rgba: Some(orig.clone()),
         };
         Self {
             width,
@@ -541,6 +544,7 @@ impl LayerStack {
             svg_path: None,
             offset_x: 0,
             offset_y: 0,
+            original_rgba: None,
         };
         self.next_id += 1;
         let insert_at = (self.active_index + 1).min(self.layers.len());
@@ -568,6 +572,7 @@ impl LayerStack {
     pub fn flatten_layers(&mut self) {
         self.push_full_undo("Flatten Image");
         let comp = self.composite_rgba();
+        let orig = comp.clone();
         self.layers = vec![Layer {
             id: self.next_id,
             name: "Background".to_owned(),
@@ -581,7 +586,9 @@ impl LayerStack {
             svg_path: None,
             offset_x: 0,
             offset_y: 0,
+            original_rgba: Some(orig.clone()),
         }];
+        self.original_rgba = orig;
         self.next_id += 1;
         self.active_index = 0;
     }
@@ -1116,6 +1123,19 @@ impl LayerStack {
                 }
             }
             layer.rgba = next;
+            if let Some(orig) = &layer.original_rgba {
+                let mut next_lo = vec![0_u8; (nw as usize) * (nh as usize) * 4];
+                for y in 0..nh as usize {
+                    let src_row = ((ty as usize + y) * old_w + lx as usize) * 4;
+                    let dst_row = y * (nw as usize) * 4;
+                    let copy_len = (nw as usize) * 4;
+                    if src_row + copy_len <= orig.len() {
+                        next_lo[dst_row..dst_row + copy_len]
+                            .copy_from_slice(&orig[src_row..src_row + copy_len]);
+                    }
+                }
+                layer.original_rgba = Some(next_lo);
+            }
         }
         // Keep original_rgba matching cropped dimensions for History Brush
         let mut next_orig = vec![0_u8; (nw as usize) * (nh as usize) * 4];
@@ -1321,16 +1341,33 @@ impl LayerStack {
         }
     }
 
-    /// History Brush dab (`Y`): restores original untouched pixels at the moved layer's exact image coordinates.
+    /// History Brush dab (`Y`): restores the **active layer's own** untouched pixels at the
+    /// moved layer's exact image coordinates — never reveals another layer or vacated canvas space.
     pub fn history_brush_dab(&mut self, cx: f32, cy: f32, radius: f32, opacity: f32) {
+        self.history_brush_dab_ex(cx, cy, radius, 0.35, opacity);
+    }
+
+    /// History Brush dab with explicit hardness (`0.05..=1.0`).
+    pub fn history_brush_dab_ex(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        hardness: f32,
+        opacity: f32,
+    ) {
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return;
         };
-        if layer.locked || self.original_rgba.len() != layer.rgba.len() {
+        let Some(orig) = layer.original_rgba.as_ref() else {
+            return;
+        };
+        if layer.locked || orig.len() != layer.rgba.len() || radius < 0.5 {
             return;
         }
         let (w, h) = (self.width as i32, self.height as i32);
         let (ox, oy) = (layer.offset_x, layer.offset_y);
+        let hard = hardness.clamp(0.05, 1.0);
         let r = radius.ceil() as i32;
         for py in (cy.floor() as i32 - r).max(0)..=(cy.ceil() as i32 + r).min(h - 1) {
             let sy = py - oy;
@@ -1346,16 +1383,51 @@ impl LayerStack {
                 if dist > 1.0 {
                     continue;
                 }
-                let a = (1.0 - dist * dist).clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
                 let dst_o = ((py as usize) * (self.width as usize) + (px as usize)) * 4;
                 let src_o = ((sy as usize) * (self.width as usize) + (sx as usize)) * 4;
+                // Skip pixels that were empty in the layer's own original snapshot too (no ghost reveal).
+                if orig[src_o + 3] == 0 && layer.rgba[dst_o + 3] == 0 {
+                    continue;
+                }
+                let falloff = if dist <= hard {
+                    1.0
+                } else {
+                    1.0 - ((dist - hard) / (1.0 - hard).max(0.001)).powi(2)
+                };
+                let a = falloff.clamp(0.0, 1.0) * opacity.clamp(0.05, 1.0);
                 for c in 0..4 {
                     layer.rgba[dst_o + c] = clamp_u8(
                         f32::from(layer.rgba[dst_o + c]) * (1.0 - a)
-                            + f32::from(self.original_rgba[src_o + c]) * a,
+                            + f32::from(orig[src_o + c]) * a,
                     );
                 }
             }
+        }
+    }
+
+    /// Interpolated History Brush segment so fast drags never leave gaps.
+    pub fn history_brush_segment(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        radius: f32,
+        hardness: f32,
+        opacity: f32,
+    ) {
+        let dist = (x1 - x0).hypot(y1 - y0);
+        let step = (radius * 0.25).max(1.0);
+        let steps = (dist / step).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            self.history_brush_dab_ex(
+                x0 + (x1 - x0) * t,
+                y0 + (y1 - y0) * t,
+                radius,
+                hardness,
+                opacity,
+            );
         }
     }
 
@@ -1690,6 +1762,9 @@ impl LayerStack {
                     }
                 }
             }
+            // Capture the pasted cutout's OWN original pixels so History Brush restores ONLY
+            // this cutout at its moved position — never the Background photo!
+            layer.original_rgba = Some(layer.rgba.clone());
         }
         idx
     }
@@ -1897,6 +1972,7 @@ impl LayerStack {
             svg_path: None,
             offset_x: 0,
             offset_y: 0,
+            original_rgba: None,
         });
         self.next_id += 1;
         self.active_index = self.layers.len() - 1;
@@ -2272,6 +2348,7 @@ impl LayerStack {
             })?;
             let rgba = dyn_img.to_rgba8().into_raw();
             max_id = max_id.max(lm.id + 1);
+            let orig_opt = Some(rgba.clone());
             layers.push(Layer {
                 id: lm.id,
                 name: lm.name,
@@ -2285,6 +2362,7 @@ impl LayerStack {
                 svg_path: None,
                 offset_x: 0,
                 offset_y: 0,
+                original_rgba: orig_opt,
             });
         }
         let orig = layers.first().map_or_else(Vec::new, |l| l.rgba.clone());
@@ -2873,5 +2951,41 @@ mod tests {
         // 3. Undo Move restores offset back to (0, 0)
         let _ = stack.undo();
         assert_eq!((stack.layers[0].offset_x, stack.layers[0].offset_y), (0, 0));
+
+        // 4. Blank New Layer MUST NOT reveal Background pixels when brushed with History Brush!
+        let blank_idx = stack.add_layer("Blank");
+        stack.history_brush_dab(4.0, 0.0, 3.0, 1.0);
+        assert_eq!(
+            stack.layers[blank_idx].rgba[4 * 4 + 3],
+            0,
+            "blank layer must never reveal Background pixels under History Brush"
+        );
+
+        // 5. Pasted cutout moved +6px restores ONLY cutout's own moved pixels, NEVER Background!
+        let clip = SelectionClipboard {
+            width: 3,
+            height: 1,
+            origin_x: 0,
+            origin_y: 0,
+            rgba: vec![
+                100, 10, 10, 255, // cutout x=0
+                150, 10, 10, 255, // cutout x=1
+                200, 10, 10, 255, // cutout x=2
+            ],
+        };
+        let p_idx = stack.paste_clipboard(&clip, true);
+        stack.translate_active_layer(6, 0); // cutout now occupies x=6,7,8
+        stack.layers[p_idx].rgba[7 * 4..7 * 4 + 4].copy_from_slice(&[0, 255, 0, 255]);
+        stack.history_brush_dab(7.0, 0.0, 1.0, 1.0);
+        assert_eq!(
+            stack.layers[p_idx].rgba[7 * 4],
+            150,
+            "moved pasted cutout must restore its own shifted pixel (R=150)"
+        );
+        stack.history_brush_dab(1.0, 0.0, 1.0, 1.0);
+        assert_eq!(
+            stack.layers[p_idx].rgba[7], 0,
+            "empty area on pasted layer must NEVER reveal Background pixels"
+        );
     }
 }

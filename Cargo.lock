@@ -4171,7 +4171,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyphotos-app"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4191,7 +4191,7 @@ dependencies = [
 
 [[package]]
 name = "rustyphotos-codec"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "ab_glyph",
  "blake3",
@@ -4209,7 +4209,7 @@ dependencies = [
 
 [[package]]
 name = "rustyphotos-contracts"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "serde",
  "serde_json",

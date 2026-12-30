@@ -722,7 +722,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         9 => {
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo("History Brush");
-                                ls.history_brush_dab(px, py, size * 0.5, 0.85);
+                                ls.history_brush_dab_ex(px, py, size * 0.5, hardness, 0.85);
                             }
                         }
                         10 => {
@@ -931,7 +931,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         9 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.history_brush_dab(px, py, size * 0.5, 0.85);
+                                ls.history_brush_segment(
+                                    lx,
+                                    ly,
+                                    px,
+                                    py,
+                                    size * 0.5,
+                                    hardness,
+                                    0.85,
+                                );
                             }
                         }
                         10 if sub == 0 => {

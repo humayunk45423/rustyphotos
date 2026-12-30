@@ -3,6 +3,12 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.9.1] - 2026-12-30
+
+### Fixed
+- **Per-layer History Brush snapshot (`Layer::original_rgba`):** Previously `original_rgba` was one global `LayerStack` buffer, so brushing with History Brush on any blank `New Layer`, `Pasted Layer`, or moved non-Background layer revealed the full unmoved `Background` photo. Each layer now stores its own untouched pixels (blank layers stay blank, pasted cutouts restore only the cutout at its moved position, cropped layers crop their own snapshot in sync).
+- **Smooth History Brush dragging & hardness support:** Added `history_brush_segment` + `history_brush_dab_ex` so fast drags never leave gaps and respect the brush hardness setting.
+
 ## [1.9.0] - 2026-12-30
 
 ### Added
