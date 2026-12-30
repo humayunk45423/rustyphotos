@@ -355,7 +355,33 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <float> brush-opacity: 100;
     in-out property <float> wand-tolerance: 24;
     in-out property <int> crop-preset: 0;
-    in-out property <string> text-draft: "RustyPhotos";
+    in-out property <bool> text-editing: false;
+    in-out property <string> text-font-family: "Segoe UI";
+    in-out property <string> text-font-style: "Regular";
+    in-out property <float> text-size-px: 48.0;
+    in-out property <color> text-color: #ffffff;
+    in-out property <bool> text-bold: false;
+    in-out property <bool> text-italic: false;
+    in-out property <bool> text-underline: false;
+    in-out property <int> text-align: 0;
+    in-out property <float> text-leading: 1.2;
+    in-out property <float> text-tracking: 0.0;
+    in-out property <bool> text-kerning: true;
+    in-out property <bool> text-anti-alias: true;
+    in-out property <string> text-warp-label: "None";
+    in-out property <int> text-warp: 0;
+    in-out property <float> text-warp-bend: 0.45;
+    in-out property <float> text-outline-w: 0.0;
+    in-out property <color> text-outline-color: #000000;
+    in-out property <bool> text-shadow: false;
+    in-out property <float> text-opacity: 1.0;
+    callback text-param-changed;
+    callback text-open-font-picker;
+    callback text-cycle-style;
+    callback text-cycle-warp;
+    callback text-open-color(bool);
+    callback text-commit;
+    callback text-cancel;
     callback release-focus;
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
@@ -553,34 +579,88 @@ export component EditorOptionsBar inherits Rectangle {
             ChipBtn { label: "Fill"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
             ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
         }
-        if active-tool == 15 : HorizontalLayout {
-            spacing: 6px;
-            Rectangle {
-                width: 170px; height: 28px;
-                border-radius: Theme.r-md;
-                background: Theme.card-bg;
-                border-width: 1px;
-                border-color: Theme.border-strong;
-                y: (parent.height - self.height) / 2;
-                tbox := TextInput {
-                    x: 8px; y: 0px;
-                    width: parent.width - 16px;
-                    height: parent.height;
-                    text <=> root.text-draft;
-                    font-size: 12px;
-                    color: Theme.text-primary;
-                    vertical-alignment: center;
-                    accepted => { root.release-focus(); }
-                    key-pressed(ev) => {
-                        if (ev.text == Key.Escape) { root.release-focus(); return accept; }
-                        return reject;
-                    }
+        if active-tool == 15 : Flickable {
+            horizontal-stretch: 1;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            content-width: type-row.preferred-width;
+            interactive: true;
+
+            type-row := HorizontalLayout {
+                spacing: 4px;
+                height: 36px;
+                alignment: start;
+
+                // Font family picker button
+                ChipBtn {
+                    label: root.text-font-family + " ▾";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.text-open-font-picker(); }
                 }
+                // Style cycle
+                ChipBtn {
+                    label: root.text-font-style;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.text-cycle-style(); }
+                }
+                // Size
+                Text { text: Math.round(root.text-size-px) + "px"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+                IconBtn { icon: "minus"; tooltip: "Smaller"; y: (parent.height - self.height) / 2; clicked => { root.text-size-px = Math.max(8, root.text-size-px - 4); root.text-param-changed(); } }
+                IconBtn { icon: "plus"; tooltip: "Larger"; y: (parent.height - self.height) / 2; clicked => { root.text-size-px = Math.min(300, root.text-size-px + 4); root.text-param-changed(); } }
+                // Fill Color swatch
+                Rectangle {
+                    width: 24px; height: 24px;
+                    border-radius: 4px;
+                    background: root.text-color;
+                    border-width: 1.5px;
+                    border-color: Theme.border-strong;
+                    y: (parent.height - self.height) / 2;
+                    TouchArea { mouse-cursor: pointer; clicked => { root.text-open-color(false); } }
+                }
+                // Bold / Italic / Underline
+                ChipBtn { label: "B"; selected: root.text-bold; y: (parent.height - self.height) / 2; clicked => { root.text-bold = !root.text-bold; root.text-param-changed(); } }
+                ChipBtn { label: "I"; selected: root.text-italic; y: (parent.height - self.height) / 2; clicked => { root.text-italic = !root.text-italic; root.text-param-changed(); } }
+                ChipBtn { label: "U"; selected: root.text-underline; y: (parent.height - self.height) / 2; clicked => { root.text-underline = !root.text-underline; root.text-param-changed(); } }
+                // Align
+                ChipBtn { label: "L"; selected: root.text-align == 0; y: (parent.height - self.height) / 2; clicked => { root.text-align = 0; root.text-param-changed(); } }
+                ChipBtn { label: "C"; selected: root.text-align == 1; y: (parent.height - self.height) / 2; clicked => { root.text-align = 1; root.text-param-changed(); } }
+                ChipBtn { label: "R"; selected: root.text-align == 2; y: (parent.height - self.height) / 2; clicked => { root.text-align = 2; root.text-param-changed(); } }
+                // Leading
+                Text { text: "Lead " + (Math.round(root.text-leading * 10.0) / 10.0); font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-leading = Math.max(0.7, root.text-leading - 0.1); root.text-param-changed(); } }
+                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-leading = Math.min(2.6, root.text-leading + 0.1); root.text-param-changed(); } }
+                // Tracking
+                Text { text: "Trk " + Math.round(root.text-tracking); font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-tracking = Math.max(-150, root.text-tracking - 20); root.text-param-changed(); } }
+                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-tracking = Math.min(400, root.text-tracking + 20); root.text-param-changed(); } }
+                // Kerning & Anti-alias
+                ChipBtn { label: "Kern"; selected: root.text-kerning; y: (parent.height - self.height) / 2; clicked => { root.text-kerning = !root.text-kerning; root.text-param-changed(); } }
+                ChipBtn { label: root.text-anti-alias ? "AA:Smooth" : "AA:Crisp"; selected: root.text-anti-alias; y: (parent.height - self.height) / 2; clicked => { root.text-anti-alias = !root.text-anti-alias; root.text-param-changed(); } }
+                // Warp & Bend
+                ChipBtn { label: "Warp: " + root.text-warp-label; selected: root.text-warp != 0; y: (parent.height - self.height) / 2; clicked => { root.text-cycle-warp(); } }
+                if root.text-warp != 0 : IconBtn { icon: "minus"; tooltip: "Less Bend"; y: (parent.height - self.height) / 2; clicked => { root.text-warp-bend = Math.max(-1.0, root.text-warp-bend - 0.15); root.text-param-changed(); } }
+                if root.text-warp != 0 : IconBtn { icon: "plus"; tooltip: "More Bend"; y: (parent.height - self.height) / 2; clicked => { root.text-warp-bend = Math.min(1.0, root.text-warp-bend + 0.15); root.text-param-changed(); } }
+                // Outline
+                Text { text: "Out " + Math.round(root.text-outline-w) + "px"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-outline-w = Math.max(0, root.text-outline-w - 1); root.text-param-changed(); } }
+                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-outline-w = Math.min(20, root.text-outline-w + 1); root.text-param-changed(); } }
+                Rectangle {
+                    width: 20px; height: 20px;
+                    border-radius: 4px;
+                    background: root.text-outline-color;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+                    y: (parent.height - self.height) / 2;
+                    TouchArea { mouse-cursor: pointer; clicked => { root.text-open-color(true); } }
+                }
+                // Shadow & Opacity
+                ChipBtn { label: "Shadow"; selected: root.text-shadow; y: (parent.height - self.height) / 2; clicked => { root.text-shadow = !root.text-shadow; root.text-param-changed(); } }
+                Text { text: Math.round(root.text-opacity * 100.0) + "%"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-opacity = Math.max(0.1, root.text-opacity - 0.1); root.text-param-changed(); } }
+                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-opacity = Math.min(1.0, root.text-opacity + 0.1); root.text-param-changed(); } }
+                if root.text-editing : PrimaryBtn { icon: "check"; label: "Done"; y: (parent.height - self.height) / 2; clicked => { root.text-commit(); } }
+                if root.text-editing : ChipBtn { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.text-cancel(); } }
             }
-            Text { text: Math.round(root.brush-size) + "px"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
-            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(16, root.brush-size - 8); } }
-            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 8); } }
-            Text { text: "Click canvas to place"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
         }
         if active-tool == 17 : HorizontalLayout {
             spacing: 4px;

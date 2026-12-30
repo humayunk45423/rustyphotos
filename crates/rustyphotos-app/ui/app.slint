@@ -142,7 +142,29 @@ export component MainWindow inherits Window {
     property <int> prev-tool-before-space: -1;
     property <bool> brush-resizing-active: false;
     in-out property <float> editor-wand-tolerance: 28;
-    in-out property <string> editor-text-draft: "RustyPhotos";
+    in-out property <bool> text-editing: false;
+    in-out property <string> text-font-family: "Segoe UI";
+    in-out property <string> text-font-style: "Regular";
+    in-out property <float> text-size-px: 48.0;
+    in-out property <color> text-color: #ffffff;
+    in-out property <bool> text-bold: false;
+    in-out property <bool> text-italic: false;
+    in-out property <bool> text-underline: false;
+    in-out property <int> text-align: 0;
+    in-out property <float> text-leading: 1.2;
+    in-out property <float> text-tracking: 0.0;
+    in-out property <bool> text-kerning: true;
+    in-out property <bool> text-anti-alias: true;
+    in-out property <string> text-warp-label: "None";
+    in-out property <int> text-warp: 0;
+    in-out property <float> text-warp-bend: 0.45;
+    in-out property <float> text-outline-w: 0.0;
+    in-out property <color> text-outline-color: #000000;
+    in-out property <bool> text-shadow: false;
+    in-out property <float> text-opacity: 1.0;
+    in-out property <bool> show-font-picker: false;
+    in-out property <string> font-search-query: "";
+    in-out property <[string]> font-picker-list: [];
     in-out property <[LayerRow]> editor-layer-rows: [];
     in-out property <float> editor-layer-opacity: 1.0;
     in-out property <string> editor-layer-blend: "Normal";
@@ -342,6 +364,15 @@ export component MainWindow inherits Window {
     callback editor-select-flyout-variant(int, int);
     callback editor-cycle-tool(int);
     callback editor-hover(float, float, float, float);
+    callback text-param-changed;
+    callback text-open-font-picker;
+    callback text-search-fonts(string);
+    callback text-select-font(string);
+    callback text-cycle-style;
+    callback text-cycle-warp;
+    callback text-open-color(bool);
+    callback text-key-input(string, bool, bool, bool);
+    callback text-special-key(string, bool, bool);
     callback editor-nudge(int, int);
     callback editor-fill-color(bool);
     callback editor-revert;
@@ -512,6 +543,8 @@ export component MainWindow inherits Window {
                 }
                 if (root.show-image-menu) { root.show-image-menu = false; return accept; }
                 if (root.show-color-picker) { root.show-color-picker = false; return accept; }
+                if (root.show-font-picker) { root.show-font-picker = false; return accept; }
+                if (root.text-editing && root.app-mode == 2) { root.text-special-key("cancel", false, false); return accept; }
                 if (root.show-recap) { root.recap-close(); return accept; }
                 if (root.editor-flyout-open) { root.editor-flyout-open = false; return accept; }
                 if (root.show-custom-filter) { root.show-custom-filter = false; return accept; }
@@ -526,8 +559,22 @@ export component MainWindow inherits Window {
                 root.editor-crop-action(0);
                 return accept;
             }
-            if (root.show-rename || root.show-settings || root.show-custom-filter || root.show-color-picker) {
+            if (root.show-rename || root.show-settings || root.show-custom-filter || root.show-color-picker || root.show-font-picker) {
                 return reject;
+            }
+            if (root.app-mode == 2 && root.text-editing) {
+                if (event.modifiers.control && event.text == Key.Return) { root.text-special-key("commit", true, false); return accept; }
+                if (event.text == Key.Return) { root.text-special-key("enter", false, event.modifiers.shift); return accept; }
+                if (event.text == Key.Backspace) { root.text-special-key("backspace", event.modifiers.control, event.modifiers.shift); return accept; }
+                if (event.text == Key.Delete) { root.text-special-key("delete", event.modifiers.control, event.modifiers.shift); return accept; }
+                if (event.text == Key.LeftArrow) { root.text-special-key("left", event.modifiers.control, event.modifiers.shift); return accept; }
+                if (event.text == Key.RightArrow) { root.text-special-key("right", event.modifiers.control, event.modifiers.shift); return accept; }
+                if (event.text == Key.Home) { root.text-special-key("home", event.modifiers.control, event.modifiers.shift); return accept; }
+                if (event.text == Key.End) { root.text-special-key("end", event.modifiers.control, event.modifiers.shift); return accept; }
+                if (!event.modifiers.control && !event.modifiers.alt && event.text != "" && event.text != Key.Tab) {
+                    root.text-key-input(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                    return accept;
+                }
             }
             if (event.modifiers.control && (event.text == "o" || event.text == "O")) {
                 root.open-file();
@@ -759,7 +806,33 @@ export component MainWindow inherits Window {
                 sub-tool <=> root.editor-sub-tool;
                 wand-tolerance <=> root.editor-wand-tolerance;
                 crop-preset: root.crop-preset;
-                text-draft <=> root.editor-text-draft;
+                text-editing: root.text-editing;
+                text-font-family: root.text-font-family;
+                text-font-style: root.text-font-style;
+                text-size-px <=> root.text-size-px;
+                text-color: root.text-color;
+                text-bold <=> root.text-bold;
+                text-italic <=> root.text-italic;
+                text-underline <=> root.text-underline;
+                text-align <=> root.text-align;
+                text-leading <=> root.text-leading;
+                text-tracking <=> root.text-tracking;
+                text-kerning <=> root.text-kerning;
+                text-anti-alias <=> root.text-anti-alias;
+                text-warp-label: root.text-warp-label;
+                text-warp: root.text-warp;
+                text-warp-bend <=> root.text-warp-bend;
+                text-outline-w <=> root.text-outline-w;
+                text-outline-color: root.text-outline-color;
+                text-shadow <=> root.text-shadow;
+                text-opacity <=> root.text-opacity;
+                text-param-changed => { root.text-param-changed(); }
+                text-open-font-picker => { root.text-open-font-picker(); }
+                text-cycle-style => { root.text-cycle-style(); }
+                text-cycle-warp => { root.text-cycle-warp(); }
+                text-open-color(is_out) => { root.text-open-color(is_out); }
+                text-commit => { root.text-special-key("commit", true, false); }
+                text-cancel => { root.text-special-key("cancel", false, false); }
                 release-focus => { key-handler.focus(); }
                 brush-size <=> root.brush-size;
                 pen-action(a) => { root.editor-pen-action(a); }
@@ -4141,6 +4214,107 @@ export component MainWindow inherits Window {
                 tooltip: "Exit Fullscreen (F11 / Esc)";
                 tooltip-right: true;
                 clicked => { root.toggle-fullscreen(); }
+            }
+        }
+    }
+
+    // ─────────────────── Searchable System Font Picker Popup (with live font preview!) ───────────────────
+    if root.show-font-picker : Rectangle {
+        z: 92;
+        background: #00000055;
+        TouchArea {
+            scroll-event(_) => { return accept; }
+            clicked => { root.show-font-picker = false; key-handler.focus(); }
+        }
+        Rectangle {
+            x: 94px;
+            y: 102px;
+            width: 310px;
+            height: Math.min(460px, parent.height - 120px);
+            border-radius: Theme.r-lg;
+            background: Theme.base-surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            clip: true;
+            TouchArea {}
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+                Rectangle {
+                    height: 34px;
+                    border-radius: Theme.r-md;
+                    background: Theme.well-bg;
+                    border-width: 1px;
+                    border-color: fsearch.has-focus ? Theme.accent : Theme.border-strong;
+                    fsearch := TextInput {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        font-size: 13px;
+                        color: Theme.text-primary;
+                        text <=> root.font-search-query;
+                        edited => { root.text-search-fonts(self.text); }
+                        key-pressed(ev) => {
+                            if (ev.text == Key.Escape) {
+                                root.show-font-picker = false;
+                                key-handler.focus();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        init => { self.focus(); }
+                    }
+                    if root.font-search-query == "" : Text {
+                        x: 10px;
+                        text: "Search system fonts…";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for fname in root.font-picker-list : Rectangle {
+                            height: 32px;
+                            border-radius: Theme.r-sm;
+                            background: fta.has-hover ? Theme.hover-bg : (fname == root.text-font-family ? Theme.accent-soft : transparent);
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                Text {
+                                    text: fname;
+                                    font-family: fname;
+                                    font-size: 14px;
+                                    color: fname == root.text-font-family ? Theme.accent : Theme.text-primary;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "Aa";
+                                    font-family: fname;
+                                    font-size: 13px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            fta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.text-select-font(fname);
+                                    root.show-font-picker = false;
+                                    key-handler.focus();
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

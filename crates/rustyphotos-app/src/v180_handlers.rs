@@ -51,9 +51,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustyphotos_codec::{
     BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, SelectionClipboard, ShapeKind,
-    append_case_log, blend_mode_from_index, blend_mode_to_index, compute_clone_heatmap_rgba,
+    TextAlign, TextLayerData, TextWarpStyle, append_case_log, blend_mode_from_index,
+    blend_mode_to_index, caret_next, caret_prev, caret_segment, compute_clone_heatmap_rgba,
     compute_ela_rgba, compute_noise_map_rgba, decode_thumbnail, export_image_pdf,
-    export_text_report_pdf, extract_channel_bitplane, save_rgba_copy, verify_case_log,
+    export_text_report_pdf, extract_channel_bitplane, hit_test_caret, list_system_font_families,
+    measure_text_bbox, rotate_pt, rotated_box_corners, save_rgba_copy, verify_case_log,
 };
 use rustyphotos_contracts::CancelToken;
 use sha2::{Digest, Sha256};
@@ -89,6 +91,17 @@ pub struct RecapRuntime {
     pub export_cancel: Option<CancelToken>,
 }
 
+/// Active on-canvas Type tool drag interaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextDragMode {
+    #[default]
+    None,
+    CreateBox,
+    Move,
+    Resize(usize),
+    Rotate,
+}
+
 /// Live interactive tool session state (strokes, drags, Clone source, Pen anchors, Crop frame, Count pins).
 #[derive(Default)]
 pub struct EditorRuntime {
@@ -113,6 +126,15 @@ pub struct EditorRuntime {
     pub cp_swatches: Vec<[u8; 3]>,
     pub clipboard: Option<SelectionClipboard>,
     pub brush_cursor: Option<(f32, f32, f32)>,
+    pub text_editing: bool,
+    pub text_is_new: bool,
+    pub text_pre_edit: Option<TextLayerData>,
+    pub text_caret: usize,
+    pub text_caret_visible: bool,
+    pub text_drag_mode: TextDragMode,
+    pub text_drag_orig: Option<TextLayerData>,
+    pub text_color_target: u8,
+    pub cached_font_families: Vec<String>,
 }
 
 fn is_brush_tool(tool: i32) -> bool {
@@ -293,8 +315,158 @@ fn checkerboard_under(width: u32, rgba: &mut [u8]) {
     }
 }
 
+fn sync_text_ui_from_data(ui: &MainWindow, d: &TextLayerData) {
+    ui.set_text_font_family(SharedString::from(&d.font_family));
+    ui.set_text_font_style(SharedString::from(&d.font_style_name));
+    ui.set_text_size_px(d.size_px);
+    ui.set_text_color(Color::from_rgb_u8(d.color[0], d.color[1], d.color[2]));
+    ui.set_text_bold(d.bold);
+    ui.set_text_italic(d.italic);
+    ui.set_text_underline(d.underline);
+    ui.set_text_align(match d.align {
+        TextAlign::Left => 0,
+        TextAlign::Center => 1,
+        TextAlign::Right => 2,
+    });
+    ui.set_text_leading(d.leading);
+    ui.set_text_tracking(d.tracking);
+    ui.set_text_kerning(d.kerning);
+    ui.set_text_anti_alias(d.anti_alias);
+    let wi = d.warp_style as i32;
+    ui.set_text_warp(wi);
+    ui.set_text_warp_label(SharedString::from(d.warp_style.label()));
+    ui.set_text_warp_bend(d.warp_bend);
+    ui.set_text_outline_w(d.outline_width);
+    ui.set_text_outline_color(Color::from_rgb_u8(
+        d.outline_color[0],
+        d.outline_color[1],
+        d.outline_color[2],
+    ));
+    ui.set_text_shadow(d.shadow_enabled);
+    ui.set_text_opacity(d.opacity);
+}
+
+fn read_text_data_from_ui(ui: &MainWindow, base: &TextLayerData) -> TextLayerData {
+    let mut d = base.clone();
+    let fam = ui.get_text_font_family().to_string();
+    if !fam.is_empty() {
+        d.font_family = fam;
+    }
+    let sty = ui.get_text_font_style().to_string();
+    if !sty.is_empty() {
+        d.font_style_name = sty;
+    }
+    d.size_px = ui.get_text_size_px().clamp(6.0, 500.0);
+    let c = ui.get_text_color();
+    d.color = [c.red(), c.green(), c.blue(), 255];
+    d.bold = ui.get_text_bold();
+    d.italic = ui.get_text_italic();
+    d.underline = ui.get_text_underline();
+    d.align = TextAlign::from_index(ui.get_text_align());
+    d.leading = ui.get_text_leading().clamp(0.6, 3.0);
+    d.tracking = ui.get_text_tracking().clamp(-200.0, 1000.0);
+    d.kerning = ui.get_text_kerning();
+    d.anti_alias = ui.get_text_anti_alias();
+    d.warp_style = TextWarpStyle::from_index(ui.get_text_warp());
+    d.warp_bend = ui.get_text_warp_bend().clamp(-1.0, 1.0);
+    d.outline_width = ui.get_text_outline_w().clamp(0.0, 24.0);
+    let oc = ui.get_text_outline_color();
+    d.outline_color = [oc.red(), oc.green(), oc.blue(), 255];
+    d.shadow_enabled = ui.get_text_shadow();
+    d.opacity = ui.get_text_opacity().clamp(0.05, 1.0);
+    d
+}
+
+struct ActiveTextOverlay {
+    box_corners: Option<[(f32, f32); 4]>,
+    rot_handle: Option<((f32, f32), (f32, f32))>,
+    caret: Option<((f32, f32), (f32, f32))>,
+}
+
+fn active_text_overlay(ls: &LayerStack, rt: &EditorRuntime, tool: i32) -> ActiveTextOverlay {
+    if !(rt.text_editing || tool == 15) {
+        return ActiveTextOverlay {
+            box_corners: None,
+            rot_handle: None,
+            caret: None,
+        };
+    }
+    let Some(td) = ls
+        .layers
+        .get(ls.active_index)
+        .and_then(|l| l.text_data.as_ref())
+    else {
+        return ActiveTextOverlay {
+            box_corners: None,
+            rot_handle: None,
+            caret: None,
+        };
+    };
+    let bbox = measure_text_bbox(td);
+    let corners = rotated_box_corners(bbox, td.rotation_deg);
+    let top_mid = (
+        (corners[0].0 + corners[1].0) * 0.5,
+        (corners[0].1 + corners[1].1) * 0.5,
+    );
+    let cx = bbox.0 + bbox.2 * 0.5;
+    let cy = bbox.1 + bbox.3 * 0.5;
+    let rot_knob = rotate_pt(cx, bbox.1 - 28.0, cx, cy, td.rotation_deg);
+    let caret = if rt.text_editing && rt.text_caret_visible {
+        Some(caret_segment(td, rt.text_caret))
+    } else {
+        None
+    };
+    ActiveTextOverlay {
+        box_corners: Some(corners),
+        rot_handle: Some((top_mid, rot_knob)),
+        caret,
+    }
+}
+
+fn text_handle_hit(td: &TextLayerData, px: f32, py: f32, zoom: f32) -> TextDragMode {
+    let tol = (12.0 / zoom.max(0.15)).clamp(8.0, 32.0);
+    let bbox = measure_text_bbox(td);
+    let corners = rotated_box_corners(bbox, td.rotation_deg);
+    let cx = bbox.0 + bbox.2 * 0.5;
+    let cy = bbox.1 + bbox.3 * 0.5;
+    let rot_knob = rotate_pt(cx, bbox.1 - 28.0, cx, cy, td.rotation_deg);
+    if (px - rot_knob.0).hypot(py - rot_knob.1) <= tol * 1.2 {
+        return TextDragMode::Rotate;
+    }
+    let handles = [
+        corners[0],
+        corners[1],
+        corners[2],
+        corners[3],
+        (
+            (corners[0].0 + corners[1].0) * 0.5,
+            (corners[0].1 + corners[1].1) * 0.5,
+        ),
+        (
+            (corners[1].0 + corners[2].0) * 0.5,
+            (corners[1].1 + corners[2].1) * 0.5,
+        ),
+        (
+            (corners[2].0 + corners[3].0) * 0.5,
+            (corners[2].1 + corners[3].1) * 0.5,
+        ),
+        (
+            (corners[3].0 + corners[0].0) * 0.5,
+            (corners[3].1 + corners[0].1) * 0.5,
+        ),
+    ];
+    for (idx, (hx, hy)) in handles.iter().enumerate() {
+        if (px - hx).hypot(py - hy) <= tol {
+            return TextDragMode::Resize(idx);
+        }
+    }
+    TextDragMode::None
+}
+
 fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
     let Some(stack) = &st.layer_stack else { return };
+    let tool = weak.upgrade().map_or(7, |u| u.get_editor_tool());
+    let text_ov = active_text_overlay(stack, &st.editor_rt, tool);
     let ov = CanvasOverlay {
         quick_mask,
         drag_rect: st.editor_rt.drag_rect,
@@ -305,6 +477,9 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         crop_frame: st.editor_rt.crop_frame,
         clone_source: st.editor_rt.clone_source,
         brush_cursor: st.editor_rt.brush_cursor,
+        text_box_corners: text_ov.box_corners,
+        text_rot_handle: text_ov.rot_handle,
+        text_caret: text_ov.caret,
     };
     let mut comp = stack.composite_with_overlays(&ov);
     let (mut w, mut h) = (stack.width, stack.height);
@@ -600,7 +775,6 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let zoom = ui.get_zoom_factor();
             let pan_x = ui.get_pan_x();
             let pan_y = ui.get_pan_y();
-            let text_draft = ui.get_editor_text_draft().to_string();
 
             let Ok(mut st) = s.lock() else { return };
             if !ensure_layer_stack(&mut st) {
@@ -827,19 +1001,66 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             );
                         }
                         15 => {
-                            if let Some(ls) = &mut st.layer_stack {
-                                let fg = ls.fg_color;
-                                let txt = if text_draft.trim().is_empty() {
-                                    "RustyPhotos"
-                                } else {
-                                    text_draft.as_str()
-                                };
-                                ls.add_layer(&format!("Text: {txt}"));
-                                if ls.render_text_on_active(txt, px, py, size.max(24.0), fg) {
-                                    set_status(&w, format!("Placed text layer '{txt}'"));
-                                } else {
-                                    set_status(&w, "Could not load system TrueType font");
+                            let active_td = st
+                                .layer_stack
+                                .as_ref()
+                                .and_then(|ls| ls.layers.get(ls.active_index))
+                                .and_then(|l| l.text_data.clone());
+                            if let Some(td) = active_td {
+                                let hit = text_handle_hit(&td, px, py, zoom);
+                                if hit != TextDragMode::None {
+                                    if let Some(ls) = &mut st.layer_stack {
+                                        ls.push_undo("Transform Text");
+                                    }
+                                    st.editor_rt.text_drag_mode = hit;
+                                    st.editor_rt.text_drag_orig = Some(td);
+                                    push_layer_composite(&w, &st, qm);
+                                    return;
                                 }
+                            }
+                            let hit_layer = st
+                                .layer_stack
+                                .as_ref()
+                                .and_then(|ls| ls.find_text_layer_at(px, py));
+                            if let Some(idx) = hit_layer {
+                                let td_opt = st.layer_stack.as_mut().and_then(|ls| {
+                                    ls.active_index = idx;
+                                    ls.layers.get(idx).and_then(|l| l.text_data.clone())
+                                });
+                                if let Some(td) = td_opt {
+                                    sync_text_ui_from_data(&ui, &td);
+                                    st.editor_rt.text_caret = hit_test_caret(&td, px, py);
+                                    st.editor_rt.text_caret_visible = true;
+                                    if !st.editor_rt.text_editing {
+                                        st.editor_rt.text_pre_edit = Some(td.clone());
+                                        st.editor_rt.text_is_new = false;
+                                    }
+                                    st.editor_rt.text_editing = true;
+                                    st.editor_rt.text_drag_mode = TextDragMode::Move;
+                                    st.editor_rt.text_drag_orig = Some(td);
+                                    ui.set_text_editing(true);
+                                    set_status(
+                                        &w,
+                                        "Editing text · Drag to move · Ctrl+Enter to commit · Esc to cancel",
+                                    );
+                                }
+                            } else {
+                                if st.editor_rt.text_editing {
+                                    let empty_cur = st
+                                        .layer_stack
+                                        .as_ref()
+                                        .and_then(|ls| ls.layers.get(ls.active_index))
+                                        .and_then(|l| l.text_data.as_ref())
+                                        .is_some_and(|td| td.text.trim().is_empty());
+                                    if empty_cur && let Some(ls) = &mut st.layer_stack {
+                                        ls.delete_active_layer();
+                                    }
+                                    st.editor_rt.text_editing = false;
+                                    st.editor_rt.text_pre_edit = None;
+                                    ui.set_text_editing(false);
+                                }
+                                st.editor_rt.text_drag_mode = TextDragMode::CreateBox;
+                                st.editor_rt.drag_rect = Some((ux, uy, ux, uy));
                             }
                         }
                         16 => {
@@ -1002,6 +1223,122 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
                             }
                         }
+                        15 => {
+                            let (sx, sy) = st.editor_rt.start_px;
+                            match st.editor_rt.text_drag_mode {
+                                TextDragMode::CreateBox => {
+                                    st.editor_rt.drag_rect =
+                                        Some((sx.round() as u32, sy.round() as u32, ux, uy));
+                                }
+                                TextDragMode::Move => {
+                                    if (px - sx).hypot(py - sy) >= 4.0
+                                        && let Some(orig) = st.editor_rt.text_drag_orig.clone()
+                                    {
+                                        if !st.editor_rt.move_pushed {
+                                            if let Some(ls) = &mut st.layer_stack {
+                                                ls.push_undo("Move Text");
+                                            }
+                                            st.editor_rt.move_pushed = true;
+                                        }
+                                        let mut updated = orig;
+                                        updated.x += px - sx;
+                                        updated.y += py - sy;
+                                        if let Some(ls) = &mut st.layer_stack {
+                                            ls.update_active_text_layer(updated);
+                                        }
+                                    }
+                                }
+                                TextDragMode::Resize(h_idx) => {
+                                    if let Some(orig) = st.editor_rt.text_drag_orig.clone() {
+                                        let (ldx, ldy) = rotate_pt(
+                                            px - sx,
+                                            py - sy,
+                                            0.0,
+                                            0.0,
+                                            -orig.rotation_deg,
+                                        );
+                                        let mut updated = orig.clone();
+                                        if orig.is_box {
+                                            match h_idx {
+                                                0 => {
+                                                    let nw = (orig.box_width - ldx).max(24.0);
+                                                    let nh = (orig.box_height - ldy).max(20.0);
+                                                    updated.x += orig.box_width - nw;
+                                                    updated.y += orig.box_height - nh;
+                                                    updated.box_width = nw;
+                                                    updated.box_height = nh;
+                                                }
+                                                1 => {
+                                                    let nh = (orig.box_height - ldy).max(20.0);
+                                                    updated.y += orig.box_height - nh;
+                                                    updated.box_width = (orig.box_width + ldx).max(24.0);
+                                                    updated.box_height = nh;
+                                                }
+                                                2 => {
+                                                    updated.box_width = (orig.box_width + ldx).max(24.0);
+                                                    updated.box_height = (orig.box_height + ldy).max(20.0);
+                                                }
+                                                3 => {
+                                                    let nw = (orig.box_width - ldx).max(24.0);
+                                                    updated.x += orig.box_width - nw;
+                                                    updated.box_width = nw;
+                                                    updated.box_height = (orig.box_height + ldy).max(20.0);
+                                                }
+                                                4 => {
+                                                    let nh = (orig.box_height - ldy).max(20.0);
+                                                    updated.y += orig.box_height - nh;
+                                                    updated.box_height = nh;
+                                                }
+                                                5 => {
+                                                    updated.box_width = (orig.box_width + ldx).max(24.0);
+                                                }
+                                                6 => {
+                                                    updated.box_height = (orig.box_height + ldy).max(20.0);
+                                                }
+                                                7 => {
+                                                    let nw = (orig.box_width - ldx).max(24.0);
+                                                    updated.x += orig.box_width - nw;
+                                                    updated.box_width = nw;
+                                                }
+                                                _ => {}
+                                            }
+                                        } else {
+                                            let bbox = measure_text_bbox(&orig);
+                                            let base_dim = bbox.2.max(bbox.3).max(24.0);
+                                            let delta = match h_idx {
+                                                0 | 3 | 7 => -ldx,
+                                                4 => -ldy,
+                                                6 => ldy,
+                                                _ => ldx,
+                                            };
+                                            let scale = ((base_dim + delta) / base_dim).clamp(0.2, 6.0);
+                                            updated.size_px = (orig.size_px * scale).clamp(6.0, 500.0);
+                                            ui.set_text_size_px(updated.size_px);
+                                        }
+                                        if let Some(ls) = &mut st.layer_stack {
+                                            ls.update_active_text_layer(updated);
+                                        }
+                                    }
+                                }
+                                TextDragMode::Rotate => {
+                                    if let Some(orig) = st.editor_rt.text_drag_orig.clone() {
+                                        let bbox = measure_text_bbox(&orig);
+                                        let cx = bbox.0 + bbox.2 * 0.5;
+                                        let cy = bbox.1 + bbox.3 * 0.5;
+                                        let mut deg = (py - cy).atan2(px - cx).to_degrees() + 90.0;
+                                        if shift {
+                                            deg = (deg / 15.0).round() * 15.0;
+                                        }
+                                        let mut updated = orig;
+                                        updated.rotation_deg = deg.rem_euclid(360.0);
+                                        if let Some(ls) = &mut st.layer_stack {
+                                            ls.update_active_text_layer(updated);
+                                        }
+                                    }
+                                }
+                                TextDragMode::None => {}
+                            }
+                        }
                         _ => {}
                     }
                     push_layer_composite(&w, &st, qm);
@@ -1040,6 +1377,43 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 ls.push_undo("Gradient Fill");
                                 ls.fill_gradient_line(sx, sy, px, py, fg, bg);
                             }
+                        }
+                        15 => {
+                            if st.editor_rt.text_drag_mode == TextDragMode::CreateBox {
+                                st.editor_rt.drag_rect = None;
+                                let w_box = (px - sx).abs();
+                                let h_box = (py - sy).abs();
+                                let is_box = w_box >= 24.0 && h_box >= 18.0;
+                                let mut td = TextLayerData {
+                                    x: if is_box { sx.min(px) } else { px },
+                                    y: if is_box { sy.min(py) } else { py },
+                                    is_box,
+                                    box_width: if is_box { w_box.max(48.0) } else { 320.0 },
+                                    box_height: if is_box { h_box.max(24.0) } else { 120.0 },
+                                    ..TextLayerData::default()
+                                };
+                                td = read_text_data_from_ui(&ui, &td);
+                                td.text = String::new();
+                                if let Some(ls) = &mut st.layer_stack {
+                                    ls.add_text_layer(td);
+                                }
+                                st.editor_rt.text_editing = true;
+                                st.editor_rt.text_is_new = true;
+                                st.editor_rt.text_pre_edit = None;
+                                st.editor_rt.text_caret = 0;
+                                st.editor_rt.text_caret_visible = true;
+                                ui.set_text_editing(true);
+                                set_status(
+                                    &w,
+                                    if is_box {
+                                        "Text box ready — type on canvas · Ctrl+Enter to commit · Esc to cancel"
+                                    } else {
+                                        "Type on canvas · Ctrl+Enter to commit · Esc to cancel"
+                                    },
+                                );
+                            }
+                            st.editor_rt.text_drag_mode = TextDragMode::None;
+                            st.editor_rt.text_drag_orig = None;
                         }
                         17 => {
                             st.editor_rt.drag_rect = None;
@@ -1263,6 +1637,397 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             }
         });
     }
+
+    // ── Photoshop/Illustrator Live Type Tool Callbacks & 500ms Caret Blinker ──
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        let timer = Timer::default();
+        timer.start(
+            TimerMode::Repeated,
+            std::time::Duration::from_millis(500),
+            move || {
+                let Some(ui) = w.upgrade() else { return };
+                if !ui.get_text_editing() {
+                    return;
+                }
+                if let Ok(mut st) = s.lock()
+                    && st.editor_rt.text_editing
+                {
+                    st.editor_rt.text_caret_visible = !st.editor_rt.text_caret_visible;
+                    push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+                }
+            },
+        );
+        // Keep timer alive for the lifetime of the application
+        std::mem::forget(timer);
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_key_input(move |ch, ctrl, _shift, alt| {
+            if ctrl || alt || ch.is_empty() {
+                return;
+            }
+            let s_str = ch.as_str();
+            if s_str.chars().all(char::is_control) {
+                return;
+            }
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            if !st.editor_rt.text_editing {
+                return;
+            }
+            let caret = st.editor_rt.text_caret;
+            let mut new_caret = caret;
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(mut td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let mut idx = caret.min(td.text.len());
+                while idx > 0 && !td.text.is_char_boundary(idx) {
+                    idx -= 1;
+                }
+                td.text.insert_str(idx, s_str);
+                new_caret = idx + s_str.len();
+                let preview: String = td
+                    .text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(18)
+                    .collect();
+                if let Some(layer) = ls.layers.get_mut(ls.active_index) {
+                    layer.name = if preview.is_empty() {
+                        "Text Layer".to_owned()
+                    } else {
+                        format!("Text: {preview}")
+                    };
+                }
+                ls.update_active_text_layer(td);
+            }
+            st.editor_rt.text_caret = new_caret;
+            st.editor_rt.text_caret_visible = true;
+            push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_special_key(move |key, _ctrl, _shift| {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            if !st.editor_rt.text_editing {
+                return;
+            }
+            match key.as_str() {
+                "commit" => {
+                    let is_empty = st
+                        .layer_stack
+                        .as_ref()
+                        .and_then(|ls| ls.layers.get(ls.active_index))
+                        .and_then(|l| l.text_data.as_ref())
+                        .is_some_and(|td| td.text.trim().is_empty());
+                    if is_empty && let Some(ls) = &mut st.layer_stack {
+                        ls.delete_active_layer();
+                    }
+                    st.editor_rt.text_editing = false;
+                    st.editor_rt.text_pre_edit = None;
+                    st.editor_rt.text_is_new = false;
+                    ui.set_text_editing(false);
+                    set_status(
+                        &w,
+                        if is_empty {
+                            "Discarded empty text layer"
+                        } else {
+                            "Committed text layer"
+                        },
+                    );
+                }
+                "cancel" => {
+                    let is_new = st.editor_rt.text_is_new;
+                    let pre = st.editor_rt.text_pre_edit.take();
+                    if let Some(ls) = &mut st.layer_stack {
+                        if is_new {
+                            ls.delete_active_layer();
+                        } else if let Some(prev) = pre {
+                            ls.update_active_text_layer(prev);
+                        }
+                    }
+                    st.editor_rt.text_editing = false;
+                    st.editor_rt.text_is_new = false;
+                    ui.set_text_editing(false);
+                    set_status(&w, "Cancelled text edit");
+                }
+                "enter" | "newline" => {
+                    let mut new_caret = st.editor_rt.text_caret;
+                    if let Some(ls) = &mut st.layer_stack
+                        && let Some(mut td) = ls
+                            .layers
+                            .get(ls.active_index)
+                            .and_then(|l| l.text_data.clone())
+                    {
+                        let mut idx = new_caret.min(td.text.len());
+                        while idx > 0 && !td.text.is_char_boundary(idx) {
+                            idx -= 1;
+                        }
+                        td.text.insert(idx, '\n');
+                        new_caret = idx + 1;
+                        ls.update_active_text_layer(td);
+                    }
+                    st.editor_rt.text_caret = new_caret;
+                    st.editor_rt.text_caret_visible = true;
+                }
+                "backspace" => {
+                    let caret = st.editor_rt.text_caret;
+                    let mut new_caret = caret;
+                    if caret > 0
+                        && let Some(ls) = &mut st.layer_stack
+                        && let Some(mut td) = ls
+                            .layers
+                            .get(ls.active_index)
+                            .and_then(|l| l.text_data.clone())
+                    {
+                        let prev = caret_prev(&td, caret);
+                        if prev < caret && caret <= td.text.len() {
+                            td.text.drain(prev..caret);
+                            new_caret = prev;
+                            ls.update_active_text_layer(td);
+                        }
+                    }
+                    st.editor_rt.text_caret = new_caret;
+                    st.editor_rt.text_caret_visible = true;
+                }
+                "delete" => {
+                    let caret = st.editor_rt.text_caret;
+                    if let Some(ls) = &mut st.layer_stack
+                        && let Some(mut td) = ls
+                            .layers
+                            .get(ls.active_index)
+                            .and_then(|l| l.text_data.clone())
+                    {
+                        let next = caret_next(&td, caret);
+                        if caret < next && next <= td.text.len() {
+                            td.text.drain(caret..next);
+                            ls.update_active_text_layer(td);
+                        }
+                    }
+                    st.editor_rt.text_caret_visible = true;
+                }
+                "left" => {
+                    if let Some(td) = st
+                        .layer_stack
+                        .as_ref()
+                        .and_then(|ls| ls.layers.get(ls.active_index))
+                        .and_then(|l| l.text_data.as_ref())
+                    {
+                        st.editor_rt.text_caret = caret_prev(td, st.editor_rt.text_caret);
+                    }
+                    st.editor_rt.text_caret_visible = true;
+                }
+                "right" => {
+                    if let Some(td) = st
+                        .layer_stack
+                        .as_ref()
+                        .and_then(|ls| ls.layers.get(ls.active_index))
+                        .and_then(|l| l.text_data.as_ref())
+                    {
+                        st.editor_rt.text_caret = caret_next(td, st.editor_rt.text_caret);
+                    }
+                    st.editor_rt.text_caret_visible = true;
+                }
+                "home" => {
+                    if let Some(td) = st
+                        .layer_stack
+                        .as_ref()
+                        .and_then(|ls| ls.layers.get(ls.active_index))
+                        .and_then(|l| l.text_data.as_ref())
+                    {
+                        let c = st.editor_rt.text_caret.min(td.text.len());
+                        st.editor_rt.text_caret = td.text[..c].rfind('\n').map_or(0, |p| p + 1);
+                    }
+                    st.editor_rt.text_caret_visible = true;
+                }
+                "end" => {
+                    if let Some(td) = st
+                        .layer_stack
+                        .as_ref()
+                        .and_then(|ls| ls.layers.get(ls.active_index))
+                        .and_then(|l| l.text_data.as_ref())
+                    {
+                        let c = st.editor_rt.text_caret.min(td.text.len());
+                        st.editor_rt.text_caret =
+                            td.text[c..].find('\n').map_or(td.text.len(), |p| c + p);
+                    }
+                    st.editor_rt.text_caret_visible = true;
+                }
+                _ => {}
+            }
+            push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_param_changed(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_open_font_picker(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            if st.editor_rt.cached_font_families.is_empty() {
+                st.editor_rt.cached_font_families = list_system_font_families();
+            }
+            let list: Vec<SharedString> = st
+                .editor_rt
+                .cached_font_families
+                .iter()
+                .map(SharedString::from)
+                .collect();
+            ui.set_font_search_query(SharedString::default());
+            ui.set_font_picker_list(ModelRc::from(Rc::new(VecModel::from(list))));
+            ui.set_show_font_picker(true);
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_search_fonts(move |q| {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            if st.editor_rt.cached_font_families.is_empty() {
+                st.editor_rt.cached_font_families = list_system_font_families();
+            }
+            let needle = q.as_str().trim().to_ascii_lowercase();
+            let list: Vec<SharedString> = st
+                .editor_rt
+                .cached_font_families
+                .iter()
+                .filter(|f| needle.is_empty() || f.to_ascii_lowercase().contains(&needle))
+                .map(SharedString::from)
+                .collect();
+            ui.set_font_picker_list(ModelRc::from(Rc::new(VecModel::from(list))));
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_select_font(move |fam| {
+            let Some(ui) = w.upgrade() else { return };
+            ui.set_text_font_family(fam);
+            ui.set_show_font_picker(false);
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_cycle_style(move || {
+            let Some(ui) = w.upgrade() else { return };
+            const STYLES: [(&str, bool, bool); 4] = [
+                ("Regular", false, false),
+                ("Bold", true, false),
+                ("Italic", false, true),
+                ("Bold Italic", true, true),
+            ];
+            let cur = ui.get_text_font_style();
+            let pos = STYLES.iter().position(|x| x.0 == cur.as_str()).unwrap_or(0);
+            let next = STYLES[(pos + 1) % STYLES.len()];
+            ui.set_text_font_style(SharedString::from(next.0));
+            ui.set_text_bold(next.1);
+            ui.set_text_italic(next.2);
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur_td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur_td);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_cycle_warp(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let next = (ui.get_text_warp() + 1).rem_euclid(16);
+            let style = TextWarpStyle::from_index(next);
+            ui.set_text_warp(next);
+            ui.set_text_warp_label(SharedString::from(style.label()));
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur_td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur_td);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_open_color(move |is_outline| {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            ensure_layer_stack(&mut st);
+            if st.editor_rt.cp_swatches.is_empty() {
+                st.editor_rt.cp_swatches = vec![
+                    [242, 107, 33],
+                    [0, 0, 0],
+                    [255, 255, 255],
+                    [239, 68, 68],
+                    [34, 197, 94],
+                    [59, 130, 246],
+                    [234, 179, 8],
+                    [168, 85, 247],
+                ];
+            }
+            let col = if is_outline {
+                ui.get_text_outline_color()
+            } else {
+                ui.get_text_color()
+            };
+            let rgb = [col.red(), col.green(), col.blue()];
+            let (h, sa, v) = crate::color_math::rgb_to_hsv(rgb);
+            st.editor_rt.text_color_target = if is_outline { 2 } else { 1 };
+            st.editor_rt.cp_editing_bg = false;
+            st.editor_rt.cp_hue = h;
+            st.editor_rt.cp_sat = sa;
+            st.editor_rt.cp_bri = v;
+            ui.set_cp_editing_bg(false);
+            ui.set_cp_current_color(Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+            let (hw, hh, hbuf) = crate::color_math::render_hue_bar(16, 180);
+            ui.set_cp_hue_image(to_slint_img(hw, hh, &hbuf));
+            sync_cp_ui(&ui, &st.editor_rt, true);
+            ui.set_show_color_picker(true);
+        });
+    }
     // ── Photoshop-style Color Picker Callbacks (HSV ↔ RGB ↔ CMYK + Swatches) ──
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
@@ -1382,7 +2147,47 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 st.editor_rt.cp_sat,
                 st.editor_rt.cp_bri,
             );
+            let target = st.editor_rt.text_color_target;
+            st.editor_rt.text_color_target = 0;
             let editing_bg = st.editor_rt.cp_editing_bg;
+            if let Some(ui) = w.upgrade() {
+                ui.set_show_color_picker(false);
+                if target == 1 {
+                    ui.set_text_color(Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+                    if let Some(ls) = &mut st.layer_stack
+                        && let Some(cur) = ls
+                            .layers
+                            .get(ls.active_index)
+                            .and_then(|l| l.text_data.clone())
+                    {
+                        let updated = read_text_data_from_ui(&ui, &cur);
+                        ls.update_active_text_layer(updated);
+                    }
+                    push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+                    set_status(
+                        &w,
+                        format!("Text color #{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]),
+                    );
+                    return;
+                } else if target == 2 {
+                    ui.set_text_outline_color(Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+                    if let Some(ls) = &mut st.layer_stack
+                        && let Some(cur) = ls
+                            .layers
+                            .get(ls.active_index)
+                            .and_then(|l| l.text_data.clone())
+                    {
+                        let updated = read_text_data_from_ui(&ui, &cur);
+                        ls.update_active_text_layer(updated);
+                    }
+                    push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+                    set_status(
+                        &w,
+                        format!("Outline color #{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]),
+                    );
+                    return;
+                }
+            }
             if ensure_layer_stack(&mut st)
                 && let Some(ls) = &mut st.layer_stack
             {
@@ -1393,7 +2198,6 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 }
             }
             if let Some(ui) = w.upgrade() {
-                ui.set_show_color_picker(false);
                 push_layer_composite(&w, &st, ui.get_editor_quick_mask());
             }
             set_status(
@@ -1513,6 +2317,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 let i = usize::try_from(idx.max(0)).unwrap_or(0);
                 if i < ls.layers.len() {
                     ls.active_index = i;
+                    if let Some(td) = ls.layers[i].text_data.as_ref()
+                        && let Some(ui) = w.upgrade()
+                    {
+                        sync_text_ui_from_data(&ui, td);
+                    }
                 }
                 push_active_layer_view(&w, &st);
             }

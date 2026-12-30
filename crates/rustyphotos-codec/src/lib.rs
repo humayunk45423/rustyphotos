@@ -12,6 +12,7 @@ pub mod forensic;
 pub mod forensic_ext;
 pub mod layers;
 pub mod meta;
+pub mod text_engine;
 
 use std::fs;
 use std::io::Cursor;
@@ -44,6 +45,11 @@ pub use layers::{
     export_text_report_pdf, inspect_psd_bytes,
 };
 pub use meta::{ExifDetails, parse_exif_best_effort, parse_exif_full};
+pub use text_engine::{
+    TextAlign, TextLayerData, TextWarpStyle, caret_next, caret_prev, caret_segment, hit_test_caret,
+    list_system_font_families, measure_text_bbox, point_in_text_box, render_text_layer_rgba,
+    rotate_pt, rotated_box_corners,
+};
 
 /// Decoded RGBA8 image ready for GPU upload or preview display.
 #[derive(Debug, Clone)]
