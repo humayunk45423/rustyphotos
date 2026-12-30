@@ -44,11 +44,11 @@ export component OptionsDropdown inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        Text {
-            text: "▾";
-            font-size: 10px;
-            color: Theme.text-muted;
-            vertical-alignment: center;
+        VectorIcon {
+            kind: "chevron-down";
+            icon-size: 12px;
+            icon-color: Theme.text-muted;
+            y: (parent.height - self.height) / 2;
         }
     }
 
@@ -89,7 +89,7 @@ export component OptionsIconBtn inherits Rectangle {
     in property <length> btn-width: 26px;
     callback clicked;
 
-    width: label != "" ? Math.max(btn-width, lbl.preferred-width + 14px) : btn-width;
+    width: label != "" ? Math.max(btn-width, (icon != "" ? 18px : 0px) + lbl.preferred-width + 16px) : btn-width;
     height: 26px;
     border-radius: Theme.r-sm;
     background: primary ? (ta.pressed ? Theme.accent.darker(0.12) : Theme.accent)
@@ -153,7 +153,7 @@ export component OptionsGroupSeg inherits Rectangle {
     in property <length> seg-width: 26px;
     callback clicked;
 
-    width: label != "" ? Math.max(seg-width, lbl.preferred-width + 12px) : seg-width;
+    width: label != "" ? Math.max(seg-width, (icon != "" ? 16px : 0px) + lbl.preferred-width + 14px) : seg-width;
     height: 26px;
     background: selected ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
     border-width: 1px;
@@ -480,18 +480,17 @@ export component OptionsNumberField inherits Rectangle {
         }
 
         if has-dropdown : Rectangle {
-            width: 16px;
+            width: 18px;
             height: parent.height - 2px;
             y: 1px;
             border-radius: 3px;
             background: dd-ta.has-hover ? Theme.hover-bg : transparent;
-            Text {
-                text: "▾";
-                font-size: 10px;
-                color: Theme.text-muted;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                width: parent.width; height: parent.height;
+            VectorIcon {
+                kind: "chevron-down";
+                icon-size: 12px;
+                icon-color: Theme.text-muted;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
             }
             dd-ta := TouchArea {
                 mouse-cursor: pointer;
@@ -506,11 +505,12 @@ export component OptionsPopover inherits Rectangle {
     in property <length> pop-y: 104px;
     in property <length> pop-width: 240px;
     border-radius: Theme.r-lg;
-    background: Theme.surface-bg;
+    // Always 100% solid opaque surface — never transparent bleed-through!
+    background: Theme.effective-dark ? #1f1f24 : #ffffff;
     border-width: 1px;
     border-color: Theme.border-strong;
     drop-shadow-blur: 18px;
-    drop-shadow-color: #00000055;
+    drop-shadow-color: #00000066;
     drop-shadow-offset-y: 6px;
     x: pop-x;
     y: pop-y;

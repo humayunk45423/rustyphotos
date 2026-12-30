@@ -925,8 +925,11 @@ export component MainWindow inherits Window {
                 text-cancel => { root.text-special-key("cancel", false, false); }
                 release-focus => { key-handler.focus(); }
                 brush-size <=> root.brush-size;
+                brush-hardness <=> root.brush-hardness;
                 brush-opacity <=> root.brush-opacity;
                 brush-flow <=> root.brush-flow;
+                zoom-fit => { root.zoom-fit(); }
+                zoom-actual => { root.zoom-actual(); }
                 pen-action(a) => { root.editor-pen-action(a); }
                 crop-action(a) => { root.editor-crop-action(a); }
                 crop-preset-selected(c) => { root.crop-selected(c); }
@@ -4668,17 +4671,22 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         spacing: 2px;
                         for wstyle in [
-                            { idx: 0, label: "None" }, { idx: 1, label: "Arc" }, { idx: 2, label: "Arc Lower" }, { idx: 3, label: "Arc Upper" },
-                            { idx: 4, label: "Arch" }, { idx: 5, label: "Bulge" }, { idx: 6, label: "Shell Lower" }, { idx: 7, label: "Shell Upper" },
-                            { idx: 8, label: "Flag" }, { idx: 9, label: "Wave" }, { idx: 10, label: "Fish" }, { idx: 11, label: "Rise" },
-                            { idx: 12, label: "Fisheye" }, { idx: 13, label: "Inflate" }, { idx: 14, label: "Squeeze" }, { idx: 15, label: "Twist" },
+                            { idx: 0, icon: "warp-0", label: "None" }, { idx: 1, icon: "warp-1", label: "Arc" },
+                            { idx: 2, icon: "warp-2", label: "Arc Lower" }, { idx: 3, icon: "warp-3", label: "Arc Upper" },
+                            { idx: 4, icon: "warp-4", label: "Arch" }, { idx: 5, icon: "warp-5", label: "Bulge" },
+                            { idx: 6, icon: "warp-6", label: "Shell Lower" }, { idx: 7, icon: "warp-7", label: "Shell Upper" },
+                            { idx: 8, icon: "warp-8", label: "Flag" }, { idx: 9, icon: "warp-9", label: "Wave" },
+                            { idx: 10, icon: "warp-10", label: "Fish" }, { idx: 11, icon: "warp-11", label: "Rise" },
+                            { idx: 12, icon: "warp-12", label: "Fisheye" }, { idx: 13, icon: "warp-13", label: "Inflate" },
+                            { idx: 14, icon: "warp-14", label: "Squeeze" }, { idx: 15, icon: "warp-15", label: "Twist" },
                         ] : Rectangle {
-                            height: 24px;
+                            height: 26px;
                             border-radius: Theme.r-sm;
                             background: wta.has-hover ? Theme.hover-bg : (wstyle.idx == root.text-warp ? Theme.accent-soft : transparent);
                             HorizontalLayout {
-                                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                                padding-left: 8px; padding-right: 8px; spacing: 7px;
                                 Text { text: wstyle.idx == root.text-warp ? "✓" : ""; width: 12px; font-size: 11px; color: Theme.accent; vertical-alignment: center; }
+                                VectorIcon { kind: wstyle.icon; icon-size: 16px; icon-color: wstyle.idx == root.text-warp ? Theme.accent : Theme.text-primary; y: (parent.height - self.height) / 2; }
                                 Text { text: wstyle.label; font-size: 12px; color: wstyle.idx == root.text-warp ? Theme.accent : Theme.text-primary; vertical-alignment: center; }
                             }
                             wta := TouchArea {

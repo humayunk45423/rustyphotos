@@ -541,4 +541,178 @@ export component VectorIcon inherits Rectangle {
         fill: root.icon-color; stroke-width: 0px;
         commands: "M12.75 9.25C13.1642 9.25 13.5 9.58579 13.5 10C13.5 10.4142 13.1642 10.75 12.75 10.75H7.25C6.83579 10.75 6.5 10.4142 6.5 10C6.5 9.58579 6.83579 9.25 7.25 9.25H12.75ZM10 2C14.4183 2 18 5.58172 18 10C18 11.9391 17.3098 13.7168 16.1621 15.1016L20.7803 19.7197C21.0731 20.0126 21.0731 20.4874 20.7803 20.7803C20.4874 21.0732 20.0126 21.0732 19.7197 20.7803L15.1016 16.1621C13.7168 17.3098 11.9391 18 10 18C5.58172 18 2 14.4183 2 10C2 5.58172 5.58172 2 10 2ZM10 3.5C6.41015 3.5 3.5 6.41015 3.5 10C3.5 13.5899 6.41015 16.5 10 16.5C13.5899 16.5 16.5 13.5899 16.5 10C16.5 6.41015 13.5899 3.5 10 3.5Z";
     }
+    if kind == "chevron-down" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M6 9 L12 15 L18 9";
+    }
+    if kind == "align-left" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 2px; stroke-line-cap: round;
+        commands: "M4 6 H20 M4 10 H14 M4 14 H18 M4 18 H12";
+    }
+    if kind == "align-center" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 2px; stroke-line-cap: round;
+        commands: "M4 6 H20 M7 10 H17 M5 14 H19 M8 18 H16";
+    }
+    if kind == "align-right" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 2px; stroke-line-cap: round;
+        commands: "M4 6 H20 M10 10 H20 M6 14 H20 M12 18 H20";
+    }
+    if kind == "sel-new" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 5 H19 V19 H5 Z";
+    }
+    if kind == "sel-add" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H14 V14 H4 Z M10 10 H20 V20 H10 Z";
+    }
+    if kind == "sel-sub" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H15 V10 H10 V15 H4 Z M10 10 H20 V20 H10 Z";
+    }
+    if kind == "sel-intersect" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H15 V15 H4 Z M9 9 H20 V20 H9 Z";
+    }
+    if kind == "grad-linear" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M4 12 H20";
+    }
+    if kind == "grad-radial" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 8 A4 4 0 1 0 12 16 A4 4 0 1 0 12 8";
+    }
+    if kind == "grad-angle" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 12 L20 4 M12 12 V20";
+    }
+    if kind == "grad-reflected" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M4 9 H20 M4 15 H20";
+    }
+    if kind == "grad-diamond" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 6 L18 12 L12 18 L6 12 Z";
+    }
+    if kind == "warp-0" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 6 H19 V18 H5 Z";
+    }
+    if kind == "warp-1" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 12 Q12 3 20 12 L18 18 Q12 11 6 18 Z";
+    }
+    if kind == "warp-2" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 6 H19 V14 Q12 22 5 14 Z";
+    }
+    if kind == "warp-3" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 18 H19 V10 Q12 2 5 10 Z";
+    }
+    if kind == "warp-4" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 12 Q12 3 20 12 V19 Q12 11 4 19 Z";
+    }
+    if kind == "warp-5" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 8 Q12 2 19 8 V16 Q12 22 5 16 Z";
+    }
+    if kind == "warp-6" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 6 H19 Q12 20 5 6 M5 14 Q12 22 19 14";
+    }
+    if kind == "warp-7" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 18 H19 V11 Q12 3 5 11 Z";
+    }
+    if kind == "warp-8" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 8 Q8 3 12 8 Q16 13 20 8 V16 Q16 21 12 16 Q8 11 4 16 Z";
+    }
+    if kind == "warp-9" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 7 Q8 3 12 7 Q16 11 20 7 V17 Q16 21 12 17 Q8 13 4 17 Z";
+    }
+    if kind == "warp-10" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 8 Q11 4 16 12 Q18 9 20 7 V17 Q18 15 16 12 Q11 20 4 16 Z";
+    }
+    if kind == "warp-11" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 11 L20 5 V15 L4 19 Z";
+    }
+    if kind == "warp-12" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 7 A5 5 0 1 0 12 17 A5 5 0 1 0 12 7";
+    }
+    if kind == "warp-13" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 12 C4 5 20 5 20 12 C20 19 4 19 4 12 Z";
+    }
+    if kind == "warp-14" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 5 H19 Q14 12 19 19 H5 Q10 12 5 5 Z";
+    }
+    if kind == "warp-15" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 5 H19 V19 H5 Z M12 5 Q15 12 12 19 M5 12 Q12 9 19 12";
+    }
 }
