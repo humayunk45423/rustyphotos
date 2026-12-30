@@ -393,6 +393,12 @@ pub struct CanvasOverlay<'a> {
     pub clone_source: Option<(u32, u32)>,
     /// Live Photoshop brush ring cursor `(cx, cy, radius_px)`.
     pub brush_cursor: Option<(f32, f32, f32)>,
+    /// Active text layer bounding box `[TL, TR, BR, BL]` in document space.
+    pub text_box_corners: Option<[(f32, f32); 4]>,
+    /// Active text layer rotation handle stem `(top_mid, rot_knob)`.
+    pub text_rot_handle: Option<((f32, f32), (f32, f32))>,
+    /// Active text layer blinking caret segment `((x0, y0), (x1, y1))`.
+    pub text_caret: Option<((f32, f32), (f32, f32))>,
 }
 
 /// Masked pixel patch copied or cut from a Marquee / Lasso / Magic Wand selection
@@ -440,6 +446,8 @@ pub struct Layer {
     pub offset_y: i32,
     /// Per-layer untouched pixel snapshot for **History Brush (`Y`)** (never leaks another layer's image!).
     pub original_rgba: Option<Vec<u8>>,
+    /// Editable vector/shaped text model when this layer is a Type Layer (persisted in `.rpx`).
+    pub text_data: Option<crate::text_engine::TextLayerData>,
 }
 
 /// Undo/Redo history snapshot entry (captures entire layer stack for safe crop/layer ops!).
@@ -509,6 +517,7 @@ impl LayerStack {
             offset_x: 0,
             offset_y: 0,
             original_rgba: Some(orig.clone()),
+            text_data: None,
         };
         Self {
             width,
@@ -545,6 +554,7 @@ impl LayerStack {
             offset_x: 0,
             offset_y: 0,
             original_rgba: None,
+            text_data: None,
         };
         self.next_id += 1;
         let insert_at = (self.active_index + 1).min(self.layers.len());
@@ -594,6 +604,7 @@ impl LayerStack {
             offset_x: 0,
             offset_y: 0,
             original_rgba: Some(orig.clone()),
+            text_data: None,
         }];
         self.original_rgba = orig;
         self.next_id += 1;
@@ -1045,6 +1056,140 @@ impl LayerStack {
                 [15, 15, 18, 255],
             );
         }
+        // Active editable Text Layer bounding box, 8 resize handles, rotation knob & caret
+        if let Some([tl, tr, br, bl]) = ov.text_box_corners {
+            let box_col = [56, 189, 248, 255];
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                tl.0,
+                tl.1,
+                tr.0,
+                tr.1,
+                box_col,
+                2,
+            );
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                tr.0,
+                tr.1,
+                br.0,
+                br.1,
+                box_col,
+                2,
+            );
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                br.0,
+                br.1,
+                bl.0,
+                bl.1,
+                box_col,
+                2,
+            );
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                bl.0,
+                bl.1,
+                tl.0,
+                tl.1,
+                box_col,
+                2,
+            );
+            let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
+            let handles = [
+                tl,
+                mid(tl, tr),
+                tr,
+                mid(tr, br),
+                br,
+                mid(br, bl),
+                bl,
+                mid(bl, tl),
+            ];
+            for (hx, hy) in handles {
+                draw_filled_circle(
+                    &mut out,
+                    self.width,
+                    self.height,
+                    hx,
+                    hy,
+                    5.0,
+                    [255, 255, 255, 255],
+                );
+                draw_filled_circle(
+                    &mut out,
+                    self.width,
+                    self.height,
+                    hx,
+                    hy,
+                    3.0,
+                    [242, 107, 33, 255],
+                );
+            }
+        }
+        if let Some(((rx0, ry0), (rx1, ry1))) = ov.text_rot_handle {
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                rx0,
+                ry0,
+                rx1,
+                ry1,
+                [56, 189, 248, 255],
+                2,
+            );
+            draw_filled_circle(
+                &mut out,
+                self.width,
+                self.height,
+                rx1,
+                ry1,
+                6.0,
+                [255, 255, 255, 255],
+            );
+            draw_filled_circle(
+                &mut out,
+                self.width,
+                self.height,
+                rx1,
+                ry1,
+                4.0,
+                [56, 189, 248, 255],
+            );
+        }
+        if let Some(((cx0, cy0), (cx1, cy1))) = ov.text_caret {
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                cx0,
+                cy0,
+                cx1,
+                cy1,
+                [255, 255, 255, 255],
+                3,
+            );
+            draw_line(
+                &mut out,
+                self.width,
+                self.height,
+                cx0,
+                cy0,
+                cx1,
+                cy1,
+                [15, 15, 20, 255],
+                1,
+            );
+        }
         out
     }
 
@@ -1109,6 +1254,10 @@ impl LayerStack {
         }
         layer.offset_x = layer.offset_x.saturating_add(dx);
         layer.offset_y = layer.offset_y.saturating_add(dy);
+        if let Some(td) = layer.text_data.as_mut() {
+            td.x += dx as f32;
+            td.y += dy as f32;
+        }
         let (w, h) = (self.width as i32, self.height as i32);
         let src = layer.rgba.clone();
         layer.rgba.fill(0);
@@ -2096,6 +2245,7 @@ impl LayerStack {
             offset_x: 0,
             offset_y: 0,
             original_rgba: None,
+            text_data: None,
         });
         self.next_id += 1;
         self.active_index = self.layers.len() - 1;
@@ -2291,6 +2441,76 @@ impl LayerStack {
         layer.svg_path = Some(d);
     }
 
+    /// Creates an editable Type Layer (Parley + Skrifa + tiny-skia) and selects it (undoable).
+    pub fn add_text_layer(&mut self, data: crate::text_engine::TextLayerData) -> usize {
+        let preview = data
+            .text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(18)
+            .collect::<String>();
+        let label = if preview.trim().is_empty() {
+            "Type Layer".to_owned()
+        } else {
+            format!("T: {preview}")
+        };
+        let idx = self.add_layer(&label);
+        let rgba = crate::text_engine::render_text_layer_rgba(&data, self.width, self.height);
+        if let Some(l) = self.layers.get_mut(idx) {
+            l.rgba.clone_from(&rgba);
+            l.original_rgba = Some(rgba);
+            l.text_data = Some(data);
+        }
+        idx
+    }
+
+    /// Re-renders the active Type Layer in place from `data`.
+    pub fn update_active_text_layer(&mut self, data: crate::text_engine::TextLayerData) -> bool {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
+            return false;
+        }
+        let rgba = crate::text_engine::render_text_layer_rgba(&data, self.width, self.height);
+        let preview = data
+            .text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(18)
+            .collect::<String>();
+        if let Some(l) = self.layers.get_mut(self.active_index) {
+            l.name = if preview.trim().is_empty() {
+                "Type Layer".to_owned()
+            } else {
+                format!("T: {preview}")
+            };
+            l.rgba.clone_from(&rgba);
+            l.original_rgba = Some(rgba);
+            l.text_data = Some(data);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Finds the topmost visible editable Type Layer containing `(doc_x, doc_y)`.
+    pub fn find_text_layer_at(&self, doc_x: f32, doc_y: f32) -> Option<usize> {
+        for (idx, l) in self.layers.iter().enumerate().rev() {
+            if !l.visible {
+                continue;
+            }
+            if let Some(td) = &l.text_data {
+                let bbox = crate::text_engine::measure_text_bbox(td);
+                if crate::text_engine::point_in_text_box(td, bbox, doc_x, doc_y) {
+                    return Some(idx);
+                }
+            }
+        }
+        None
+    }
+
     /// Renders crisp anti-aliased text onto the active layer using Windows system TrueType font (`ab_glyph`).
     pub fn render_text_on_active(
         &mut self,
@@ -2459,6 +2679,7 @@ impl LayerStack {
                 offset_y: l.offset_y,
                 mask_file,
                 svg_path: l.svg_path.clone(),
+                text_data: l.text_data.clone(),
             });
         }
         // Clean up stale higher-numbered layer PNGs when layer count shrinks.
@@ -2597,6 +2818,7 @@ impl LayerStack {
                 offset_x: lm.offset_x,
                 offset_y: lm.offset_y,
                 original_rgba: orig_opt,
+                text_data: lm.text_data,
             });
         }
         let orig = layers.first().map_or_else(Vec::new, |l| l.rgba.clone());
@@ -2759,6 +2981,8 @@ struct RpxLayerMeta {
     mask_file: Option<String>,
     #[serde(default)]
     svg_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text_data: Option<crate::text_engine::TextLayerData>,
 }
 
 /// Summary parsed read-only from a Photoshop `.psd` file.
@@ -3285,5 +3509,32 @@ mod tests {
         assert!(s.cut_selection().is_none());
         assert_eq!(s.flood_fill_or_erase(0, 0, 10, [0, 0, 0, 255], false), 0);
         assert_eq!(s.history_labels().len(), undo_before);
+    }
+
+    #[test]
+    fn rpx_preserves_editable_text_layer_roundtrip() {
+        let dir = std::env::temp_dir().join("rustyphotos_rpx_text_test");
+        let _ = fs::remove_dir_all(&dir);
+        let mut s = LayerStack::from_background(240, 120, vec![20; 240 * 120 * 4]);
+        let td = crate::text_engine::TextLayerData {
+            text: "বাংলা Test".to_owned(),
+            x: 20.0,
+            y: 20.0,
+            size_px: 32.0,
+            outline_width: 2.0,
+            warp_style: crate::text_engine::TextWarpStyle::Arc,
+            ..Default::default()
+        };
+        s.add_text_layer(td.clone());
+        s.save_rpx(&dir).expect("save rpx");
+        let loaded = LayerStack::load_rpx(&dir).expect("load rpx");
+        let saved_td = loaded.layers[1]
+            .text_data
+            .as_ref()
+            .expect("text_data preserved");
+        assert_eq!(saved_td.text, "বাংলা Test");
+        assert_eq!(saved_td.warp_style, crate::text_engine::TextWarpStyle::Arc);
+        assert!((saved_td.outline_width - 2.0).abs() < 0.01);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
