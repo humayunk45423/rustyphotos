@@ -46,9 +46,9 @@ pub use layers::{
 };
 pub use meta::{ExifDetails, parse_exif_best_effort, parse_exif_full};
 pub use text_engine::{
-    TextAlign, TextLayerData, TextWarpStyle, caret_next, caret_prev, caret_segment, hit_test_caret,
-    list_system_font_families, measure_text_bbox, point_in_text_box, render_text_layer_rgba,
-    rotate_pt, rotated_box_corners,
+    TextAlign, TextAntiAliasMode, TextLayerData, TextWarpStyle, caret_next, caret_prev,
+    caret_segment, hit_test_caret, list_font_styles, list_system_font_families, measure_text_bbox,
+    point_in_text_box, render_text_layer_rgba, rotate_pt, rotated_box_corners,
 };
 
 /// Decoded RGBA8 image ready for GPU upload or preview display.

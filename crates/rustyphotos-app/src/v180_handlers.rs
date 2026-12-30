@@ -51,15 +51,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustyphotos_codec::{
     BLEND_MODE_NAMES, CanvasOverlay, LayerStack, PathfinderOp, SelectionClipboard, ShapeKind,
-    TextAlign, TextLayerData, TextWarpStyle, append_case_log, blend_mode_from_index,
-    blend_mode_to_index, caret_next, caret_prev, caret_segment, compute_clone_heatmap_rgba,
-    compute_ela_rgba, compute_noise_map_rgba, decode_thumbnail, export_image_pdf,
-    export_text_report_pdf, extract_channel_bitplane, hit_test_caret, list_system_font_families,
-    measure_text_bbox, rotate_pt, rotated_box_corners, save_rgba_copy, verify_case_log,
+    TextAlign, TextAntiAliasMode, TextLayerData, TextWarpStyle, append_case_log,
+    blend_mode_from_index, blend_mode_to_index, caret_next, caret_prev, caret_segment,
+    compute_clone_heatmap_rgba, compute_ela_rgba, compute_noise_map_rgba, decode_thumbnail,
+    export_image_pdf, export_text_report_pdf, extract_channel_bitplane, hit_test_caret,
+    list_font_styles, list_system_font_families, measure_text_bbox, rotate_pt, rotated_box_corners,
+    save_rgba_copy, verify_case_log,
 };
 use rustyphotos_contracts::CancelToken;
 use sha2::{Digest, Sha256};
-use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::ai_packs::PeopleDb;
 use crate::ai_runtime::{inspect_runtime_status, install_verified_pack, remove_all_packs};
@@ -342,10 +343,26 @@ fn sync_text_ui_from_data(ui: &MainWindow, d: &TextLayerData) {
     ui.set_text_tracking(d.tracking);
     ui.set_text_kerning(d.kerning);
     ui.set_text_anti_alias(d.anti_alias);
+    ui.set_text_aa_mode(d.anti_alias_mode as i32);
+    ui.set_text_aa_label(SharedString::from(d.anti_alias_mode.label()));
+    ui.set_text_vertical(d.vertical_text);
     let wi = d.warp_style as i32;
     ui.set_text_warp(wi);
     ui.set_text_warp_label(SharedString::from(d.warp_style.label()));
     ui.set_text_warp_bend(d.warp_bend);
+    ui.set_text_warp_horizontal(d.warp_horizontal);
+    ui.set_text_warp_h_distort(d.warp_h_distort);
+    ui.set_text_warp_v_distort(d.warp_v_distort);
+    ui.set_text_h_scale(d.h_scale);
+    ui.set_text_v_scale(d.v_scale);
+    ui.set_text_baseline_shift(d.baseline_shift);
+    ui.set_text_strikethrough(d.strikethrough);
+    ui.set_text_all_caps(d.all_caps);
+    ui.set_text_small_caps(d.small_caps);
+    ui.set_text_superscript(d.superscript);
+    ui.set_text_subscript(d.subscript);
+    ui.set_text_indent_left(d.indent_left);
+    ui.set_text_para_spacing(d.para_spacing);
     ui.set_text_outline_w(d.outline_width);
     ui.set_text_outline_color(Color::from_rgb_u8(
         d.outline_color[0],
@@ -376,9 +393,24 @@ fn read_text_data_from_ui(ui: &MainWindow, base: &TextLayerData) -> TextLayerDat
     d.leading = ui.get_text_leading().clamp(0.6, 3.0);
     d.tracking = ui.get_text_tracking().clamp(-200.0, 1000.0);
     d.kerning = ui.get_text_kerning();
-    d.anti_alias = ui.get_text_anti_alias();
+    d.anti_alias_mode = TextAntiAliasMode::from_index(ui.get_text_aa_mode());
+    d.anti_alias = d.anti_alias_mode != TextAntiAliasMode::None;
+    d.vertical_text = ui.get_text_vertical();
     d.warp_style = TextWarpStyle::from_index(ui.get_text_warp());
     d.warp_bend = ui.get_text_warp_bend().clamp(-1.0, 1.0);
+    d.warp_horizontal = ui.get_text_warp_horizontal();
+    d.warp_h_distort = ui.get_text_warp_h_distort().clamp(-1.0, 1.0);
+    d.warp_v_distort = ui.get_text_warp_v_distort().clamp(-1.0, 1.0);
+    d.h_scale = ui.get_text_h_scale().clamp(0.25, 4.0);
+    d.v_scale = ui.get_text_v_scale().clamp(0.25, 4.0);
+    d.baseline_shift = ui.get_text_baseline_shift().clamp(-200.0, 200.0);
+    d.strikethrough = ui.get_text_strikethrough();
+    d.all_caps = ui.get_text_all_caps();
+    d.small_caps = ui.get_text_small_caps();
+    d.superscript = ui.get_text_superscript();
+    d.subscript = ui.get_text_subscript();
+    d.indent_left = ui.get_text_indent_left().clamp(0.0, 400.0);
+    d.para_spacing = ui.get_text_para_spacing().clamp(0.0, 200.0);
     d.outline_width = ui.get_text_outline_w().clamp(0.0, 24.0);
     let oc = ui.get_text_outline_color();
     d.outline_color = [oc.red(), oc.green(), oc.blue(), 255];
@@ -1938,8 +1970,31 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_text_select_font(move |fam| {
             let Some(ui) = w.upgrade() else { return };
+            let fam_str = fam.as_str().to_owned();
             ui.set_text_font_family(fam);
             ui.set_show_font_picker(false);
+
+            // Update Recent fonts (MRU up to 4)
+            let mut recents: Vec<SharedString> = vec![SharedString::from(&fam_str)];
+            for r in ui.get_recent_fonts().iter() {
+                if r.as_str() != fam_str && recents.len() < 4 {
+                    recents.push(r);
+                }
+            }
+            ui.set_recent_fonts(ModelRc::from(Rc::new(VecModel::from(recents))));
+
+            // Populate real styles for this font family
+            let styles = list_font_styles(&fam_str);
+            let cur_style = ui.get_text_font_style().to_string();
+            if !styles.contains(&cur_style)
+                && let Some(first) = styles.first()
+            {
+                ui.set_text_font_style(SharedString::from(first));
+            }
+            let style_models: Vec<SharedString> =
+                styles.into_iter().map(SharedString::from).collect();
+            ui.set_text_font_styles(ModelRc::from(Rc::new(VecModel::from(style_models))));
+
             let Ok(mut st) = s.lock() else { return };
             if let Some(ls) = &mut st.layer_stack
                 && let Some(cur) = ls
@@ -1954,21 +2009,56 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         });
     }
     {
-        let (w, s) = (weak.clone(), Arc::clone(state));
-        ui.on_text_cycle_style(move || {
+        let w = weak.clone();
+        ui.on_text_open_style_picker(move || {
             let Some(ui) = w.upgrade() else { return };
-            const STYLES: [(&str, bool, bool); 4] = [
-                ("Regular", false, false),
-                ("Bold", true, false),
-                ("Italic", false, true),
-                ("Bold Italic", true, true),
-            ];
-            let cur = ui.get_text_font_style();
-            let pos = STYLES.iter().position(|x| x.0 == cur.as_str()).unwrap_or(0);
-            let next = STYLES[(pos + 1) % STYLES.len()];
-            ui.set_text_font_style(SharedString::from(next.0));
-            ui.set_text_bold(next.1);
-            ui.set_text_italic(next.2);
+            let fam = ui.get_text_font_family().to_string();
+            let styles: Vec<SharedString> = list_font_styles(&fam)
+                .into_iter()
+                .map(SharedString::from)
+                .collect();
+            ui.set_text_font_styles(ModelRc::from(Rc::new(VecModel::from(styles))));
+            ui.set_show_style_picker(!ui.get_show_style_picker());
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_select_style(move |sty| {
+            let Some(ui) = w.upgrade() else { return };
+            let low = sty.as_str().to_ascii_lowercase();
+            ui.set_text_font_style(sty);
+            ui.set_text_bold(low.contains("bold") && !low.contains("semi"));
+            ui.set_text_italic(low.contains("italic") || low.contains("oblique"));
+            ui.set_show_style_picker(false);
+            let Ok(mut st) = s.lock() else { return };
+            if let Some(ls) = &mut st.layer_stack
+                && let Some(cur_td) = ls
+                    .layers
+                    .get(ls.active_index)
+                    .and_then(|l| l.text_data.clone())
+            {
+                let updated = read_text_data_from_ui(&ui, &cur_td);
+                ls.update_active_text_layer(updated);
+                push_layer_composite(&w, &st, ui.get_editor_quick_mask());
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_text_open_aa_picker(move || {
+            if let Some(ui) = w.upgrade() {
+                ui.set_show_aa_picker(!ui.get_show_aa_picker());
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_text_select_aa(move |idx| {
+            let Some(ui) = w.upgrade() else { return };
+            let mode = TextAntiAliasMode::from_index(idx);
+            ui.set_text_aa_mode(idx);
+            ui.set_text_aa_label(SharedString::from(mode.label()));
+            ui.set_text_anti_alias(mode != TextAntiAliasMode::None);
             let Ok(mut st) = s.lock() else { return };
             if let Some(ls) = &mut st.layer_stack
                 && let Some(cur_td) = ls
@@ -1984,11 +2074,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
-        ui.on_text_cycle_warp(move || {
+        ui.on_text_select_warp(move |idx| {
             let Some(ui) = w.upgrade() else { return };
-            let next = (ui.get_text_warp() + 1).rem_euclid(16);
-            let style = TextWarpStyle::from_index(next);
-            ui.set_text_warp(next);
+            let style = TextWarpStyle::from_index(idx);
+            ui.set_text_warp(idx);
             ui.set_text_warp_label(SharedString::from(style.label()));
             let Ok(mut st) = s.lock() else { return };
             if let Some(ls) = &mut st.layer_stack
@@ -2001,6 +2090,35 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 ls.update_active_text_layer(updated);
                 push_layer_composite(&w, &st, ui.get_editor_quick_mask());
             }
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_tool_reset_current(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if ui.get_editor_tool() == 15 {
+                sync_text_ui_from_data(&ui, &TextLayerData::default());
+            } else {
+                ui.set_brush_size(28.0);
+                ui.set_brush_hardness(0.35);
+                ui.set_brush_opacity(100.0);
+                ui.set_brush_flow(100.0);
+                ui.set_editor_wand_tolerance(28.0);
+            }
+            set_status(&w, "Reset active tool options");
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_tool_reset_all(move || {
+            let Some(ui) = w.upgrade() else { return };
+            sync_text_ui_from_data(&ui, &TextLayerData::default());
+            ui.set_brush_size(28.0);
+            ui.set_brush_hardness(0.35);
+            ui.set_brush_opacity(100.0);
+            ui.set_brush_flow(100.0);
+            ui.set_editor_wand_tolerance(28.0);
+            set_status(&w, "Reset all tool options to defaults");
         });
     }
     {

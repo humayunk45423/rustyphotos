@@ -144,6 +144,53 @@ impl TextAlign {
     }
 }
 
+/// Photoshop-compatible Type anti-aliasing modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TextAntiAliasMode {
+    /// Aliased edges (no anti-aliasing).
+    None,
+    /// Crisp, sharp edges.
+    Sharp,
+    /// Balanced crispness.
+    Crisp,
+    /// Slightly heavier stems.
+    Strong,
+    /// Smooth anti-aliased rendering.
+    #[default]
+    Smooth,
+}
+
+impl TextAntiAliasMode {
+    /// Maps a UI dropdown index (`0..=4`) to `TextAntiAliasMode`.
+    pub fn from_index(idx: i32) -> Self {
+        match idx {
+            0 => Self::None,
+            1 => Self::Sharp,
+            2 => Self::Crisp,
+            3 => Self::Strong,
+            _ => Self::Smooth,
+        }
+    }
+
+    /// Short human-readable label for the Options Bar dropdown.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Sharp => "Sharp",
+            Self::Crisp => "Crisp",
+            Self::Strong => "Strong",
+            Self::Smooth => "Smooth",
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_one() -> f32 {
+    1.0
+}
+
 /// Serializable, non-destructive editable text layer state (persisted in `.rpx`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextLayerData {
@@ -205,6 +252,51 @@ pub struct TextLayerData {
     pub shadow_color: [u8; 4],
     /// Text layer opacity (`0.0..=1.0`).
     pub opacity: f32,
+    /// Anti-aliasing preset (`None`, `Sharp`, `Crisp`, `Strong`, `Smooth`).
+    #[serde(default)]
+    pub anti_alias_mode: TextAntiAliasMode,
+    /// Warp direction (`true` = Horizontal, `false` = Vertical).
+    #[serde(default = "default_true")]
+    pub warp_horizontal: bool,
+    /// Warp horizontal distortion (`-1.0..=1.0`).
+    #[serde(default)]
+    pub warp_h_distort: f32,
+    /// Warp vertical distortion (`-1.0..=1.0`).
+    #[serde(default)]
+    pub warp_v_distort: f32,
+    /// Vertical type orientation (`true` = top-to-bottom).
+    #[serde(default)]
+    pub vertical_text: bool,
+    /// Horizontal glyph scale (`0.25..=4.0`, default `1.0`).
+    #[serde(default = "default_one")]
+    pub h_scale: f32,
+    /// Vertical glyph scale (`0.25..=4.0`, default `1.0`).
+    #[serde(default = "default_one")]
+    pub v_scale: f32,
+    /// Baseline shift in pixels.
+    #[serde(default)]
+    pub baseline_shift: f32,
+    /// Strikethrough decoration.
+    #[serde(default)]
+    pub strikethrough: bool,
+    /// All-caps transform.
+    #[serde(default)]
+    pub all_caps: bool,
+    /// Small-caps transform.
+    #[serde(default)]
+    pub small_caps: bool,
+    /// Superscript transform.
+    #[serde(default)]
+    pub superscript: bool,
+    /// Subscript transform.
+    #[serde(default)]
+    pub subscript: bool,
+    /// Paragraph left indent in pixels.
+    #[serde(default)]
+    pub indent_left: f32,
+    /// Extra paragraph spacing in pixels.
+    #[serde(default)]
+    pub para_spacing: f32,
 }
 
 impl Default for TextLayerData {
@@ -239,6 +331,21 @@ impl Default for TextLayerData {
             shadow_offset_y: 4.0,
             shadow_color: [0, 0, 0, 165],
             opacity: 1.0,
+            anti_alias_mode: TextAntiAliasMode::Smooth,
+            warp_horizontal: true,
+            warp_h_distort: 0.0,
+            warp_v_distort: 0.0,
+            vertical_text: false,
+            h_scale: 1.0,
+            v_scale: 1.0,
+            baseline_shift: 0.0,
+            strikethrough: false,
+            all_caps: false,
+            small_caps: false,
+            superscript: false,
+            subscript: false,
+            indent_left: 0.0,
+            para_spacing: 0.0,
         }
     }
 }
@@ -278,6 +385,46 @@ pub fn list_system_font_families() -> Vec<String> {
     names
 }
 
+/// Lists the real font styles/faces installed for `family` (e.g. `Regular`, `Bold`, `Italic`).
+pub fn list_font_styles(family: &str) -> Vec<String> {
+    let Ok(mut eng) = shared_engine().lock() else {
+        return vec!["Regular".to_owned()];
+    };
+    let Some(fam) = eng.font_cx.collection.family_by_name(family) else {
+        return vec!["Regular".to_owned()];
+    };
+    let mut entries: Vec<(u16, u8, String)> = Vec::new();
+    for info in fam.fonts() {
+        let w = info.weight().value().round() as u16;
+        let is_it = u8::from(info.style() != parley::style::FontStyle::Normal);
+        let w_name = match w {
+            0..=150 => "Thin",
+            151..=250 => "ExtraLight",
+            251..=350 => "Light",
+            351..=450 => "Regular",
+            451..=550 => "Medium",
+            551..=650 => "SemiBold",
+            651..=750 => "Bold",
+            751..=850 => "ExtraBold",
+            _ => "Black",
+        };
+        let label = match (w_name, is_it) {
+            ("Regular", 1) => "Italic".to_owned(),
+            (wn, 1) => format!("{wn} Italic"),
+            (wn, _) => wn.to_owned(),
+        };
+        entries.push((w, is_it, label));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut seen = std::collections::HashSet::new();
+    entries.retain(|e| seen.insert(e.2.clone()));
+    if entries.is_empty() {
+        vec!["Regular".to_owned()]
+    } else {
+        entries.into_iter().map(|e| e.2).collect()
+    }
+}
+
 fn resolve_weight_style(data: &TextLayerData) -> (FontWeight, FontStyle) {
     let low = data.font_style_name.to_ascii_lowercase();
     let base_w: f32 = if low.contains("black") {
@@ -306,13 +453,23 @@ fn resolve_weight_style(data: &TextLayerData) -> (FontWeight, FontStyle) {
 
 fn build_layout(eng: &mut SharedTextEngine, data: &TextLayerData) -> Layout<()> {
     let SharedTextEngine { font_cx, layout_cx } = eng;
+    let transformed: String;
     let display_text = if data.text.is_empty() {
         " "
+    } else if data.all_caps || data.small_caps {
+        transformed = data.text.to_uppercase();
+        transformed.as_str()
     } else {
         data.text.as_str()
     };
     let mut builder = layout_cx.ranged_builder(font_cx, display_text, 1.0, true);
-    let size = data.size_px.clamp(8.0, 400.0);
+    let mut size = data.size_px.clamp(8.0, 400.0);
+    if data.small_caps {
+        size *= 0.82;
+    }
+    if data.superscript || data.subscript {
+        size *= 0.62;
+    }
     let (weight, style) = resolve_weight_style(data);
     let tracking_px = (data.tracking.clamp(-200.0, 600.0) / 1000.0) * size;
     let kern_css = if data.kerning {
@@ -500,17 +657,32 @@ struct SkiaGlyphPen<'a> {
     origin_x: f32,
     origin_y: f32,
     slant: f32,
+    h_scale: f32,
+    v_scale: f32,
     warp: TextWarpStyle,
     bend: f32,
+    h_distort: f32,
+    v_distort: f32,
     box_bounds: (f32, f32, f32, f32),
 }
 
 impl SkiaGlyphPen<'_> {
     fn map_pt(&self, x: f32, y: f32) -> (f32, f32) {
-        // Apply faux-italic slant relative to glyph baseline (y is Y-up in skrifa, flipped here).
-        let sx = self.origin_x + x - y * self.slant;
-        let sy = self.origin_y - y;
-        apply_warp(sx, sy, self.box_bounds, self.warp, self.bend)
+        // Apply H/V scale + faux-italic slant relative to glyph baseline (y is Y-up in skrifa, flipped here).
+        let gx = x * self.h_scale;
+        let gy = y * self.v_scale;
+        let sx = self.origin_x + gx - gy * self.slant;
+        let sy = self.origin_y - gy;
+        let (wx, wy) = apply_warp(sx, sy, self.box_bounds, self.warp, self.bend);
+        if self.h_distort.abs() < 0.001 && self.v_distort.abs() < 0.001 {
+            return (wx, wy);
+        }
+        let (bx, by, bw, bh) = self.box_bounds;
+        let u = ((wx - bx) / bw.max(1.0)) * 2.0 - 1.0;
+        let v = ((wy - by) / bh.max(1.0)) * 2.0 - 1.0;
+        let dx = self.h_distort * v * bw * 0.22;
+        let dy = self.v_distort * u * bh * 0.22;
+        (wx + dx, wy + dy)
     }
 }
 
@@ -684,13 +856,24 @@ fn build_text_path(data: &TextLayerData) -> Option<(Path, (f32, f32, f32, f32))>
 
             for g in glyph_run.positioned_glyphs() {
                 if let Some(glyph) = outlines.get(skrifa::GlyphId::from(g.id)) {
+                    let script_shift = if data.superscript {
+                        -data.size_px * 0.32
+                    } else if data.subscript {
+                        data.size_px * 0.18
+                    } else {
+                        0.0
+                    };
                     let mut pen = SkiaGlyphPen {
                         pb: &mut pb,
-                        origin_x: data.x + g.x,
-                        origin_y: line_y + g.y,
+                        origin_x: data.x + data.indent_left + g.x * data.h_scale.clamp(0.25, 4.0),
+                        origin_y: line_y + g.y - data.baseline_shift + script_shift,
                         slant,
+                        h_scale: data.h_scale.clamp(0.25, 4.0),
+                        v_scale: data.v_scale.clamp(0.25, 4.0),
                         warp: data.warp_style,
                         bend: data.warp_bend,
+                        h_distort: data.warp_h_distort,
+                        v_distort: data.warp_v_distort,
                         box_bounds: bbox,
                     };
                     let _ = glyph.draw(DrawSettings::unhinted(fsize, loc), &mut pen);
@@ -698,9 +881,25 @@ fn build_text_path(data: &TextLayerData) -> Option<(Path, (f32, f32, f32, f32))>
             }
         }
         if data.underline {
-            let ux0 = data.x + metrics.offset;
-            let ux1 = ux0 + metrics.advance;
-            let uy = data.y + metrics.baseline + (data.size_px * 0.1).max(1.5);
+            let ux0 = data.x + data.indent_left + metrics.offset;
+            let ux1 = ux0 + metrics.advance * data.h_scale.clamp(0.25, 4.0);
+            let uy =
+                data.y + metrics.baseline - data.baseline_shift + (data.size_px * 0.1).max(1.5);
+            let th = (data.size_px * 0.06).max(1.2);
+            let (p0x, p0y) = apply_warp(ux0, uy, bbox, data.warp_style, data.warp_bend);
+            let (p1x, p1y) = apply_warp(ux1, uy, bbox, data.warp_style, data.warp_bend);
+            let (p2x, p2y) = apply_warp(ux1, uy + th, bbox, data.warp_style, data.warp_bend);
+            let (p3x, p3y) = apply_warp(ux0, uy + th, bbox, data.warp_style, data.warp_bend);
+            pb.move_to(p0x, p0y);
+            pb.line_to(p1x, p1y);
+            pb.line_to(p2x, p2y);
+            pb.line_to(p3x, p3y);
+            pb.close();
+        }
+        if data.strikethrough {
+            let ux0 = data.x + data.indent_left + metrics.offset;
+            let ux1 = ux0 + metrics.advance * data.h_scale.clamp(0.25, 4.0);
+            let uy = data.y + metrics.baseline - data.baseline_shift - data.size_px * 0.28;
             let th = (data.size_px * 0.06).max(1.2);
             let (p0x, p0y) = apply_warp(ux0, uy, bbox, data.warp_style, data.warp_bend);
             let (p1x, p1y) = apply_warp(ux1, uy, bbox, data.warp_style, data.warp_bend);
@@ -820,10 +1019,12 @@ pub fn render_text_layer_rgba(data: &TextLayerData, canvas_w: u32, canvas_h: u32
         );
     }
 
+    let aa = data.anti_alias && data.anti_alias_mode != TextAntiAliasMode::None;
+
     // 2. Optional Outline (Stroke behind fill so inner glyph stays crisp)
     if data.outline_width > 0.05 {
         let mut paint = Paint {
-            anti_alias: data.anti_alias,
+            anti_alias: aa,
             ..Paint::default()
         };
         paint.set_color(premul_color(data.outline_color, op));
@@ -838,7 +1039,7 @@ pub fn render_text_layer_rgba(data: &TextLayerData, canvas_w: u32, canvas_h: u32
 
     // 3. Fill (with optional faux bold stroke when bold is active and family lacks bold weight)
     let mut fill_paint = Paint {
-        anti_alias: data.anti_alias,
+        anti_alias: aa,
         ..Paint::default()
     };
     fill_paint.set_color(premul_color(data.color, op));

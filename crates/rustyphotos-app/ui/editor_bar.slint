@@ -6,6 +6,15 @@
 import { Theme, TooltipState } from "tokens.slint";
 import { VectorIcon } from "icons.slint";
 import { IconBtn, ChipBtn, PrimaryBtn } from "controls.slint";
+import {
+    OptionsSeparator,
+    OptionsDropdown,
+    OptionsIconBtn,
+    OptionsGroupSeg,
+    OptionsIconGroup,
+    OptionsColorSwatch,
+    OptionsNumberField,
+} from "options_components.slint";
 
 component ToolTile inherits Rectangle {
     in property <string> icon;
@@ -361,28 +370,28 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <string> text-font-style: "Regular";
     in-out property <float> text-size-px: 48.0;
     in-out property <color> text-color: #ffffff;
-    in-out property <bool> text-bold: false;
-    in-out property <bool> text-italic: false;
-    in-out property <bool> text-underline: false;
     in-out property <int> text-align: 0;
-    in-out property <float> text-leading: 1.2;
-    in-out property <float> text-tracking: 0.0;
-    in-out property <bool> text-kerning: true;
-    in-out property <bool> text-anti-alias: true;
-    in-out property <string> text-warp-label: "None";
     in-out property <int> text-warp: 0;
-    in-out property <float> text-warp-bend: 0.45;
-    in-out property <float> text-outline-w: 0.0;
-    in-out property <color> text-outline-color: #000000;
-    in-out property <bool> text-shadow: false;
-    in-out property <float> text-opacity: 1.0;
+    in-out property <string> text-aa-label: "Smooth";
+    in-out property <bool> text-vertical: false;
+    in-out property <bool> show-font-picker: false;
+    in-out property <bool> show-style-picker: false;
+    in-out property <bool> show-size-picker: false;
+    in-out property <bool> show-aa-picker: false;
+    in-out property <bool> show-warp-dialog: false;
+    in-out property <bool> show-char-panel: false;
+    in-out property <bool> show-tool-preset-menu: false;
     callback text-param-changed;
     callback text-open-font-picker;
-    callback text-cycle-style;
-    callback text-cycle-warp;
+    callback text-open-style-picker;
+    callback text-open-size-picker;
+    callback text-open-aa-picker;
+    callback text-open-warp-dialog;
+    callback text-open-char-panel;
     callback text-open-color(bool);
     callback text-commit;
     callback text-cancel;
+    callback toggle-tool-preset-menu;
     callback release-focus;
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
@@ -410,36 +419,27 @@ export component EditorOptionsBar inherits Rectangle {
     callback tool-param-changed;
     callback clone-pick-mode;
 
-    height: 46px;
+    height: 40px;
     background: Theme.surface-bg;
     border-width: 1px;
     border-color: Theme.border-subtle;
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 8px;
+        padding-right: 8px;
         spacing: 6px;
         alignment: start;
 
-        Rectangle {
-            height: 28px;
-            width: lbl.preferred-width + 16px;
-            border-radius: Theme.r-md;
-            background: Theme.accent-soft;
-            border-width: 1px;
-            border-color: Theme.accent-soft-border;
+        OptionsDropdown {
+            value: root.active-tool-name;
+            field-width: 108px;
+            open: root.show-tool-preset-menu;
+            tooltip: "Tool Preset · Right-click to Reset";
             y: (parent.height - self.height) / 2;
-            lbl := Text {
-                x: 8px;
-                text: root.active-tool-name;
-                font-family: Theme.font-text;
-                font-size: Theme.fs-meta;
-                font-weight: 600;
-                color: Theme.accent;
-                vertical-alignment: center;
-                height: parent.height;
-            }
+            clicked => { root.toggle-tool-preset-menu(); }
+            right-clicked => { root.toggle-tool-preset-menu(); }
         }
+        OptionsSeparator { y: (parent.height - self.height) / 2; }
 
         if active-tool == 1 : HorizontalLayout {
             spacing: 4px;
@@ -586,87 +586,127 @@ export component EditorOptionsBar inherits Rectangle {
             ChipBtn { label: "Fill"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
             ChipBtn { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
         }
-        if active-tool == 15 : Flickable {
-            horizontal-stretch: 1;
-            height: 36px;
-            y: (parent.height - self.height) / 2;
-            content-width: type-row.preferred-width;
-            interactive: true;
+        if active-tool == 15 : HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
 
-            type-row := HorizontalLayout {
-                spacing: 4px;
-                height: 36px;
-                alignment: start;
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg {
+                    label: "H";
+                    tooltip: "Horizontal Type";
+                    selected: !root.text-vertical;
+                    is-first: true;
+                    clicked => { root.text-vertical = false; root.text-param-changed(); }
+                }
+                OptionsGroupSeg {
+                    label: "V";
+                    tooltip: "Vertical Type";
+                    selected: root.text-vertical;
+                    is-last: true;
+                    clicked => { root.text-vertical = true; root.text-param-changed(); }
+                }
+            }
 
-                // Font family picker button
-                ChipBtn {
-                    label: root.text-font-family + " ▾";
-                    y: (parent.height - self.height) / 2;
-                    clicked => { root.text-open-font-picker(); }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+
+            OptionsDropdown {
+                value: root.text-font-family;
+                field-width: 138px;
+                open: root.show-font-picker;
+                tooltip: "Font Family";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-font-picker(); }
+            }
+
+            OptionsDropdown {
+                value: root.text-font-style;
+                field-width: 96px;
+                open: root.show-style-picker;
+                tooltip: "Font Style";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-style-picker(); }
+            }
+
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+
+            OptionsNumberField {
+                label: "T";
+                unit: "pt";
+                value <=> root.text-size-px;
+                min-val: 6.0;
+                max-val: 400.0;
+                step: 1.0;
+                has-dropdown: true;
+                open: root.show-size-picker;
+                field-width: 84px;
+                tooltip: "Font Size (scrub, type, wheel, or ▾ presets)";
+                y: (parent.height - self.height) / 2;
+                value-committed(v) => { root.text-size-px = v; root.text-param-changed(); }
+                dropdown-clicked => { root.text-open-size-picker(); }
+                release-focus => { root.release-focus(); }
+            }
+
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+
+            OptionsDropdown {
+                value: root.text-aa-label;
+                field-width: 84px;
+                open: root.show-aa-picker;
+                tooltip: "Anti-aliasing Method";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-aa-picker(); }
+            }
+
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg {
+                    label: "⫷";
+                    tooltip: "Left Align Text";
+                    selected: root.text-align == 0;
+                    is-first: true;
+                    clicked => { root.text-align = 0; root.text-param-changed(); }
                 }
-                // Style cycle
-                ChipBtn {
-                    label: root.text-font-style;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { root.text-cycle-style(); }
+                OptionsGroupSeg {
+                    label: "≡";
+                    tooltip: "Center Text";
+                    selected: root.text-align == 1;
+                    clicked => { root.text-align = 1; root.text-param-changed(); }
                 }
-                // Size
-                Text { text: Math.round(root.text-size-px) + "px"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
-                IconBtn { icon: "minus"; tooltip: "Smaller"; y: (parent.height - self.height) / 2; clicked => { root.text-size-px = Math.max(8, root.text-size-px - 4); root.text-param-changed(); } }
-                IconBtn { icon: "plus"; tooltip: "Larger"; y: (parent.height - self.height) / 2; clicked => { root.text-size-px = Math.min(300, root.text-size-px + 4); root.text-param-changed(); } }
-                // Fill Color swatch
-                Rectangle {
-                    width: 24px; height: 24px;
-                    border-radius: 4px;
-                    background: root.text-color;
-                    border-width: 1.5px;
-                    border-color: Theme.border-strong;
-                    y: (parent.height - self.height) / 2;
-                    TouchArea { mouse-cursor: pointer; clicked => { root.text-open-color(false); } }
+                OptionsGroupSeg {
+                    label: "⫸";
+                    tooltip: "Right Align Text";
+                    selected: root.text-align == 2;
+                    is-last: true;
+                    clicked => { root.text-align = 2; root.text-param-changed(); }
                 }
-                // Bold / Italic / Underline
-                ChipBtn { label: "B"; selected: root.text-bold; y: (parent.height - self.height) / 2; clicked => { root.text-bold = !root.text-bold; root.text-param-changed(); } }
-                ChipBtn { label: "I"; selected: root.text-italic; y: (parent.height - self.height) / 2; clicked => { root.text-italic = !root.text-italic; root.text-param-changed(); } }
-                ChipBtn { label: "U"; selected: root.text-underline; y: (parent.height - self.height) / 2; clicked => { root.text-underline = !root.text-underline; root.text-param-changed(); } }
-                // Align
-                ChipBtn { label: "L"; selected: root.text-align == 0; y: (parent.height - self.height) / 2; clicked => { root.text-align = 0; root.text-param-changed(); } }
-                ChipBtn { label: "C"; selected: root.text-align == 1; y: (parent.height - self.height) / 2; clicked => { root.text-align = 1; root.text-param-changed(); } }
-                ChipBtn { label: "R"; selected: root.text-align == 2; y: (parent.height - self.height) / 2; clicked => { root.text-align = 2; root.text-param-changed(); } }
-                // Leading
-                Text { text: "Lead " + (Math.round(root.text-leading * 10.0) / 10.0); font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
-                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-leading = Math.max(0.7, root.text-leading - 0.1); root.text-param-changed(); } }
-                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-leading = Math.min(2.6, root.text-leading + 0.1); root.text-param-changed(); } }
-                // Tracking
-                Text { text: "Trk " + Math.round(root.text-tracking); font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
-                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-tracking = Math.max(-150, root.text-tracking - 20); root.text-param-changed(); } }
-                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-tracking = Math.min(400, root.text-tracking + 20); root.text-param-changed(); } }
-                // Kerning & Anti-alias
-                ChipBtn { label: "Kern"; selected: root.text-kerning; y: (parent.height - self.height) / 2; clicked => { root.text-kerning = !root.text-kerning; root.text-param-changed(); } }
-                ChipBtn { label: root.text-anti-alias ? "AA:Smooth" : "AA:Crisp"; selected: root.text-anti-alias; y: (parent.height - self.height) / 2; clicked => { root.text-anti-alias = !root.text-anti-alias; root.text-param-changed(); } }
-                // Warp & Bend
-                ChipBtn { label: "Warp: " + root.text-warp-label; selected: root.text-warp != 0; y: (parent.height - self.height) / 2; clicked => { root.text-cycle-warp(); } }
-                if root.text-warp != 0 : IconBtn { icon: "minus"; tooltip: "Less Bend"; y: (parent.height - self.height) / 2; clicked => { root.text-warp-bend = Math.max(-1.0, root.text-warp-bend - 0.15); root.text-param-changed(); } }
-                if root.text-warp != 0 : IconBtn { icon: "plus"; tooltip: "More Bend"; y: (parent.height - self.height) / 2; clicked => { root.text-warp-bend = Math.min(1.0, root.text-warp-bend + 0.15); root.text-param-changed(); } }
-                // Outline
-                Text { text: "Out " + Math.round(root.text-outline-w) + "px"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
-                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-outline-w = Math.max(0, root.text-outline-w - 1); root.text-param-changed(); } }
-                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-outline-w = Math.min(20, root.text-outline-w + 1); root.text-param-changed(); } }
-                Rectangle {
-                    width: 20px; height: 20px;
-                    border-radius: 4px;
-                    background: root.text-outline-color;
-                    border-width: 1px;
-                    border-color: Theme.border-strong;
-                    y: (parent.height - self.height) / 2;
-                    TouchArea { mouse-cursor: pointer; clicked => { root.text-open-color(true); } }
-                }
-                // Shadow & Opacity
-                ChipBtn { label: "Shadow"; selected: root.text-shadow; y: (parent.height - self.height) / 2; clicked => { root.text-shadow = !root.text-shadow; root.text-param-changed(); } }
-                Text { text: Math.round(root.text-opacity * 100.0) + "%"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
-                IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.text-opacity = Math.max(0.1, root.text-opacity - 0.1); root.text-param-changed(); } }
-                IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.text-opacity = Math.min(1.0, root.text-opacity + 0.1); root.text-param-changed(); } }
-                if root.text-editing : PrimaryBtn { icon: "check"; label: "Done"; y: (parent.height - self.height) / 2; clicked => { root.text-commit(); } }
-                if root.text-editing : ChipBtn { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.text-cancel(); } }
+            }
+
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+
+            OptionsColorSwatch {
+                swatch-color: root.text-color;
+                tooltip: "Text Colour";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-color(false); }
+            }
+
+            OptionsIconBtn {
+                label: "Warp";
+                active: root.text-warp != 0 || root.show-warp-dialog;
+                tooltip: "Create Warped Text";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-warp-dialog(); }
+            }
+
+            OptionsIconBtn {
+                label: "Char / ¶";
+                active: root.show-char-panel;
+                tooltip: "Toggle Character and Paragraph Panels";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.text-open-char-panel(); }
             }
         }
         if active-tool == 17 : HorizontalLayout {
@@ -713,18 +753,19 @@ export component EditorOptionsBar inherits Rectangle {
             }
         }
 
-        IconBtn { icon: "save"; tooltip: "Save .rpx Project Bundle"; y: (parent.height - self.height) / 2; clicked => { root.save-rpx(); } }
-        IconBtn { icon: "document"; tooltip: "Export Composite PDF"; y: (parent.height - self.height) / 2; clicked => { root.export-pdf(); } }
-        IconBtn { icon: "export"; tooltip: "Export Vector SVG"; y: (parent.height - self.height) / 2; clicked => { root.export-svg(); } }
-        IconBtn { icon: "undo"; tooltip: "Undo (Ctrl+Z)"; active: root.can-undo; y: (parent.height - self.height) / 2; clicked => { root.undo(); } }
-        IconBtn { icon: "redo"; tooltip: "Redo (Ctrl+Y)"; active: root.can-redo; y: (parent.height - self.height) / 2; clicked => { root.redo(); } }
-        Text {
-            text: root.zoom-text;
-            font-size: Theme.fs-meta;
-            color: Theme.text-muted;
-            vertical-alignment: center;
-            min-width: 38px;
-            horizontal-alignment: right;
+        if active-tool == 15 && root.text-editing : OptionsIconBtn {
+            icon: "close";
+            danger: true;
+            tooltip: "Cancel Text Edit (Esc)";
+            y: (parent.height - self.height) / 2;
+            clicked => { root.text-cancel(); }
+        }
+        if active-tool == 15 && root.text-editing : OptionsIconBtn {
+            icon: "check";
+            primary: true;
+            tooltip: "Commit Text Layer (Ctrl+Enter)";
+            y: (parent.height - self.height) / 2;
+            clicked => { root.text-commit(); }
         }
     }
 }

@@ -1,0 +1,520 @@
+// Shared Photoshop-style Tool Options Bar components (`RustyPhotos 1.9.3 Options Bar.md` §2 & §5).
+import { Theme, TooltipState } from "tokens.slint";
+import { VectorIcon } from "icons.slint";
+
+export component OptionsSeparator inherits Rectangle {
+    width: 1px;
+    height: 20px;
+    background: Theme.border-subtle;
+}
+
+export component OptionsDropdown inherits Rectangle {
+    in property <string> value: "";
+    in property <string> icon: "";
+    in property <string> tooltip: "";
+    in property <length> field-width: 112px;
+    in property <bool> open: false;
+    callback clicked;
+    callback right-clicked;
+
+    width: field-width;
+    height: 26px;
+    border-radius: Theme.r-sm;
+    background: open ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
+    border-width: 1px;
+    border-color: open ? Theme.accent : (ta.has-hover ? Theme.border-strong : Theme.border-subtle);
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 5px;
+        spacing: 4px;
+
+        if icon != "" : VectorIcon {
+            kind: icon;
+            icon-size: 13px;
+            icon-color: Theme.text-muted;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: value;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: "▾";
+            font-size: 10px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                root.right-clicked();
+            }
+        }
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (root.tooltip != "") {
+                if (self.has-hover) {
+                    TooltipState.text = root.tooltip;
+                    TooltipState.anchor-x = root.absolute-position.x;
+                    TooltipState.anchor-y = root.absolute-position.y;
+                    TooltipState.anchor-w = root.width;
+                    TooltipState.anchor-h = root.height;
+                    TooltipState.prefer-right = false;
+                    TooltipState.side-right = false;
+                    TooltipState.visible = true;
+                } else {
+                    TooltipState.visible = false;
+                }
+            }
+        }
+    }
+}
+
+export component OptionsIconBtn inherits Rectangle {
+    in property <string> icon: "";
+    in property <string> label: "";
+    in property <string> tooltip: "";
+    in property <bool> active: false;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <length> btn-width: 26px;
+    callback clicked;
+
+    width: label != "" ? Math.max(btn-width, lbl.preferred-width + 14px) : btn-width;
+    height: 26px;
+    border-radius: Theme.r-sm;
+    background: primary ? (ta.pressed ? Theme.accent.darker(0.12) : Theme.accent)
+        : (active ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg));
+    border-width: 1px;
+    border-color: primary ? Theme.accent
+        : (active ? Theme.accent : (ta.has-hover ? Theme.border-strong : Theme.border-subtle));
+
+    HorizontalLayout {
+        padding-left: label != "" ? 6px : 0px;
+        padding-right: label != "" ? 6px : 0px;
+        spacing: label != "" && icon != "" ? 4px : 0px;
+        alignment: center;
+
+        if icon != "" : VectorIcon {
+            kind: icon;
+            icon-size: 14px;
+            icon-color: primary ? Theme.accent-text : (danger ? Theme.danger : (active ? Theme.accent : Theme.text-primary));
+            y: (parent.height - self.height) / 2;
+        }
+        lbl := Text {
+            text: label;
+            visible: label != "";
+            font-family: Theme.font-text;
+            font-size: 11px;
+            font-weight: active || primary ? 600 : 400;
+            color: primary ? Theme.accent-text : (active ? Theme.accent : Theme.text-primary);
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (root.tooltip != "") {
+                if (self.has-hover) {
+                    TooltipState.text = root.tooltip;
+                    TooltipState.anchor-x = root.absolute-position.x;
+                    TooltipState.anchor-y = root.absolute-position.y;
+                    TooltipState.anchor-w = root.width;
+                    TooltipState.anchor-h = root.height;
+                    TooltipState.prefer-right = false;
+                    TooltipState.side-right = false;
+                    TooltipState.visible = true;
+                } else {
+                    TooltipState.visible = false;
+                }
+            }
+        }
+    }
+}
+
+export component OptionsGroupSeg inherits Rectangle {
+    in property <string> icon: "";
+    in property <string> label: "";
+    in property <string> tooltip: "";
+    in property <bool> selected: false;
+    in property <bool> is-first: false;
+    in property <bool> is-last: false;
+    in property <length> seg-width: 26px;
+    callback clicked;
+
+    width: label != "" ? Math.max(seg-width, lbl.preferred-width + 12px) : seg-width;
+    height: 26px;
+    background: selected ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
+    border-width: 1px;
+    border-color: selected ? Theme.accent : Theme.border-subtle;
+    border-top-left-radius: is-first ? Theme.r-sm : 0px;
+    border-bottom-left-radius: is-first ? Theme.r-sm : 0px;
+    border-top-right-radius: is-last ? Theme.r-sm : 0px;
+    border-bottom-right-radius: is-last ? Theme.r-sm : 0px;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: label != "" && icon != "" ? 3px : 0px;
+        if icon != "" : VectorIcon {
+            kind: icon;
+            icon-size: 13px;
+            icon-color: selected ? Theme.accent : Theme.text-primary;
+            y: (parent.height - self.height) / 2;
+        }
+        lbl := Text {
+            text: label;
+            visible: label != "";
+            font-size: 11px;
+            font-weight: selected ? 600 : 400;
+            color: selected ? Theme.accent : Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (root.tooltip != "") {
+                if (self.has-hover) {
+                    TooltipState.text = root.tooltip;
+                    TooltipState.anchor-x = root.absolute-position.x;
+                    TooltipState.anchor-y = root.absolute-position.y;
+                    TooltipState.anchor-w = root.width;
+                    TooltipState.anchor-h = root.height;
+                    TooltipState.prefer-right = false;
+                    TooltipState.side-right = false;
+                    TooltipState.visible = true;
+                } else {
+                    TooltipState.visible = false;
+                }
+            }
+        }
+    }
+}
+
+export component OptionsIconGroup inherits HorizontalLayout {
+    spacing: -1px;
+    height: 26px;
+    @children
+}
+
+export component OptionsColorSwatch inherits Rectangle {
+    in property <color> swatch-color: #ffffff;
+    in property <string> tooltip: "Color";
+    callback clicked;
+
+    width: 26px;
+    height: 26px;
+    border-radius: Theme.r-sm;
+    background: Theme.card-bg;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border-subtle;
+
+    Rectangle {
+        x: 3px; y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 3px;
+        background: swatch-color;
+        border-width: 1px;
+        border-color: #00000044;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover) {
+                TooltipState.text = root.tooltip;
+                TooltipState.anchor-x = root.absolute-position.x;
+                TooltipState.anchor-y = root.absolute-position.y;
+                TooltipState.anchor-w = root.width;
+                TooltipState.anchor-h = root.height;
+                TooltipState.prefer-right = false;
+                TooltipState.side-right = false;
+                TooltipState.visible = true;
+            } else {
+                TooltipState.visible = false;
+            }
+        }
+    }
+}
+
+export component OptionsCheckbox inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> label: "";
+    in property <string> tooltip: "";
+    callback toggled(bool);
+
+    width: lbl.preferred-width + 26px;
+    height: 26px;
+    border-radius: Theme.r-sm;
+    background: ta.has-hover ? Theme.hover-bg : transparent;
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 5px;
+
+        Rectangle {
+            width: 14px; height: 14px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 3px;
+            background: checked ? Theme.accent : Theme.card-bg;
+            border-width: 1px;
+            border-color: checked ? Theme.accent : Theme.border-strong;
+            if checked : Text {
+                text: "✓";
+                font-size: 10px;
+                font-weight: 700;
+                color: Theme.accent-text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width; height: parent.height;
+            }
+        }
+        lbl := Text {
+            text: label;
+            font-family: Theme.font-text;
+            font-size: 11px;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+        changed has-hover => {
+            if (root.tooltip != "") {
+                if (self.has-hover) {
+                    TooltipState.text = root.tooltip;
+                    TooltipState.anchor-x = root.absolute-position.x;
+                    TooltipState.anchor-y = root.absolute-position.y;
+                    TooltipState.anchor-w = root.width;
+                    TooltipState.anchor-h = root.height;
+                    TooltipState.prefer-right = false;
+                    TooltipState.side-right = false;
+                    TooltipState.visible = true;
+                } else {
+                    TooltipState.visible = false;
+                }
+            }
+        }
+    }
+}
+
+export component OptionsNumberField inherits Rectangle {
+    in-out property <float> value: 48.0;
+    in property <float> min-val: 1.0;
+    in property <float> max-val: 500.0;
+    in property <float> step: 1.0;
+    in property <string> label: "";
+    in property <string> unit: "";
+    in property <string> tooltip: "";
+    in property <bool> has-dropdown: false;
+    in property <bool> open: false;
+    in property <length> field-width: 88px;
+    callback value-committed(float);
+    callback dropdown-clicked;
+    callback release-focus;
+
+    property <bool> editing-text: false;
+    property <float> scrub-origin: 0.0;
+    property <length> scrub-start-x: 0px;
+
+    width: field-width;
+    height: 26px;
+    border-radius: Theme.r-sm;
+    background: Theme.card-bg;
+    border-width: 1px;
+    border-color: (editing-text || open) ? Theme.accent : (field-ta.has-hover ? Theme.border-strong : Theme.border-subtle);
+
+    HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 2px;
+        spacing: 3px;
+
+        if label != "" : Rectangle {
+            width: lbl-t.preferred-width + 4px;
+            height: parent.height;
+            lbl-t := Text {
+                text: label;
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width; height: parent.height;
+            }
+            scrub-ta := TouchArea {
+                mouse-cursor: ew-resize;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.scrub-origin = root.value;
+                        root.scrub-start-x = self.mouse-x;
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        let nv = Math.max(root.min-val, Math.min(root.max-val,
+                            root.scrub-origin + Math.round(((self.mouse-x - root.scrub-start-x) / 2px)) * root.step));
+                        if (nv != root.value) {
+                            root.value = nv;
+                            root.value-committed(nv);
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: parent.height;
+            clip: true;
+
+            if !root.editing-text : Text {
+                text: (root.step < 0.5 ? (Math.round(root.value * 10.0) / 10.0) : Math.round(root.value)) + (root.unit != "" ? " " + root.unit : "");
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                width: parent.width; height: parent.height;
+            }
+
+            num-in := TextInput {
+                visible: root.editing-text;
+                enabled: root.editing-text;
+                width: parent.width; height: parent.height;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                accepted => {
+                    if (self.text.is-float()) {
+                        let nv = Math.max(root.min-val, Math.min(root.max-val, self.text.to-float()));
+                        root.value = nv;
+                        root.value-committed(nv);
+                    }
+                    root.editing-text = false;
+                    root.release-focus();
+                }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        root.editing-text = false;
+                        root.release-focus();
+                        return accept;
+                    }
+                    if (e.text == Key.UpArrow) {
+                        let mult = e.modifiers.shift ? 10.0 : 1.0;
+                        let nv = Math.max(root.min-val, Math.min(root.max-val, root.value + root.step * mult));
+                        root.value = nv;
+                        self.text = "" + (root.step < 0.5 ? (Math.round(nv * 10.0) / 10.0) : Math.round(nv));
+                        root.value-committed(nv);
+                        return accept;
+                    }
+                    if (e.text == Key.DownArrow) {
+                        let mult = e.modifiers.shift ? 10.0 : 1.0;
+                        let nv = Math.max(root.min-val, Math.min(root.max-val, root.value - root.step * mult));
+                        root.value = nv;
+                        self.text = "" + (root.step < 0.5 ? (Math.round(nv * 10.0) / 10.0) : Math.round(nv));
+                        root.value-committed(nv);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            field-ta := TouchArea {
+                enabled: !root.editing-text;
+                mouse-cursor: text;
+                clicked => {
+                    root.editing-text = true;
+                    num-in.text = "" + (root.step < 0.5 ? (Math.round(root.value * 10.0) / 10.0) : Math.round(root.value));
+                    num-in.focus();
+                    num-in.select-all();
+                }
+                scroll-event(e) => {
+                    let mult = e.modifiers.shift ? 10.0 : 1.0;
+                    let dir = e.delta-y > 0px ? 1.0 : -1.0;
+                    let nv = Math.max(root.min-val, Math.min(root.max-val, root.value + dir * root.step * mult));
+                    if (nv != root.value) {
+                        root.value = nv;
+                        root.value-committed(nv);
+                    }
+                    return accept;
+                }
+                changed has-hover => {
+                    if (root.tooltip != "") {
+                        if (self.has-hover) {
+                            TooltipState.text = root.tooltip;
+                            TooltipState.anchor-x = root.absolute-position.x;
+                            TooltipState.anchor-y = root.absolute-position.y;
+                            TooltipState.anchor-w = root.width;
+                            TooltipState.anchor-h = root.height;
+                            TooltipState.prefer-right = false;
+                            TooltipState.side-right = false;
+                            TooltipState.visible = true;
+                        } else {
+                            TooltipState.visible = false;
+                        }
+                    }
+                }
+            }
+        }
+
+        if has-dropdown : Rectangle {
+            width: 16px;
+            height: parent.height - 2px;
+            y: 1px;
+            border-radius: 3px;
+            background: dd-ta.has-hover ? Theme.hover-bg : transparent;
+            Text {
+                text: "▾";
+                font-size: 10px;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width; height: parent.height;
+            }
+            dd-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.dropdown-clicked(); }
+            }
+        }
+    }
+}
+
+export component OptionsPopover inherits Rectangle {
+    in property <length> pop-x: 12px;
+    in property <length> pop-y: 104px;
+    in property <length> pop-width: 240px;
+    border-radius: Theme.r-lg;
+    background: Theme.surface-bg;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #00000055;
+    drop-shadow-offset-y: 6px;
+    x: pop-x;
+    y: pop-y;
+    width: pop-width;
+    z: 95;
+    @children
+}

@@ -7,6 +7,15 @@ import { VectorIcon } from "icons.slint";
 import { Theme, TooltipState, IconBtn, PrimaryBtn, ModeTab, AdjSlider, InfoRow, ChipBtn, ToggleSwitch, SettingsNavItem, DropdownBtn, MenuOption } from "controls.slint";
 import { GalleryNavRail } from "gallery_nav.slint";
 import { EditorToolBar, EditorOptionsBar, FlyoutVariant } from "editor_bar.slint";
+import {
+    OptionsPopover,
+    OptionsNumberField,
+    OptionsCheckbox,
+    OptionsIconBtn,
+    OptionsIconGroup,
+    OptionsGroupSeg,
+    OptionsSeparator,
+} from "options_components.slint";
 import { CreateStudioView } from "create_panel.slint";
 import { ForensicToolsCard } from "forensic_tools.slint";
 import { LayersPanel, LayerRow, HistoryPanel } from "layers_panel.slint";
@@ -165,6 +174,31 @@ export component MainWindow inherits Window {
     in-out property <bool> show-font-picker: false;
     in-out property <string> font-search-query: "";
     in-out property <[string]> font-picker-list: [];
+    in-out property <[string]> recent-fonts: ["Segoe UI", "Arial", "Nirmala UI"];
+    in-out property <[string]> text-font-styles: ["Regular", "Bold", "Italic", "Bold Italic"];
+    in-out property <int> text-aa-mode: 4;
+    in-out property <string> text-aa-label: "Smooth";
+    in-out property <bool> text-vertical: false;
+    in-out property <bool> text-warp-horizontal: true;
+    in-out property <float> text-warp-h-distort: 0.0;
+    in-out property <float> text-warp-v-distort: 0.0;
+    in-out property <float> text-h-scale: 1.0;
+    in-out property <float> text-v-scale: 1.0;
+    in-out property <float> text-baseline-shift: 0.0;
+    in-out property <bool> text-strikethrough: false;
+    in-out property <bool> text-all-caps: false;
+    in-out property <bool> text-small-caps: false;
+    in-out property <bool> text-superscript: false;
+    in-out property <bool> text-subscript: false;
+    in-out property <float> text-indent-left: 0.0;
+    in-out property <float> text-para-spacing: 0.0;
+    in-out property <bool> show-style-picker: false;
+    in-out property <bool> show-size-picker: false;
+    in-out property <bool> show-aa-picker: false;
+    in-out property <bool> show-warp-dialog: false;
+    in-out property <bool> show-char-panel: false;
+    in-out property <int> char-panel-tab: 0;
+    in-out property <bool> show-tool-preset-menu: false;
     in-out property <bool> text-box-visible: false;
     in-out property <float> text-doc-w: 1.0;
     in-out property <float> text-doc-h: 1.0;
@@ -382,11 +416,16 @@ export component MainWindow inherits Window {
     callback text-open-font-picker;
     callback text-search-fonts(string);
     callback text-select-font(string);
-    callback text-cycle-style;
-    callback text-cycle-warp;
+    callback text-open-style-picker;
+    callback text-select-style(string);
+    callback text-open-aa-picker;
+    callback text-select-aa(int);
+    callback text-select-warp(int);
     callback text-open-color(bool);
     callback text-key-input(string, bool, bool, bool);
     callback text-special-key(string, bool, bool);
+    callback tool-reset-current;
+    callback tool-reset-all;
     callback editor-nudge(int, int);
     callback editor-fill-color(bool);
     callback editor-revert;
@@ -557,7 +596,16 @@ export component MainWindow inherits Window {
                 }
                 if (root.show-image-menu) { root.show-image-menu = false; return accept; }
                 if (root.show-color-picker) { root.show-color-picker = false; return accept; }
-                if (root.show-font-picker) { root.show-font-picker = false; return accept; }
+                if (root.show-font-picker || root.show-style-picker || root.show-size-picker || root.show-aa-picker || root.show-warp-dialog || root.show-char-panel || root.show-tool-preset-menu) {
+                    root.show-font-picker = false;
+                    root.show-style-picker = false;
+                    root.show-size-picker = false;
+                    root.show-aa-picker = false;
+                    root.show-warp-dialog = false;
+                    root.show-char-panel = false;
+                    root.show-tool-preset-menu = false;
+                    return accept;
+                }
                 if (root.text-editing && root.app-mode == 2) { root.text-special-key("cancel", false, false); return accept; }
                 if (root.show-recap) { root.recap-close(); return accept; }
                 if (root.editor-flyout-open) { root.editor-flyout-open = false; return accept; }
@@ -825,25 +873,53 @@ export component MainWindow inherits Window {
                 text-font-style: root.text-font-style;
                 text-size-px <=> root.text-size-px;
                 text-color: root.text-color;
-                text-bold <=> root.text-bold;
-                text-italic <=> root.text-italic;
-                text-underline <=> root.text-underline;
                 text-align <=> root.text-align;
-                text-leading <=> root.text-leading;
-                text-tracking <=> root.text-tracking;
-                text-kerning <=> root.text-kerning;
-                text-anti-alias <=> root.text-anti-alias;
-                text-warp-label: root.text-warp-label;
                 text-warp: root.text-warp;
-                text-warp-bend <=> root.text-warp-bend;
-                text-outline-w <=> root.text-outline-w;
-                text-outline-color: root.text-outline-color;
-                text-shadow <=> root.text-shadow;
-                text-opacity <=> root.text-opacity;
+                text-aa-label: root.text-aa-label;
+                text-vertical <=> root.text-vertical;
+                show-font-picker: root.show-font-picker;
+                show-style-picker: root.show-style-picker;
+                show-size-picker: root.show-size-picker;
+                show-aa-picker: root.show-aa-picker;
+                show-warp-dialog: root.show-warp-dialog;
+                show-char-panel: root.show-char-panel;
+                show-tool-preset-menu: root.show-tool-preset-menu;
                 text-param-changed => { root.text-param-changed(); }
-                text-open-font-picker => { root.text-open-font-picker(); }
-                text-cycle-style => { root.text-cycle-style(); }
-                text-cycle-warp => { root.text-cycle-warp(); }
+                text-open-font-picker => {
+                    root.show-style-picker = false; root.show-size-picker = false; root.show-aa-picker = false;
+                    root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.text-open-font-picker();
+                }
+                text-open-style-picker => {
+                    root.show-font-picker = false; root.show-size-picker = false; root.show-aa-picker = false;
+                    root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.text-open-style-picker();
+                }
+                text-open-size-picker => {
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-aa-picker = false;
+                    root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.show-size-picker = !root.show-size-picker;
+                }
+                text-open-aa-picker => {
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
+                    root.show-warp-dialog = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.text-open-aa-picker();
+                }
+                text-open-warp-dialog => {
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
+                    root.show-aa-picker = false; root.show-char-panel = false; root.show-tool-preset-menu = false;
+                    root.show-warp-dialog = !root.show-warp-dialog;
+                }
+                text-open-char-panel => {
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
+                    root.show-aa-picker = false; root.show-warp-dialog = false; root.show-tool-preset-menu = false;
+                    root.show-char-panel = !root.show-char-panel;
+                }
+                toggle-tool-preset-menu => {
+                    root.show-font-picker = false; root.show-style-picker = false; root.show-size-picker = false;
+                    root.show-aa-picker = false; root.show-warp-dialog = false; root.show-char-panel = false;
+                    root.show-tool-preset-menu = !root.show-tool-preset-menu;
+                }
                 text-open-color(is_out) => { root.text-open-color(is_out); }
                 text-commit => { root.text-special-key("commit", true, false); }
                 text-cancel => { root.text-special-key("cancel", false, false); }
@@ -4274,30 +4350,66 @@ export component MainWindow inherits Window {
         }
     }
 
-    // ─────────────────── Searchable System Font Picker Popup (with live font preview!) ───────────────────
+    // ─────────────────── Tool Preset Reset Popover ───────────────────
+    if root.show-tool-preset-menu : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-tool-preset-menu = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: 8px;
+            pop-y: 94px;
+            pop-width: 170px;
+            height: self.preferred-height;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for item in [
+                    { id: 0, label: "Reset Tool" },
+                    { id: 1, label: "Reset All Tools" },
+                ] : Rectangle {
+                    height: 28px;
+                    border-radius: Theme.r-sm;
+                    background: pta.has-hover ? Theme.hover-bg : transparent;
+                    Text {
+                        x: 10px;
+                        text: item.label;
+                        font-size: 12px;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                    pta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.show-tool-preset-menu = false;
+                            if (item.id == 0) { root.tool-reset-current(); } else { root.tool-reset-all(); }
+                            key-handler.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Searchable System Font Picker Popup (Recent + Live Preview!) ───────────────────
     if root.show-font-picker : Rectangle {
-        z: 92;
-        background: #00000055;
+        z: 94;
+        background: #00000033;
         TouchArea {
             scroll-event(_) => { return accept; }
             clicked => { root.show-font-picker = false; key-handler.focus(); }
         }
-        Rectangle {
-            x: 94px;
-            y: 102px;
-            width: 310px;
-            height: Math.min(460px, parent.height - 120px);
-            border-radius: Theme.r-lg;
-            background: Theme.base-surface;
-            border-width: 1px;
-            border-color: Theme.border-strong;
+        OptionsPopover {
+            pop-x: 180px;
+            pop-y: 94px;
+            pop-width: 310px;
+            height: Math.min(460px, parent.height - 115px);
             clip: true;
             TouchArea {}
             VerticalLayout {
                 padding: 8px;
-                spacing: 8px;
+                spacing: 6px;
                 Rectangle {
-                    height: 34px;
+                    height: 30px;
                     border-radius: Theme.r-md;
                     background: Theme.well-bg;
                     border-width: 1px;
@@ -4307,7 +4419,7 @@ export component MainWindow inherits Window {
                         width: parent.width - 20px;
                         height: parent.height;
                         vertical-alignment: center;
-                        font-size: 13px;
+                        font-size: 12px;
                         color: Theme.text-primary;
                         text <=> root.font-search-query;
                         edited => { root.text-search-fonts(self.text); }
@@ -4330,23 +4442,64 @@ export component MainWindow inherits Window {
                         height: parent.height;
                     }
                 }
+                if root.font-search-query == "" : VerticalLayout {
+                    height: self.preferred-height;
+                    spacing: 4px;
+                    Text { text: "Recent"; font-size: 10px; font-weight: 600; color: Theme.text-muted; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        for rfont in root.recent-fonts : Rectangle {
+                            height: 24px;
+                            width: rf-lbl.preferred-width + 12px;
+                            border-radius: Theme.r-sm;
+                            background: rta.has-hover ? Theme.hover-bg : (rfont == root.text-font-family ? Theme.accent-soft : Theme.card-bg);
+                            border-width: 1px;
+                            border-color: rfont == root.text-font-family ? Theme.accent : Theme.border-subtle;
+                            rf-lbl := Text {
+                                text: rfont;
+                                font-family: rfont;
+                                font-size: 11px;
+                                color: Theme.text-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: parent.width; height: parent.height;
+                            }
+                            rta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.text-select-font(rfont);
+                                    root.show-font-picker = false;
+                                    key-handler.focus();
+                                }
+                            }
+                        }
+                    }
+                    OptionsSeparator { width: parent.width; height: 1px; }
+                }
                 ScrollView {
                     vertical-stretch: 1;
                     horizontal-scrollbar-policy: always-off;
                     VerticalLayout {
                         spacing: 2px;
                         for fname in root.font-picker-list : Rectangle {
-                            height: 32px;
+                            height: 30px;
                             border-radius: Theme.r-sm;
                             background: fta.has-hover ? Theme.hover-bg : (fname == root.text-font-family ? Theme.accent-soft : transparent);
                             HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                spacing: 8px;
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                Text {
+                                    text: fname == root.text-font-family ? "✓" : "";
+                                    width: 12px;
+                                    font-size: 11px;
+                                    color: Theme.accent;
+                                    vertical-alignment: center;
+                                }
                                 Text {
                                     text: fname;
                                     font-family: fname;
-                                    font-size: 14px;
+                                    font-size: 13px;
                                     color: fname == root.text-font-family ? Theme.accent : Theme.text-primary;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
@@ -4355,7 +4508,7 @@ export component MainWindow inherits Window {
                                 Text {
                                     text: "Aa";
                                     font-family: fname;
-                                    font-size: 13px;
+                                    font-size: 12px;
                                     color: Theme.text-muted;
                                     vertical-alignment: center;
                                 }
@@ -4368,6 +4521,295 @@ export component MainWindow inherits Window {
                                     key-handler.focus();
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Font Style Dropdown (Real Faces Only) ───────────────────
+    if root.show-style-picker : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-style-picker = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: 324px;
+            pop-y: 94px;
+            pop-width: 168px;
+            height: Math.min(340px, self.preferred-height);
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for st in root.text-font-styles : Rectangle {
+                    height: 28px;
+                    border-radius: Theme.r-sm;
+                    background: sta.has-hover ? Theme.hover-bg : (st == root.text-font-style ? Theme.accent-soft : transparent);
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 6px;
+                        Text { text: st == root.text-font-style ? "✓" : ""; width: 12px; font-size: 11px; color: Theme.accent; vertical-alignment: center; }
+                        Text { text: st; font-size: 12px; color: st == root.text-font-style ? Theme.accent : Theme.text-primary; vertical-alignment: center; }
+                    }
+                    sta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.text-select-style(st);
+                            root.show-style-picker = false;
+                            key-handler.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Font Size Presets Dropdown (6–72 pt) ───────────────────
+    if root.show-size-picker : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-size-picker = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: 432px;
+            pop-y: 94px;
+            pop-width: 110px;
+            height: 260px;
+            clip: true;
+            ScrollView {
+                width: parent.width; height: parent.height;
+                horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    padding: 4px;
+                    spacing: 1px;
+                    for pt in [6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72] : Rectangle {
+                        height: 24px;
+                        border-radius: Theme.r-sm;
+                        background: sz-ta.has-hover ? Theme.hover-bg : (Math.round(root.text-size-px) == pt ? Theme.accent-soft : transparent);
+                        HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; spacing: 6px;
+                            Text { text: Math.round(root.text-size-px) == pt ? "✓" : ""; width: 12px; font-size: 11px; color: Theme.accent; vertical-alignment: center; }
+                            Text { text: pt + " pt"; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; }
+                        }
+                        sz-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.text-size-px = pt;
+                                root.text-param-changed();
+                                root.show-size-picker = false;
+                                key-handler.focus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Anti-alias Dropdown ───────────────────
+    if root.show-aa-picker : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-aa-picker = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: 528px;
+            pop-y: 94px;
+            pop-width: 132px;
+            height: self.preferred-height;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for aa in [
+                    { idx: 0, label: "None" },
+                    { idx: 1, label: "Sharp" },
+                    { idx: 2, label: "Crisp" },
+                    { idx: 3, label: "Strong" },
+                    { idx: 4, label: "Smooth" },
+                ] : Rectangle {
+                    height: 26px;
+                    border-radius: Theme.r-sm;
+                    background: aata.has-hover ? Theme.hover-bg : (aa.idx == root.text-aa-mode ? Theme.accent-soft : transparent);
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 6px;
+                        Text { text: aa.idx == root.text-aa-mode ? "✓" : ""; width: 12px; font-size: 11px; color: Theme.accent; vertical-alignment: center; }
+                        Text { text: aa.label; font-size: 12px; color: aa.idx == root.text-aa-mode ? Theme.accent : Theme.text-primary; vertical-alignment: center; }
+                    }
+                    aata := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.text-select-aa(aa.idx);
+                            root.show-aa-picker = false;
+                            key-handler.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Warp Text Dialog Popover ───────────────────
+    if root.show-warp-dialog : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-warp-dialog = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: Math.min(root.width - 310px, 640px);
+            pop-y: 94px;
+            pop-width: 292px;
+            height: self.preferred-height;
+            TouchArea {}
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                HorizontalLayout {
+                    Text { text: "Warp Text"; font-size: 13px; font-weight: 600; color: Theme.text-primary; horizontal-stretch: 1; vertical-alignment: center; }
+                    OptionsIconGroup {
+                        OptionsGroupSeg { label: "H"; selected: root.text-warp-horizontal; is-first: true; clicked => { root.text-warp-horizontal = true; root.text-param-changed(); } }
+                        OptionsGroupSeg { label: "V"; selected: !root.text-warp-horizontal; is-last: true; clicked => { root.text-warp-horizontal = false; root.text-param-changed(); } }
+                    }
+                }
+                ScrollView {
+                    height: 148px;
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for wstyle in [
+                            { idx: 0, label: "None" }, { idx: 1, label: "Arc" }, { idx: 2, label: "Arc Lower" }, { idx: 3, label: "Arc Upper" },
+                            { idx: 4, label: "Arch" }, { idx: 5, label: "Bulge" }, { idx: 6, label: "Shell Lower" }, { idx: 7, label: "Shell Upper" },
+                            { idx: 8, label: "Flag" }, { idx: 9, label: "Wave" }, { idx: 10, label: "Fish" }, { idx: 11, label: "Rise" },
+                            { idx: 12, label: "Fisheye" }, { idx: 13, label: "Inflate" }, { idx: 14, label: "Squeeze" }, { idx: 15, label: "Twist" },
+                        ] : Rectangle {
+                            height: 24px;
+                            border-radius: Theme.r-sm;
+                            background: wta.has-hover ? Theme.hover-bg : (wstyle.idx == root.text-warp ? Theme.accent-soft : transparent);
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                                Text { text: wstyle.idx == root.text-warp ? "✓" : ""; width: 12px; font-size: 11px; color: Theme.accent; vertical-alignment: center; }
+                                Text { text: wstyle.label; font-size: 12px; color: wstyle.idx == root.text-warp ? Theme.accent : Theme.text-primary; vertical-alignment: center; }
+                            }
+                            wta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.text-select-warp(wstyle.idx); }
+                            }
+                        }
+                    }
+                }
+                AdjSlider {
+                    label: "Bend";
+                    value: root.text-warp-bend;
+                    min-val: -1.0; max-val: 1.0;
+                    value-text: Math.round(root.text-warp-bend * 100.0) + "%";
+                    changed(v) => { root.text-warp-bend = v; root.text-param-changed(); }
+                }
+                AdjSlider {
+                    label: "Horizontal Distort";
+                    value: root.text-warp-h-distort;
+                    min-val: -1.0; max-val: 1.0;
+                    value-text: Math.round(root.text-warp-h-distort * 100.0) + "%";
+                    changed(v) => { root.text-warp-h-distort = v; root.text-param-changed(); }
+                }
+                AdjSlider {
+                    label: "Vertical Distort";
+                    value: root.text-warp-v-distort;
+                    min-val: -1.0; max-val: 1.0;
+                    value-text: Math.round(root.text-warp-v-distort * 100.0) + "%";
+                    changed(v) => { root.text-warp-v-distort = v; root.text-param-changed(); }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    OptionsIconBtn { label: "Reset"; clicked => { root.text-select-warp(0); root.text-warp-bend = 0.45; root.text-warp-h-distort = 0.0; root.text-warp-v-distort = 0.0; root.text-param-changed(); } }
+                    OptionsIconBtn { label: "OK"; primary: true; clicked => { root.show-warp-dialog = false; key-handler.focus(); } }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── Character & Paragraph Panel Popover ───────────────────
+    if root.show-char-panel : Rectangle {
+        z: 94;
+        TouchArea { clicked => { root.show-char-panel = false; key-handler.focus(); } }
+        OptionsPopover {
+            pop-x: Math.min(root.width - 310px, 680px);
+            pop-y: 94px;
+            pop-width: 298px;
+            height: self.preferred-height;
+            TouchArea {}
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                OptionsIconGroup {
+                    OptionsGroupSeg { label: "Character"; seg-width: 135px; selected: root.char-panel-tab == 0; is-first: true; clicked => { root.char-panel-tab = 0; } }
+                    OptionsGroupSeg { label: "Paragraph"; seg-width: 135px; selected: root.char-panel-tab == 1; is-last: true; clicked => { root.char-panel-tab = 1; } }
+                }
+                if root.char-panel-tab == 0 : VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        OptionsNumberField {
+                            label: "Lead"; value <=> root.text-leading; min-val: 0.6; max-val: 3.0; step: 0.1; field-width: 86px;
+                            tooltip: "Leading (line height)";
+                            value-committed(v) => { root.text-leading = v; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
+                        }
+                        OptionsNumberField {
+                            label: "Trk"; value <=> root.text-tracking; min-val: -200.0; max-val: 600.0; step: 10.0; field-width: 86px;
+                            tooltip: "Tracking (1/1000 em)";
+                            value-committed(v) => { root.text-tracking = v; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
+                        }
+                        OptionsCheckbox {
+                            label: "Kern"; checked <=> root.text-kerning;
+                            toggled(_) => { root.text-param-changed(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        OptionsNumberField {
+                            label: "V%"; value: root.text-v-scale * 100.0; min-val: 25.0; max-val: 300.0; step: 5.0; field-width: 86px;
+                            tooltip: "Vertical Scale %";
+                            value-committed(v) => { root.text-v-scale = v / 100.0; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
+                        }
+                        OptionsNumberField {
+                            label: "H%"; value: root.text-h-scale * 100.0; min-val: 25.0; max-val: 300.0; step: 5.0; field-width: 86px;
+                            tooltip: "Horizontal Scale %";
+                            value-committed(v) => { root.text-h-scale = v / 100.0; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
+                        }
+                        OptionsNumberField {
+                            label: "Base"; value <=> root.text-baseline-shift; min-val: -100.0; max-val: 100.0; step: 1.0; field-width: 86px;
+                            tooltip: "Baseline Shift (px)";
+                            value-committed(v) => { root.text-baseline-shift = v; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        OptionsIconBtn { label: "B"; active: root.text-bold; tooltip: "Faux Bold"; clicked => { root.text-bold = !root.text-bold; root.text-param-changed(); } }
+                        OptionsIconBtn { label: "I"; active: root.text-italic; tooltip: "Faux Italic"; clicked => { root.text-italic = !root.text-italic; root.text-param-changed(); } }
+                        OptionsIconBtn { label: "TT"; active: root.text-all-caps; tooltip: "All Caps"; clicked => { root.text-all-caps = !root.text-all-caps; root.text-param-changed(); } }
+                        OptionsIconBtn { label: "Tt"; active: root.text-small-caps; tooltip: "Small Caps"; clicked => { root.text-small-caps = !root.text-small-caps; root.text-param-changed(); } }
+                        OptionsIconBtn { label: "x²"; active: root.text-superscript; tooltip: "Superscript"; clicked => { root.text-superscript = !root.text-superscript; if (root.text-superscript) { root.text-subscript = false; } root.text-param-changed(); } }
+                        OptionsIconBtn { label: "x₂"; active: root.text-subscript; tooltip: "Subscript"; clicked => { root.text-subscript = !root.text-subscript; if (root.text-subscript) { root.text-superscript = false; } root.text-param-changed(); } }
+                        OptionsIconBtn { label: "U"; active: root.text-underline; tooltip: "Underline"; clicked => { root.text-underline = !root.text-underline; root.text-param-changed(); } }
+                        OptionsIconBtn { label: "S̶"; active: root.text-strikethrough; tooltip: "Strikethrough"; clicked => { root.text-strikethrough = !root.text-strikethrough; root.text-param-changed(); } }
+                    }
+                }
+                if root.char-panel-tab == 1 : VerticalLayout {
+                    spacing: 8px;
+                    OptionsIconGroup {
+                        OptionsGroupSeg { label: "Left"; seg-width: 90px; selected: root.text-align == 0; is-first: true; clicked => { root.text-align = 0; root.text-param-changed(); } }
+                        OptionsGroupSeg { label: "Center"; seg-width: 90px; selected: root.text-align == 1; clicked => { root.text-align = 1; root.text-param-changed(); } }
+                        OptionsGroupSeg { label: "Right"; seg-width: 90px; selected: root.text-align == 2; is-last: true; clicked => { root.text-align = 2; root.text-param-changed(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        OptionsNumberField {
+                            label: "Indent"; unit: "px"; value <=> root.text-indent-left; min-val: 0.0; max-val: 400.0; step: 4.0; field-width: 130px;
+                            tooltip: "Left Indent (px)";
+                            value-committed(v) => { root.text-indent-left = v; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
+                        }
+                        OptionsNumberField {
+                            label: "Space"; unit: "px"; value <=> root.text-para-spacing; min-val: 0.0; max-val: 200.0; step: 2.0; field-width: 130px;
+                            tooltip: "Space After Paragraph (px)";
+                            value-committed(v) => { root.text-para-spacing = v; root.text-param-changed(); }
+                            release-focus => { key-handler.focus(); }
                         }
                     }
                 }
