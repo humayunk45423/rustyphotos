@@ -171,6 +171,8 @@ export component MainWindow inherits Window {
     in-out property <[string]> editor-history-steps: [];
     in-out property <float> brush-size: 28;
     in-out property <float> brush-hardness: 0.35;
+    in-out property <float> brush-opacity: 100;
+    in-out property <float> brush-flow: 100;
     in-out property <float> editor-split-top-h: 340.0;
     in-out property <int> edit-top-tab: 0;      // 0=Adj, 1=FX, 2=Crop
     in-out property <int> edit-bottom-tab: 0;   // 0=Layers, 1=Hist
@@ -835,6 +837,8 @@ export component MainWindow inherits Window {
                 text-cancel => { root.text-special-key("cancel", false, false); }
                 release-focus => { key-handler.focus(); }
                 brush-size <=> root.brush-size;
+                brush-opacity <=> root.brush-opacity;
+                brush-flow <=> root.brush-flow;
                 pen-action(a) => { root.editor-pen-action(a); }
                 crop-action(a) => { root.editor-crop-action(a); }
                 crop-preset-selected(c) => { root.crop-selected(c); }

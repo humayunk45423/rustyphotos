@@ -1561,15 +1561,7 @@ fn wire_nav_and_modes(ui: &MainWindow, state: &Arc<Mutex<AppState>>, timer: &Rc<
                         refresh_gallery(&w, &mut st, 0);
                     } else if mode == 2 {
                         // Refresh Edit-mode composite cleanly (keeps existing LayerStack if resuming).
-                        if st.layer_stack.is_none()
-                            && let Some(disp) = &st.display_bitmap
-                        {
-                            st.layer_stack = Some(rustyphotos_codec::LayerStack::from_background(
-                                disp.width,
-                                disp.height,
-                                disp.rgba.clone(),
-                            ));
-                        }
+                        v180_handlers::ensure_layer_stack(&mut st);
                         v180_handlers::push_active_layer_view(&w, &st);
                     }
                 }

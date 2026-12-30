@@ -37,9 +37,11 @@
 )]
 
 use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{DynamicImage, ImageBuffer, ImageFormat as ImgFmt, Rgba};
@@ -448,9 +450,103 @@ pub struct Layer {
     pub original_rgba: Option<Vec<u8>>,
     /// Editable vector/shaped text model when this layer is a Type Layer (persisted in `.rpx`).
     pub text_data: Option<crate::text_engine::TextLayerData>,
+    /// Copy-on-write 64×64 RGBA tile cache for low-memory undo snapshots.
+    pub(crate) tile_cache: Vec<Arc<Vec<u8>>>,
 }
 
-/// Undo/Redo history snapshot entry (captures entire layer stack for safe crop/layer ops!).
+const UNDO_TILE_SIZE: u32 = 64;
+
+fn tile_grid_dims(w: u32, h: u32) -> (u32, u32) {
+    (
+        w.div_ceil(UNDO_TILE_SIZE).max(1),
+        h.div_ceil(UNDO_TILE_SIZE).max(1),
+    )
+}
+
+fn tile_rect(w: u32, h: u32, tx: u32, ty: u32) -> (u32, u32, u32, u32) {
+    let x0 = (tx * UNDO_TILE_SIZE).min(w);
+    let y0 = (ty * UNDO_TILE_SIZE).min(h);
+    let x1 = ((tx + 1) * UNDO_TILE_SIZE).min(w);
+    let y1 = ((ty + 1) * UNDO_TILE_SIZE).min(h);
+    (x0, y0, x1 - x0, y1 - y0)
+}
+
+fn extract_tile(rgba: &[u8], w: u32, h: u32, tx: u32, ty: u32) -> Vec<u8> {
+    let (x0, y0, tw, th) = tile_rect(w, h, tx, ty);
+    let row_bytes = (tw as usize) * 4;
+    let mut out = vec![0_u8; row_bytes * (th as usize)];
+    let stride = (w as usize) * 4;
+    for r in 0..th as usize {
+        let src = (y0 as usize + r) * stride + (x0 as usize) * 4;
+        let dst = r * row_bytes;
+        if src + row_bytes <= rgba.len() {
+            out[dst..dst + row_bytes].copy_from_slice(&rgba[src..src + row_bytes]);
+        }
+    }
+    out
+}
+
+fn tile_matches(rgba: &[u8], w: u32, h: u32, tx: u32, ty: u32, tile: &[u8]) -> bool {
+    let (x0, y0, tw, th) = tile_rect(w, h, tx, ty);
+    let row_bytes = (tw as usize) * 4;
+    if tile.len() != row_bytes * (th as usize) {
+        return false;
+    }
+    let stride = (w as usize) * 4;
+    for r in 0..th as usize {
+        let src = (y0 as usize + r) * stride + (x0 as usize) * 4;
+        let dst = r * row_bytes;
+        if src + row_bytes > rgba.len() || rgba[src..src + row_bytes] != tile[dst..dst + row_bytes]
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn write_tile(rgba: &mut [u8], w: u32, h: u32, tx: u32, ty: u32, tile: &[u8]) {
+    let (x0, y0, tw, th) = tile_rect(w, h, tx, ty);
+    let row_bytes = (tw as usize) * 4;
+    if tile.len() != row_bytes * (th as usize) {
+        return;
+    }
+    let stride = (w as usize) * 4;
+    for r in 0..th as usize {
+        let dst = (y0 as usize + r) * stride + (x0 as usize) * 4;
+        let src = r * row_bytes;
+        if dst + row_bytes <= rgba.len() {
+            rgba[dst..dst + row_bytes].copy_from_slice(&tile[src..src + row_bytes]);
+        }
+    }
+}
+
+fn sync_layer_tiles(layer: &mut Layer, w: u32, h: u32) -> Vec<Arc<Vec<u8>>> {
+    let (nx, ny) = tile_grid_dims(w, h);
+    let total = (nx as usize) * (ny as usize);
+    if layer.tile_cache.len() == total {
+        for ty in 0..ny {
+            for tx in 0..nx {
+                let idx = (ty * nx + tx) as usize;
+                if !tile_matches(&layer.rgba, w, h, tx, ty, &layer.tile_cache[idx]) {
+                    layer.tile_cache[idx] = Arc::new(extract_tile(&layer.rgba, w, h, tx, ty));
+                }
+            }
+        }
+    } else {
+        layer.tile_cache.clear();
+        layer.tile_cache.reserve(total);
+        for ty in 0..ny {
+            for tx in 0..nx {
+                layer
+                    .tile_cache
+                    .push(Arc::new(extract_tile(&layer.rgba, w, h, tx, ty)));
+            }
+        }
+    }
+    layer.tile_cache.clone()
+}
+
+/// Undo/Redo history snapshot entry (tile-based copy-on-write for fast low-memory history).
 #[derive(Debug, Clone)]
 pub struct HistoryEntry {
     /// Short operation label shown in History panel.
@@ -461,10 +557,10 @@ pub struct HistoryEntry {
     pub height: u32,
     /// Active layer index at snapshot time.
     pub layer_idx: usize,
-    /// Captured RGBA buffer of the edited layer (fast path) or full layers snapshot.
+    /// Full layers snapshot for structural ops (crop, add/delete/reorder/flatten).
     pub full_layers: Option<Vec<Layer>>,
-    /// Fast single-layer RGBA backup when geometry didn't change.
-    pub single_rgba: Vec<u8>,
+    /// Copy-on-write 64×64 tile snapshot for single-layer pixel edits.
+    pub single_tiles: Vec<Arc<Vec<u8>>>,
     /// Fast single-layer offset backup when geometry didn't change.
     pub single_offset: (i32, i32),
 }
@@ -495,6 +591,15 @@ pub struct LayerStack {
     undo_stack: VecDeque<HistoryEntry>,
     /// Command redo stack.
     redo_stack: VecDeque<HistoryEntry>,
+    /// Per-stroke coverage buffer for Photoshop-accurate Opacity + Flow (never accumulates past Opacity).
+    stroke_cov: Option<StrokeCoverage>,
+}
+
+#[derive(Default)]
+struct StrokeCoverage {
+    layer_idx: usize,
+    base_tiles: HashMap<u32, Vec<u8>>,
+    cov_tiles: HashMap<u32, Vec<f32>>,
 }
 
 const MAX_UNDO_STEPS: usize = 24;
@@ -518,6 +623,7 @@ impl LayerStack {
             offset_y: 0,
             original_rgba: Some(orig.clone()),
             text_data: None,
+            tile_cache: Vec::new(),
         };
         Self {
             width,
@@ -532,6 +638,7 @@ impl LayerStack {
             next_id: 2,
             undo_stack: VecDeque::new(),
             redo_stack: VecDeque::new(),
+            stroke_cov: None,
         }
     }
 
@@ -555,6 +662,7 @@ impl LayerStack {
             offset_y: 0,
             original_rgba: None,
             text_data: None,
+            tile_cache: Vec::new(),
         };
         self.next_id += 1;
         let insert_at = (self.active_index + 1).min(self.layers.len());
@@ -605,6 +713,7 @@ impl LayerStack {
             offset_y: 0,
             original_rgba: Some(orig.clone()),
             text_data: None,
+            tile_cache: Vec::new(),
         }];
         self.original_rgba = orig;
         self.next_id += 1;
@@ -645,20 +754,23 @@ impl LayerStack {
         true
     }
 
-    /// Records a fast single-layer snapshot before painting/retouching.
+    /// Records a fast tile-based copy-on-write snapshot before painting/retouching.
     pub fn push_undo(&mut self, label: &str) {
-        if let Some(layer) = self.layers.get(self.active_index) {
+        let (w, h, idx) = (self.width, self.height, self.active_index);
+        if let Some(layer) = self.layers.get_mut(idx) {
+            let offset = (layer.offset_x, layer.offset_y);
+            let tiles = sync_layer_tiles(layer, w, h);
             if self.undo_stack.len() >= MAX_UNDO_STEPS {
                 self.undo_stack.pop_front();
             }
             self.undo_stack.push_back(HistoryEntry {
                 label: label.to_owned(),
-                width: self.width,
-                height: self.height,
-                layer_idx: self.active_index,
+                width: w,
+                height: h,
+                layer_idx: idx,
                 full_layers: None,
-                single_rgba: layer.rgba.clone(),
-                single_offset: (layer.offset_x, layer.offset_y),
+                single_tiles: tiles,
+                single_offset: offset,
             });
             self.redo_stack.clear();
         }
@@ -675,7 +787,7 @@ impl LayerStack {
             height: self.height,
             layer_idx: self.active_index,
             full_layers: Some(self.layers.clone()),
-            single_rgba: Vec::new(),
+            single_tiles: Vec::new(),
             single_offset: (0, 0),
         });
         self.redo_stack.clear();
@@ -692,7 +804,7 @@ impl LayerStack {
                 height: self.height,
                 layer_idx: self.active_index,
                 full_layers: Some(std::mem::replace(&mut self.layers, saved_layers)),
-                single_rgba: Vec::new(),
+                single_tiles: Vec::new(),
                 single_offset: (0, 0),
             };
             self.width = entry.width;
@@ -701,18 +813,31 @@ impl LayerStack {
             self.selection = None;
             self.redo_stack.push_back(cur);
         } else {
+            let (w, h) = (self.width, self.height);
             let layer = self.layers.get_mut(entry.layer_idx)?;
-            let prev_rgba = std::mem::replace(&mut layer.rgba, entry.single_rgba);
+            let prev_tiles = sync_layer_tiles(layer, w, h);
             let prev_offset = (layer.offset_x, layer.offset_y);
+            let (nx, ny) = tile_grid_dims(w, h);
+            if entry.single_tiles.len() == (nx as usize) * (ny as usize) {
+                for ty in 0..ny {
+                    for tx in 0..nx {
+                        let t = (ty * nx + tx) as usize;
+                        if !Arc::ptr_eq(&prev_tiles[t], &entry.single_tiles[t]) {
+                            write_tile(&mut layer.rgba, w, h, tx, ty, &entry.single_tiles[t]);
+                        }
+                    }
+                }
+                layer.tile_cache.clone_from(&entry.single_tiles);
+            }
             layer.offset_x = entry.single_offset.0;
             layer.offset_y = entry.single_offset.1;
             self.redo_stack.push_back(HistoryEntry {
                 label: entry.label,
-                width: self.width,
-                height: self.height,
+                width: w,
+                height: h,
                 layer_idx: entry.layer_idx,
                 full_layers: None,
-                single_rgba: prev_rgba,
+                single_tiles: prev_tiles,
                 single_offset: prev_offset,
             });
             self.active_index = entry.layer_idx;
@@ -731,7 +856,7 @@ impl LayerStack {
                 height: self.height,
                 layer_idx: self.active_index,
                 full_layers: Some(std::mem::replace(&mut self.layers, saved_layers)),
-                single_rgba: Vec::new(),
+                single_tiles: Vec::new(),
                 single_offset: (0, 0),
             };
             self.width = entry.width;
@@ -740,23 +865,57 @@ impl LayerStack {
             self.selection = None;
             self.undo_stack.push_back(cur);
         } else {
+            let (w, h) = (self.width, self.height);
             let layer = self.layers.get_mut(entry.layer_idx)?;
-            let prev_rgba = std::mem::replace(&mut layer.rgba, entry.single_rgba);
+            let prev_tiles = sync_layer_tiles(layer, w, h);
             let prev_offset = (layer.offset_x, layer.offset_y);
+            let (nx, ny) = tile_grid_dims(w, h);
+            if entry.single_tiles.len() == (nx as usize) * (ny as usize) {
+                for ty in 0..ny {
+                    for tx in 0..nx {
+                        let t = (ty * nx + tx) as usize;
+                        if !Arc::ptr_eq(&prev_tiles[t], &entry.single_tiles[t]) {
+                            write_tile(&mut layer.rgba, w, h, tx, ty, &entry.single_tiles[t]);
+                        }
+                    }
+                }
+                layer.tile_cache.clone_from(&entry.single_tiles);
+            }
             layer.offset_x = entry.single_offset.0;
             layer.offset_y = entry.single_offset.1;
             self.undo_stack.push_back(HistoryEntry {
                 label: entry.label,
-                width: self.width,
-                height: self.height,
+                width: w,
+                height: h,
                 layer_idx: entry.layer_idx,
                 full_layers: None,
-                single_rgba: prev_rgba,
+                single_tiles: prev_tiles,
                 single_offset: prev_offset,
             });
             self.active_index = entry.layer_idx;
         }
         Some(label)
+    }
+
+    /// Approximate unique heap bytes retained by the undo/redo stacks (copy-on-write aware).
+    pub fn undo_memory_bytes(&self) -> usize {
+        let mut seen_ptrs: HashSet<usize> = HashSet::new();
+        let mut total = 0usize;
+        for entry in self.undo_stack.iter().chain(self.redo_stack.iter()) {
+            total += entry.single_tiles.capacity() * std::mem::size_of::<Arc<Vec<u8>>>();
+            for tile in &entry.single_tiles {
+                let ptr = Arc::as_ptr(tile) as usize;
+                if seen_ptrs.insert(ptr) {
+                    total += tile.len();
+                }
+            }
+            if let Some(fl) = &entry.full_layers {
+                for l in fl {
+                    total += l.rgba.len();
+                }
+            }
+        }
+        total
     }
 
     /// History labels from oldest to newest.
@@ -1323,6 +1482,11 @@ impl LayerStack {
                 }
             }
             layer.rgba = next;
+            layer.tile_cache.clear();
+            if let Some(td) = &mut layer.text_data {
+                td.x -= lx as f32;
+                td.y -= ty as f32;
+            }
             if let Some(orig) = &layer.original_rgba {
                 // Shift source window by (-offset_x, -offset_y) so History Brush stays aligned after crop!
                 let mut next_lo = vec![0_u8; (nw as usize) * (nh as usize) * 4];
@@ -1378,6 +1542,21 @@ impl LayerStack {
         true
     }
 
+    /// Begins a per-stroke coverage session so overlapping dabs cap cleanly at `opacity`
+    /// while `flow` controls gradual buildup within the stroke.
+    pub fn begin_stroke(&mut self) {
+        self.stroke_cov = Some(StrokeCoverage {
+            layer_idx: self.active_index,
+            base_tiles: HashMap::new(),
+            cov_tiles: HashMap::new(),
+        });
+    }
+
+    /// Ends the active per-stroke coverage session.
+    pub fn end_stroke(&mut self) {
+        self.stroke_cov = None;
+    }
+
     /// Interpolated stroke segment helper so fast drags leave ZERO gaps!
     #[allow(clippy::too_many_arguments)]
     pub fn stroke_segment(
@@ -1393,6 +1572,37 @@ impl LayerStack {
         erase: bool,
         color_replace: bool,
     ) {
+        self.stroke_segment_ex(
+            x0,
+            y0,
+            x1,
+            y1,
+            radius,
+            hardness,
+            opacity,
+            1.0,
+            color,
+            erase,
+            color_replace,
+        );
+    }
+
+    /// Interpolated stroke segment with separate `opacity` (stroke ceiling) and `flow` (dab buildup).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_segment_ex(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        radius: f32,
+        hardness: f32,
+        opacity: f32,
+        flow: f32,
+        color: [u8; 4],
+        erase: bool,
+        color_replace: bool,
+    ) {
         let dist = (x1 - x0).hypot(y1 - y0);
         let step = (radius * 0.28).max(1.5);
         let steps = (dist / step).ceil().max(1.0) as usize;
@@ -1401,9 +1611,9 @@ impl LayerStack {
             let px = x0 + (x1 - x0) * t;
             let py = y0 + (y1 - y0) * t;
             if color_replace {
-                self.color_replace_dab(px, py, radius, hardness, opacity, color);
+                self.color_replace_dab(px, py, radius, hardness, opacity * flow, color);
             } else {
-                self.stamp_dab(px, py, radius, hardness, opacity, color, erase);
+                self.stamp_dab_ex(px, py, radius, hardness, opacity, flow, color, erase);
             }
         }
     }
@@ -1420,39 +1630,171 @@ impl LayerStack {
         color: [u8; 4],
         erase: bool,
     ) {
-        let Some(layer) = self.layers.get_mut(self.active_index) else {
+        self.stamp_dab_ex(cx, cy, radius, hardness, opacity, 1.0, color, erase);
+    }
+
+    /// Stamps a dab using per-stroke coverage (if `begin_stroke()` is active) with separate
+    /// `opacity` and `flow`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stamp_dab_ex(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        hardness: f32,
+        opacity: f32,
+        flow: f32,
+        color: [u8; 4],
+        erase: bool,
+    ) {
+        let active_idx = self.active_index;
+        let Some(layer) = self.layers.get_mut(active_idx) else {
             return;
         };
         if layer.locked || radius < 0.5 {
             return;
         }
-        let (w, h) = (self.width as i32, self.height as i32);
+        let (doc_w, doc_h) = (self.width, self.height);
+        let (w, h) = (doc_w as i32, doc_h as i32);
         let r_ceil = radius.ceil() as i32;
         let x0 = (cx.floor() as i32 - r_ceil).max(0);
         let x1 = (cx.ceil() as i32 + r_ceil).min(w - 1);
         let y0 = (cy.floor() as i32 - r_ceil).max(0);
         let y1 = (cy.ceil() as i32 + r_ceil).min(h - 1);
+        if x0 > x1 || y0 > y1 {
+            return;
+        }
         let sel = self.selection.as_deref();
         let hard = hardness.clamp(0.0, 0.99);
+        let inv_soft = 1.0 / (1.0 - hard);
         let op = opacity.clamp(0.01, 1.0);
+        let fl = flow.clamp(0.01, 1.0);
+        let r2 = radius * radius;
+        let inv_r = 1.0 / radius;
+        let color_a = f32::from(color[3]) / 255.0;
+        let (cr, cg, cb) = (
+            f32::from(color[0]),
+            f32::from(color[1]),
+            f32::from(color[2]),
+        );
 
+        if let Some(cov_sess) = self
+            .stroke_cov
+            .as_mut()
+            .filter(|s| s.layer_idx == active_idx)
+        {
+            let (nx, _) = tile_grid_dims(doc_w, doc_h);
+            let tx0 = (x0 as u32) / UNDO_TILE_SIZE;
+            let tx1 = (x1 as u32) / UNDO_TILE_SIZE;
+            let ty0 = (y0 as u32) / UNDO_TILE_SIZE;
+            let ty1 = (y1 as u32) / UNDO_TILE_SIZE;
+
+            for ty in ty0..=ty1 {
+                for tx in tx0..=tx1 {
+                    let key = ty * nx + tx;
+                    let (rx0, ry0, tw, th) = tile_rect(doc_w, doc_h, tx, ty);
+                    let base_tile = cov_sess
+                        .base_tiles
+                        .entry(key)
+                        .or_insert_with(|| extract_tile(&layer.rgba, doc_w, doc_h, tx, ty));
+                    let cov_tile = cov_sess
+                        .cov_tiles
+                        .entry(key)
+                        .or_insert_with(|| vec![0.0_f32; (tw * th) as usize]);
+
+                    let lx0 = x0.max(rx0 as i32);
+                    let lx1 = x1.min((rx0 + tw) as i32 - 1);
+                    let ly0 = y0.max(ry0 as i32);
+                    let ly1 = y1.min((ry0 + th) as i32 - 1);
+
+                    for py in ly0..=ly1 {
+                        let dy = py as f32 - cy;
+                        let dy2 = dy * dy;
+                        let row_doc = (py as usize) * (doc_w as usize);
+                        let row_tile = (py as u32 - ry0) as usize * (tw as usize);
+                        for px in lx0..=lx1 {
+                            let dx = px as f32 - cx;
+                            let d2 = dx * dx + dy2;
+                            if d2 > r2 {
+                                continue;
+                            }
+                            let dist = d2.sqrt() * inv_r;
+                            let falloff = if dist <= hard {
+                                1.0
+                            } else {
+                                let t = (dist - hard) * inv_soft;
+                                (1.0 - t * t).clamp(0.0, 1.0)
+                            };
+                            let doc_idx = row_doc + (px as usize);
+                            let sel_mul = sel
+                                .and_then(|s| s.get(doc_idx))
+                                .map_or(1.0, |&v| f32::from(v) / 255.0);
+                            let dab_cov = falloff * fl * sel_mul;
+                            if dab_cov <= 0.0005 {
+                                continue;
+                            }
+                            let t_idx = row_tile + (px as u32 - rx0) as usize;
+                            let old_c = cov_tile[t_idx];
+                            let new_c = 1.0 - (1.0 - old_c) * (1.0 - dab_cov);
+                            if new_c <= old_c + 1e-4 {
+                                continue;
+                            }
+                            cov_tile[t_idx] = new_c;
+                            let a = (new_c * op).clamp(0.0, 1.0);
+                            let off = doc_idx * 4;
+                            let boff = t_idx * 4;
+                            if erase {
+                                layer.rgba[off + 3] =
+                                    clamp_u8(f32::from(base_tile[boff + 3]) * (1.0 - a));
+                            } else {
+                                let sa = a * color_a;
+                                let da = f32::from(base_tile[boff + 3]) / 255.0;
+                                let oa = sa + da * (1.0 - sa);
+                                if oa > 0.0001 {
+                                    let inv_oa = 1.0 / oa;
+                                    let d_mul = da * (1.0 - sa);
+                                    layer.rgba[off] = clamp_u8(
+                                        (cr * sa + f32::from(base_tile[boff]) * d_mul) * inv_oa,
+                                    );
+                                    layer.rgba[off + 1] = clamp_u8(
+                                        (cg * sa + f32::from(base_tile[boff + 1]) * d_mul) * inv_oa,
+                                    );
+                                    layer.rgba[off + 2] = clamp_u8(
+                                        (cb * sa + f32::from(base_tile[boff + 2]) * d_mul) * inv_oa,
+                                    );
+                                    layer.rgba[off + 3] = clamp_u8(oa * 255.0);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        let op_fl = (op * fl).clamp(0.001, 1.0);
         for py in y0..=y1 {
+            let dy = py as f32 - cy;
+            let dy2 = dy * dy;
+            let row_doc = (py as usize) * (doc_w as usize);
             for px in x0..=x1 {
-                let dist = (px as f32 - cx).hypot(py as f32 - cy) / radius;
-                if dist > 1.0 {
+                let dx = px as f32 - cx;
+                let d2 = dx * dx + dy2;
+                if d2 > r2 {
                     continue;
                 }
+                let dist = d2.sqrt() * inv_r;
                 let falloff = if dist <= hard {
                     1.0
                 } else {
-                    let t = (dist - hard) / (1.0 - hard);
+                    let t = (dist - hard) * inv_soft;
                     (1.0 - t * t).clamp(0.0, 1.0)
                 };
-                let idx = (py as usize) * (self.width as usize) + (px as usize);
+                let idx = row_doc + (px as usize);
                 let sel_mul = sel
                     .and_then(|s| s.get(idx))
                     .map_or(1.0, |&v| f32::from(v) / 255.0);
-                let a = falloff * op * sel_mul;
+                let a = falloff * op_fl * sel_mul;
                 if a <= 0.001 {
                     continue;
                 }
@@ -1460,17 +1802,18 @@ impl LayerStack {
                 if erase {
                     layer.rgba[off + 3] = clamp_u8(f32::from(layer.rgba[off + 3]) * (1.0 - a));
                 } else {
-                    let sa = a * (f32::from(color[3]) / 255.0);
+                    let sa = a * color_a;
                     let da = f32::from(layer.rgba[off + 3]) / 255.0;
                     let oa = sa + da * (1.0 - sa);
                     if oa > 0.0001 {
-                        for c in 0..3 {
-                            layer.rgba[off + c] = clamp_u8(
-                                (f32::from(color[c]) * sa
-                                    + f32::from(layer.rgba[off + c]) * da * (1.0 - sa))
-                                    / oa,
-                            );
-                        }
+                        let inv_oa = 1.0 / oa;
+                        let d_mul = da * (1.0 - sa);
+                        layer.rgba[off] =
+                            clamp_u8((cr * sa + f32::from(layer.rgba[off]) * d_mul) * inv_oa);
+                        layer.rgba[off + 1] =
+                            clamp_u8((cg * sa + f32::from(layer.rgba[off + 1]) * d_mul) * inv_oa);
+                        layer.rgba[off + 2] =
+                            clamp_u8((cb * sa + f32::from(layer.rgba[off + 2]) * d_mul) * inv_oa);
                         layer.rgba[off + 3] = clamp_u8(oa * 255.0);
                     }
                 }
@@ -2246,6 +2589,7 @@ impl LayerStack {
             offset_y: 0,
             original_rgba: None,
             text_data: None,
+            tile_cache: Vec::new(),
         });
         self.next_id += 1;
         self.active_index = self.layers.len() - 1;
@@ -2819,6 +3163,7 @@ impl LayerStack {
                 offset_y: lm.offset_y,
                 original_rgba: orig_opt,
                 text_data: lm.text_data,
+                tile_cache: Vec::new(),
             });
         }
         let orig = layers.first().map_or_else(Vec::new, |l| l.rgba.clone());
@@ -2836,6 +3181,7 @@ impl LayerStack {
             next_id: max_id,
             undo_stack: VecDeque::new(),
             redo_stack: VecDeque::new(),
+            stroke_cov: None,
         })
     }
 }
@@ -3536,5 +3882,120 @@ mod tests {
         assert_eq!(saved_td.warp_style, crate::text_engine::TextWarpStyle::Arc);
         assert!((saved_td.outline_width - 2.0).abs() < 0.01);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn per_stroke_coverage_caps_at_opacity_and_builds_with_flow() {
+        let mut s = LayerStack::from_background(64, 64, vec![0; 64 * 64 * 4]);
+        s.begin_stroke();
+        for _ in 0..12 {
+            s.stamp_dab_ex(32.0, 32.0, 10.0, 0.9, 0.40, 1.0, [255, 0, 0, 255], false);
+        }
+        s.end_stroke();
+        let center_a = s.layers[0].rgba[(32 * 64 + 32) * 4 + 3];
+        assert!(
+            (95..=108).contains(&center_a),
+            "12 overlapping dabs at 40% opacity must cap near 102 alpha, got {center_a}"
+        );
+
+        let mut s2 = LayerStack::from_background(64, 64, vec![0; 64 * 64 * 4]);
+        s2.begin_stroke();
+        s2.stamp_dab_ex(32.0, 32.0, 10.0, 0.9, 0.80, 0.25, [0, 255, 0, 255], false);
+        let after_one = s2.layers[0].rgba[(32 * 64 + 32) * 4 + 3];
+        for _ in 0..12 {
+            s2.stamp_dab_ex(32.0, 32.0, 10.0, 0.9, 0.80, 0.25, [0, 255, 0, 255], false);
+        }
+        s2.end_stroke();
+        let after_many = s2.layers[0].rgba[(32 * 64 + 32) * 4 + 3];
+        assert!(
+            after_one < 65 && after_many > 185 && after_many <= 206,
+            "flow=0.25 opacity=0.80 should start ~51 and build up <=204, got {after_one} -> {after_many}"
+        );
+    }
+
+    #[test]
+    fn tile_cow_undo_restores_exact_pixels() {
+        let orig = vec![42_u8; 160 * 160 * 4];
+        let mut s = LayerStack::from_background(160, 160, orig.clone());
+        s.push_undo("Brush 1");
+        s.begin_stroke();
+        s.stroke_segment_ex(
+            20.0,
+            20.0,
+            120.0,
+            120.0,
+            8.0,
+            0.5,
+            1.0,
+            1.0,
+            [255, 0, 0, 255],
+            false,
+            false,
+        );
+        s.end_stroke();
+        assert_ne!(s.layers[0].rgba, orig);
+        let painted = s.layers[0].rgba.clone();
+        assert_eq!(s.undo().as_deref(), Some("Brush 1"));
+        assert_eq!(s.layers[0].rgba, orig);
+        assert_eq!(s.redo().as_deref(), Some("Brush 1"));
+        assert_eq!(s.layers[0].rgba, painted);
+    }
+
+    #[test]
+    #[ignore = "24MP benchmark"]
+    fn bench_p0_after() {
+        use std::time::Instant;
+        let (w, h) = (6000u32, 4000u32);
+        let mut s = LayerStack::from_background(w, h, vec![128; (w * h * 4) as usize]);
+        for i in 0..24 {
+            s.push_undo(&format!("Stroke {i}"));
+            let y = 200.0 + (i as f32) * 120.0;
+            s.begin_stroke();
+            s.stroke_segment_ex(
+                200.0,
+                y,
+                800.0,
+                y,
+                10.0,
+                0.5,
+                0.95,
+                1.0,
+                [242, 107, 33, 255],
+                false,
+                false,
+            );
+            s.end_stroke();
+        }
+        let undo_bytes = s.undo_memory_bytes();
+        println!(
+            "[AFTER 24MP 24 strokes] undo_steps={} | undo_bytes={:.2} MB",
+            s.undo_stack.len(),
+            undo_bytes as f64 / (1024.0 * 1024.0)
+        );
+
+        for size in [20.0f32, 80.0, 300.0] {
+            let t0 = Instant::now();
+            s.begin_stroke();
+            for m in 0..10 {
+                let x0 = 500.0 + m as f32 * 50.0;
+                let y0 = 500.0 + m as f32 * 30.0;
+                s.stroke_segment_ex(
+                    x0,
+                    y0,
+                    x0 + 50.0,
+                    y0 + 30.0,
+                    size * 0.5,
+                    0.5,
+                    0.95,
+                    1.0,
+                    [34, 197, 94, 255],
+                    false,
+                    false,
+                );
+            }
+            s.end_stroke();
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            println!("[AFTER 24MP brush size={size:.0} with coverage] 10-seg stroke={ms:.2} ms");
+        }
     }
 }

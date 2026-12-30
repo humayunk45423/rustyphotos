@@ -273,8 +273,18 @@ pub fn canvas_to_image_px(
     ))
 }
 
-fn ensure_layer_stack(st: &mut AppState) -> bool {
+/// Initializes the full-resolution `LayerStack` from `base_image` (falling back to `display_bitmap`).
+pub fn ensure_layer_stack(st: &mut AppState) -> bool {
     if st.layer_stack.is_some() {
+        return true;
+    }
+    if let Some(base) = &st.base_image {
+        st.layer_stack = Some(LayerStack::from_background(
+            base.width,
+            base.height,
+            base.rgba.clone(),
+        ));
+        st.editor_rt = EditorRuntime::default();
         return true;
     }
     if let Some(disp) = &st.display_bitmap {
@@ -483,6 +493,14 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
     };
     let mut comp = stack.composite_with_overlays(&ov);
     let (mut w, mut h) = (stack.width, stack.height);
+    // Display proxy for UI responsiveness: keep full-res LayerStack in memory & export at full res,
+    // while downscaling the live Edit-mode viewport preview to <= 2560 px max edge.
+    if w.max(h) > 2560 {
+        let (pw, ph, proxy) = rustyphotos_codec::fast_downscale_rgba(w, h, &comp, 2560);
+        w = pw;
+        h = ph;
+        comp = proxy;
+    }
     // Live non-destructive Adjustments / Effects / Filter preview right inside Edit mode!
     // Never mutates `st.layer_stack` — keeps Layers, Brush strokes & Crop intact.
     let show_orig = weak.upgrade().is_some_and(|u| u.get_compare_original());
@@ -770,6 +788,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let sub = ui.get_editor_sub_tool();
             let size = ui.get_brush_size().max(2.0);
             let hardness = ui.get_brush_hardness().clamp(0.05, 1.0);
+            let brush_op = (ui.get_brush_opacity() / 100.0).clamp(0.01, 1.0);
+            let brush_flow = (ui.get_brush_flow() / 100.0).clamp(0.01, 1.0);
             let tol = ui.get_editor_wand_tolerance().clamp(2.0, 150.0) as u8;
             let qm = ui.get_editor_quick_mask();
             let zoom = ui.get_zoom_factor();
@@ -882,17 +902,19 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 } else {
                                     "Brush"
                                 });
+                                ls.begin_stroke();
                                 let fg = ls.fg_color;
                                 let hard = if sub == 1 { 0.99 } else { hardness };
                                 let (sx, sy) = prev_pt.unwrap_or((px, py));
-                                ls.stroke_segment(
+                                ls.stroke_segment_ex(
                                     sx,
                                     sy,
                                     px,
                                     py,
                                     size * 0.5,
                                     hard,
-                                    0.95,
+                                    brush_op,
+                                    brush_flow,
                                     fg,
                                     false,
                                     sub == 2,
@@ -933,15 +955,17 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     let n = ls.flood_fill_or_erase(ux, uy, tol, [0, 0, 0, 0], true);
                                     set_status(&w, format!("Magic erased {n} px"));
                                 } else {
+                                    ls.begin_stroke();
                                     let (sx, sy) = prev_pt.unwrap_or((px, py));
-                                    ls.stroke_segment(
+                                    ls.stroke_segment_ex(
                                         sx,
                                         sy,
                                         px,
                                         py,
                                         size * 0.5,
                                         hardness,
-                                        0.9,
+                                        brush_op,
+                                        brush_flow,
                                         [0, 0, 0, 0],
                                         true,
                                         false,
@@ -1149,14 +1173,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             if let Some(ls) = &mut st.layer_stack {
                                 let fg = ls.fg_color;
                                 let hard = if sub == 1 { 0.99 } else { hardness };
-                                ls.stroke_segment(
+                                ls.stroke_segment_ex(
                                     lx,
                                     ly,
                                     px,
                                     py,
                                     size * 0.5,
                                     hard,
-                                    0.95,
+                                    brush_op,
+                                    brush_flow,
                                     fg,
                                     false,
                                     sub == 2,
@@ -1193,14 +1218,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         10 if sub == 0 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.stroke_segment(
+                                ls.stroke_segment_ex(
                                     lx,
                                     ly,
                                     px,
                                     py,
                                     size * 0.5,
                                     hardness,
-                                    0.9,
+                                    brush_op,
+                                    brush_flow,
                                     [0, 0, 0, 0],
                                     true,
                                     false,
@@ -1349,6 +1375,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         return;
                     }
                     st.editor_rt.dragging = false;
+                    if let Some(ls) = &mut st.layer_stack {
+                        ls.end_stroke();
+                    }
                     let (sx, sy) = st.editor_rt.start_px;
                     let (sxu, syu) = (sx.round() as u32, sy.round() as u32);
                     match tool {
@@ -1490,6 +1519,9 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     st.editor_rt.pen_pts.clear();
                     st.editor_rt.clone_source = None;
                     st.editor_rt.last_stroke_px = None;
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_image_dimensions(SharedString::from(format!("{cw} × {ch} px")));
+                    }
                     set_status(&w, format!("Cropped canvas to {cw}×{ch}"));
                 }
             } else {

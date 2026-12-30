@@ -353,6 +353,7 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <int> sub-tool: 0;
     in-out property <float> brush-size: 28;
     in-out property <float> brush-opacity: 100;
+    in-out property <float> brush-flow: 100;
     in-out property <float> wand-tolerance: 24;
     in-out property <int> crop-preset: 0;
     in-out property <bool> text-editing: false;
@@ -530,6 +531,12 @@ export component EditorOptionsBar inherits Rectangle {
             Text { text: "Size " + Math.round(root.brush-size); font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
             IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.max(2, root.brush-size - 6); } }
             IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-size = Math.min(200, root.brush-size + 6); } }
+            Text { text: "Op " + Math.round(root.brush-opacity) + "%"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-opacity = Math.max(5, root.brush-opacity - 10); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-opacity = Math.min(100, root.brush-opacity + 10); } }
+            Text { text: "Flow " + Math.round(root.brush-flow) + "%"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            IconBtn { icon: "minus"; y: (parent.height - self.height) / 2; clicked => { root.brush-flow = Math.max(5, root.brush-flow - 10); } }
+            IconBtn { icon: "plus"; y: (parent.height - self.height) / 2; clicked => { root.brush-flow = Math.min(100, root.brush-flow + 10); } }
         }
         if active-tool == 8 : HorizontalLayout {
             spacing: 4px;
