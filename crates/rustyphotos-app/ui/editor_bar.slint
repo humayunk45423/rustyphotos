@@ -452,23 +452,23 @@ export component EditorOptionsBar inherits Rectangle {
                 OptionsGroupSeg { icon: "circle"; label: "Ellipse"; tooltip: "Elliptical Marquee (Shift+M)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
-            OptionsIconBtn { label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
-            OptionsIconBtn { label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
-            OptionsIconBtn { label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
-            OptionsIconBtn { label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
-            OptionsIconBtn { label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
-            OptionsIconBtn { label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
-            OptionsIconBtn { label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+            OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
+            OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
+            OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
+            OptionsIconBtn { icon: "paste"; label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
+            OptionsIconBtn { icon: "trash"; label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
+            OptionsIconBtn { icon: "invert"; label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            OptionsIconBtn { icon: "close"; label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
         if active-tool == 2 : HorizontalLayout {
             spacing: 6px;
-            OptionsIconBtn { label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
-            OptionsIconBtn { label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
-            OptionsIconBtn { label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
-            OptionsIconBtn { label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
-            OptionsIconBtn { label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
-            OptionsIconBtn { label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
-            OptionsIconBtn { label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+            OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
+            OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
+            OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
+            OptionsIconBtn { icon: "paste"; label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
+            OptionsIconBtn { icon: "trash"; label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
+            OptionsIconBtn { icon: "invert"; label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            OptionsIconBtn { icon: "close"; label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
         if active-tool == 3 : HorizontalLayout {
             spacing: 6px;
@@ -480,13 +480,13 @@ export component EditorOptionsBar inherits Rectangle {
                 release-focus => { root.release-focus(); }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
-            OptionsIconBtn { label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
-            OptionsIconBtn { label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
-            OptionsIconBtn { label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
-            OptionsIconBtn { label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
-            OptionsIconBtn { label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
-            OptionsIconBtn { label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
-            OptionsIconBtn { label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+            OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
+            OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
+            OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
+            OptionsIconBtn { icon: "paste"; label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
+            OptionsIconBtn { icon: "trash"; label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
+            OptionsIconBtn { icon: "invert"; label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            OptionsIconBtn { icon: "close"; label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
         if active-tool == 4 : HorizontalLayout {
             spacing: 6px;
@@ -539,7 +539,7 @@ export component EditorOptionsBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "brush"; label: "Brush"; tooltip: "Brush Tool (B)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
                 OptionsGroupSeg { icon: "pen"; label: "Pencil"; tooltip: "Pencil Tool (Shift+B)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { label: "Color Replace"; tooltip: "Color Replacement (Shift+B)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "color-replace"; label: "Color Replace"; tooltip: "Color Replacement (Shift+B)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -641,9 +641,9 @@ export component EditorOptionsBar inherits Rectangle {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
-                OptionsGroupSeg { icon: "focus"; label: "Blur"; tooltip: "Blur Tool"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { label: "Sharpen"; tooltip: "Sharpen Tool"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { label: "Smudge"; tooltip: "Smudge Tool"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "blur"; label: "Blur"; tooltip: "Blur Tool"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { icon: "sharpen"; label: "Sharpen"; tooltip: "Sharpen Tool"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "smudge"; label: "Smudge"; tooltip: "Smudge Tool"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -659,8 +659,8 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "tone"; label: "Dodge"; tooltip: "Dodge Tool (O)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { label: "Burn"; tooltip: "Burn Tool (Shift+O)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { label: "Sponge"; tooltip: "Sponge Tool (Shift+O)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "burn"; label: "Burn"; tooltip: "Burn Tool (Shift+O)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "sponge"; label: "Sponge"; tooltip: "Sponge Tool (Shift+O)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -676,7 +676,7 @@ export component EditorOptionsBar inherits Rectangle {
             Text { text: "Click to add anchors"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "pen"; label: "Stroke Path"; primary: true; tooltip: "Stroke Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(0); } }
-            OptionsIconBtn { label: "Fill Path"; tooltip: "Fill Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
+            OptionsIconBtn { icon: "fill"; label: "Fill Path"; tooltip: "Fill Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
             OptionsIconBtn { icon: "close"; label: "Clear"; danger: true; tooltip: "Clear Pen Anchors"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
         }
         if active-tool == 15 : HorizontalLayout {
@@ -808,11 +808,11 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "shape"; label: "Rect"; tooltip: "Rectangle Tool (U)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { label: "Round"; tooltip: "Rounded Rectangle (Shift+U)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "shape-round"; label: "Round"; tooltip: "Rounded Rectangle (Shift+U)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
                 OptionsGroupSeg { icon: "circle"; label: "Ellipse"; tooltip: "Ellipse Tool (Shift+U)"; selected: root.sub-tool == 2; clicked => { root.sub-tool = 2; } }
-                OptionsGroupSeg { label: "Triangle"; tooltip: "Triangle Tool (Shift+U)"; selected: root.sub-tool == 3; clicked => { root.sub-tool = 3; } }
-                OptionsGroupSeg { label: "Star"; tooltip: "Star Tool (Shift+U)"; selected: root.sub-tool == 4; clicked => { root.sub-tool = 4; } }
-                OptionsGroupSeg { label: "Line"; tooltip: "Line Tool (Shift+U)"; selected: root.sub-tool == 5; is-last: true; clicked => { root.sub-tool = 5; } }
+                OptionsGroupSeg { icon: "shape-tri"; label: "Triangle"; tooltip: "Triangle Tool (Shift+U)"; selected: root.sub-tool == 3; clicked => { root.sub-tool = 3; } }
+                OptionsGroupSeg { icon: "shape-star"; label: "Star"; tooltip: "Star Tool (Shift+U)"; selected: root.sub-tool == 4; clicked => { root.sub-tool = 4; } }
+                OptionsGroupSeg { icon: "shape-line"; label: "Line"; tooltip: "Line Tool (Shift+U)"; selected: root.sub-tool == 5; is-last: true; clicked => { root.sub-tool = 5; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconGroup {
@@ -835,8 +835,8 @@ export component EditorOptionsBar inherits Rectangle {
         }
         if active-tool == 18 || active-tool == 19 : HorizontalLayout {
             spacing: 6px;
-            OptionsIconBtn { label: "100%"; tooltip: "Actual Pixels (Ctrl+1)"; y: (parent.height - self.height) / 2; clicked => { root.zoom-actual(); } }
-            OptionsIconBtn { label: "Fit Screen"; tooltip: "Fit to Window (Ctrl+0)"; y: (parent.height - self.height) / 2; clicked => { root.zoom-fit(); } }
+            OptionsIconBtn { icon: "zoom-in"; label: "100%"; tooltip: "Actual Pixels (Ctrl+1)"; y: (parent.height - self.height) / 2; clicked => { root.zoom-actual(); } }
+            OptionsIconBtn { icon: "fit"; label: "Fit Screen"; tooltip: "Fit to Window (Ctrl+0)"; y: (parent.height - self.height) / 2; clicked => { root.zoom-fit(); } }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             Text {
                 text: active-tool == 19 ? "Click Zoom In · Alt+Click Zoom Out" : "Drag to pan canvas (Spacebar)";
