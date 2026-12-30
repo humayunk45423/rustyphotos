@@ -737,6 +737,16 @@ export component MainWindow inherits Window {
                 if (event.text == "}") { root.brush-hardness = Math.min(1.0, root.brush-hardness + 0.15); return accept; }
                 if (event.text == "[") { if (event.modifiers.shift) { root.brush-hardness = Math.max(0.05, root.brush-hardness - 0.15); } else { root.brush-size = Math.max(2, root.brush-size - 6); } return accept; }
                 if (event.text == "]") { if (event.modifiers.shift) { root.brush-hardness = Math.min(1.0, root.brush-hardness + 0.15); } else { root.brush-size = Math.min(200, root.brush-size + 6); } return accept; }
+                if (event.text == "0") { if (event.modifiers.shift) { root.brush-flow = 100; } else { root.brush-opacity = 100; } return accept; }
+                if (event.text == "1") { if (event.modifiers.shift) { root.brush-flow = 10; } else { root.brush-opacity = 10; } return accept; }
+                if (event.text == "2") { if (event.modifiers.shift) { root.brush-flow = 20; } else { root.brush-opacity = 20; } return accept; }
+                if (event.text == "3") { if (event.modifiers.shift) { root.brush-flow = 30; } else { root.brush-opacity = 30; } return accept; }
+                if (event.text == "4") { if (event.modifiers.shift) { root.brush-flow = 40; } else { root.brush-opacity = 40; } return accept; }
+                if (event.text == "5") { if (event.modifiers.shift) { root.brush-flow = 50; } else { root.brush-opacity = 50; } return accept; }
+                if (event.text == "6") { if (event.modifiers.shift) { root.brush-flow = 60; } else { root.brush-opacity = 60; } return accept; }
+                if (event.text == "7") { if (event.modifiers.shift) { root.brush-flow = 70; } else { root.brush-opacity = 70; } return accept; }
+                if (event.text == "8") { if (event.modifiers.shift) { root.brush-flow = 80; } else { root.brush-opacity = 80; } return accept; }
+                if (event.text == "9") { if (event.modifiers.shift) { root.brush-flow = 90; } else { root.brush-opacity = 90; } return accept; }
                 if (event.text == " ") {
                     if (root.prev-tool-before-space < 0 && root.editor-tool != 18) {
                         root.prev-tool-before-space = root.editor-tool;
@@ -1905,7 +1915,8 @@ export component MainWindow inherits Window {
                                 clicked => { root.toggle-fullscreen(); }
                             }
                             IconBtn {
-                                icon: "reset"; label: "Reset";
+                                icon: "reset"; label: "Reset Adj.";
+                                tooltip: "Reset Adjustments & Effects sliders";
                                 show-border: true;
                                 clicked => { root.edit-reset(); }
                             }
@@ -2787,23 +2798,23 @@ export component MainWindow inherits Window {
                         clicked => { root.set-mode(0); }
                     }
                     IconBtn {
-                        icon: "reset"; label: "Revert";
-                        tooltip: "Revert canvas to untouched original";
+                        icon: "reset"; label: "Revert All";
+                        tooltip: "Revert entire canvas & layers to untouched original";
                         show-border: true;
                         y: (parent.height - self.height) / 2;
                         clicked => { root.editor-revert(); }
                     }
                     IconBtn {
                         icon: "undo"; tooltip: "Undo (Ctrl+Z)";
-                        active: root.editor-can-undo;
+                        icon-tint: root.editor-can-undo ? Theme.text-primary : Theme.text-muted.with-alpha(0.4);
                         y: (parent.height - self.height) / 2;
-                        clicked => { root.editor-undo(); }
+                        clicked => { if (root.editor-can-undo) { root.editor-undo(); } }
                     }
                     IconBtn {
                         icon: "redo"; tooltip: "Redo (Ctrl+Y)";
-                        active: root.editor-can-redo;
+                        icon-tint: root.editor-can-redo ? Theme.text-primary : Theme.text-muted.with-alpha(0.4);
                         y: (parent.height - self.height) / 2;
-                        clicked => { root.editor-redo(); }
+                        clicked => { if (root.editor-can-redo) { root.editor-redo(); } }
                     }
                 }
 
@@ -2920,8 +2931,8 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Mathematically DEAD-CENTERED action pill docks (exact middle at ANY window width!)
-                if has-image && app-mode != 1 && parent.width >= 1080px : HorizontalLayout {
+                // Mathematically DEAD-CENTERED action pill docks (Viewer mode ONLY — hidden in Gallery, Create, Memories!)
+                if has-image && app-mode == 0 && parent.width >= 1080px : HorizontalLayout {
                     x: (parent.width - self.preferred-width) / 2;
                     y: 0px;
                     width: self.preferred-width;

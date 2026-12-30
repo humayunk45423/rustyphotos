@@ -45,7 +45,7 @@ export component LayersPanel inherits VerticalLayout {
             IconBtn { icon: "arrow-up"; tooltip: "Move Layer Up"; show-border: true; clicked => { root.move-layer(1); } }
             IconBtn { icon: "arrow-down"; tooltip: "Move Layer Down"; show-border: true; clicked => { root.move-layer(-1); } }
             IconBtn { icon: "trash"; tooltip: "Delete Layer"; danger: true; show-border: true; clicked => { root.del-layer(); } }
-            ChipBtn { label: "Flat"; horizontal-stretch: 1; clicked => { root.flatten(); } }
+            ChipBtn { label: "Flatten"; horizontal-stretch: 1; clicked => { root.flatten(); } }
         }
     }
 

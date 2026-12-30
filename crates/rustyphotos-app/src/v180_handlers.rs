@@ -480,9 +480,8 @@ fn text_handle_hit(td: &TextLayerData, px: f32, py: f32, zoom: f32) -> TextDragM
     TextDragMode::None
 }
 
-fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
+fn push_canvas_preview_only(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
     let Some(stack) = &st.layer_stack else { return };
-    let tool = weak.upgrade().map_or(7, |u| u.get_editor_tool());
     let ov = CanvasOverlay {
         quick_mask,
         drag_rect: st.editor_rt.drag_rect,
@@ -498,16 +497,12 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         text_caret: None,
     };
     let (mut w, mut h, mut comp) = stack.composite_display_with_overlays(&ov, 2560);
-    // Display proxy for UI responsiveness: keep full-res LayerStack in memory & export at full res,
-    // while downscaling the live Edit-mode viewport preview to <= 2560 px max edge.
     if w.max(h) > 2560 {
         let (pw, ph, proxy) = rustyphotos_codec::fast_downscale_rgba(w, h, &comp, 2560);
         w = pw;
         h = ph;
         comp = proxy;
     }
-    // Live non-destructive Adjustments / Effects / Filter preview right inside Edit mode!
-    // Never mutates `st.layer_stack` — keeps Layers, Brush strokes & Crop intact.
     let show_orig = weak.upgrade().is_some_and(|u| u.get_compare_original());
     if !show_orig && !st.edits.is_identity() {
         let (ew, eh, edited) = rustyphotos_codec::apply_edits(w, h, &comp, &st.edits);
@@ -516,6 +511,18 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
         comp = edited;
     }
     checkerboard_under(w, &mut comp);
+    if let Some(ui) = weak.upgrade() {
+        ui.set_current_image(to_slint_img(w, h, &comp));
+        ui.set_has_image(true);
+        ui.set_text_doc_w(stack.width as f32);
+        ui.set_text_doc_h(stack.height as f32);
+    }
+}
+
+fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mask: bool) {
+    let Some(stack) = &st.layer_stack else { return };
+    let tool = weak.upgrade().map_or(7, |u| u.get_editor_tool());
+    push_canvas_preview_only(weak, st, quick_mask);
     let can_u = stack.can_undo();
     let can_r = stack.can_redo();
     let ai_used = stack.used_ai_or_inpaint;
@@ -603,10 +610,6 @@ fn push_layer_composite(weak: &slint::Weak<MainWindow>, st: &AppState, quick_mas
             });
 
     if let Some(ui) = weak.upgrade() {
-        ui.set_current_image(to_slint_img(w, h, &comp));
-        ui.set_has_image(true);
-        ui.set_text_doc_w(stack.width as f32);
-        ui.set_text_doc_h(stack.height as f32);
         ui.set_editor_can_undo(can_u);
         ui.set_editor_can_redo(can_r);
         ui.set_editor_ai_used(ai_used);
@@ -1052,8 +1055,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 None
                             };
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo(if sub == 1 { "Magic Eraser" } else { "Eraser" });
-                                if sub == 1 {
+                                ls.push_undo(if alt {
+                                    "Erase to History"
+                                } else if sub == 1 {
+                                    "Magic Eraser"
+                                } else {
+                                    "Eraser"
+                                });
+                                if alt {
+                                    ls.history_brush_dab_ex(px, py, size * 0.5, hardness, brush_op / 100.0);
+                                } else if sub == 1 {
                                     let n = ls.flood_fill_or_erase(ux, uy, tol, [0, 0, 0, 0], true);
                                     set_status(&w, format!("Magic erased {n} px"));
                                 } else {
@@ -1485,7 +1496,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         _ => {}
                     }
-                    push_layer_composite(&w, &st, qm);
+                    push_canvas_preview_only(&w, &st, qm);
                 }
                 2 => {
                     // Pointer UP (commit drag geometry!)

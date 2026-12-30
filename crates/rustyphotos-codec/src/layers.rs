@@ -2767,7 +2767,7 @@ impl LayerStack {
         self.combine_selection_mask(mask, op)
     }
 
-    /// Paint Bucket (`erase=false`) or Magic Eraser (`erase=true`) flood fill.
+    /// Paint Bucket (`erase=false`) or Magic Eraser (`erase=true`) flood fill with soft AA edge.
     /// Preserves any active selection and respects `layer.locked`.
     pub fn flood_fill_or_erase(
         &mut self,
@@ -2780,22 +2780,68 @@ impl LayerStack {
         if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
             return 0;
         }
-        let Some((fill_mask, _)) = self.compute_wand_mask(sx, sy, tolerance) else {
+        let Some((mut fill_mask, _)) = self.compute_wand_mask(sx, sy, tolerance) else {
             return 0;
         };
+        let (w, h) = (self.width as usize, self.height as usize);
+        if w > 2
+            && h > 2
+            && let Some(layer) = self.layers.get(self.active_index)
+            && sx < self.width
+            && sy < self.height
+        {
+            let seed_idx = (sy as usize) * w + (sx as usize);
+            let sr = i32::from(layer.rgba[seed_idx * 4]);
+            let sg = i32::from(layer.rgba[seed_idx * 4 + 1]);
+            let sb = i32::from(layer.rgba[seed_idx * 4 + 2]);
+            let sa = i32::from(layer.rgba[seed_idx * 4 + 3]);
+            let tol = i32::from(tolerance);
+            let soft_band = 12_i32;
+            let orig = fill_mask.clone();
+            for y in 1..h - 1 {
+                for x in 1..w - 1 {
+                    let i = y * w + x;
+                    if orig[i] == 0 {
+                        let touches = orig[i - 1] >= 128
+                            || orig[i + 1] >= 128
+                            || orig[i - w] >= 128
+                            || orig[i + w] >= 128;
+                        if touches {
+                            let o = i * 4;
+                            let diff = (i32::from(layer.rgba[o]) - sr)
+                                .abs()
+                                .max((i32::from(layer.rgba[o + 1]) - sg).abs())
+                                .max((i32::from(layer.rgba[o + 2]) - sb).abs())
+                                .max((i32::from(layer.rgba[o + 3]) - sa).abs());
+                            if diff <= tol + soft_band {
+                                let frac = 1.0 - (diff - tol).max(0) as f32 / soft_band as f32;
+                                fill_mask[i] = (frac * 200.0).round() as u8;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let active_sel = self.selection.as_deref();
         let Some(layer) = self.layers.get_mut(self.active_index) else {
             return 0;
         };
         let mut modified = 0_usize;
         for (i, &m) in fill_mask.iter().enumerate() {
-            let in_sel = active_sel.and_then(|s| s.get(i)).copied().unwrap_or(255) >= 128;
-            if m >= 128 && in_sel {
+            let sel_a = active_sel.and_then(|s| s.get(i)).copied().unwrap_or(255);
+            if m > 0 && sel_a >= 16 {
+                let eff = (f32::from(m) / 255.0) * (f32::from(sel_a) / 255.0);
                 let o = i * 4;
                 if erase {
-                    layer.rgba[o + 3] = 0;
+                    let old_a = f32::from(layer.rgba[o + 3]);
+                    layer.rgba[o + 3] = (old_a * (1.0 - eff)).round().clamp(0.0, 255.0) as u8;
                 } else {
-                    layer.rgba[o..o + 4].copy_from_slice(&color);
+                    for c in 0..4 {
+                        let dst = f32::from(layer.rgba[o + c]);
+                        let src = f32::from(color[c]);
+                        layer.rgba[o + c] =
+                            (dst * (1.0 - eff) + src * eff).round().clamp(0.0, 255.0) as u8;
+                    }
                 }
                 modified += 1;
             }
