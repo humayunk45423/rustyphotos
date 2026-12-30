@@ -470,13 +470,6 @@ export component EditorOptionsBar inherits Rectangle {
                 OptionsGroupSeg { label: "Col"; tooltip: "Single Column Marquee (Shift+M)"; selected: root.sub-tool == 3; is-last: true; clicked => { root.sub-tool = 3; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
-            OptionsIconGroup {
-                y: (parent.height - self.height) / 2;
-                OptionsGroupSeg { icon: "lasso"; label: "Free"; tooltip: "Freehand Lasso (L)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
-            }
-            OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
             OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
             OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
