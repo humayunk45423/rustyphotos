@@ -2422,7 +2422,17 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 (d.width, d.height, d.rgba.clone())
             };
             let stem = cur.file_stem()?.to_string_lossy().into_owned();
-            let default_name = format!("{stem}_edited.png");
+            let orig_ext = cur
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                .filter(|e| {
+                    matches!(
+                        e.as_str(),
+                        "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
+                    )
+                })
+                .unwrap_or_else(|| "png".to_owned());
+            let default_name = format!("{stem}_edited.{orig_ext}");
             Some((
                 cur.parent().map(Path::to_path_buf),
                 default_name,
@@ -2453,6 +2463,86 @@ fn wire_editor(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     format!(
                         "Saved copy: {}",
                         dest.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    ),
+                ),
+                Err(e) => set_status(&w, format!("Save failed: {e}")),
+            }
+        }
+    });
+
+    // Save edited photo in its ORIGINAL format after user confirmation, keeping a .bak backup!
+    let (w, s) = (ui.as_weak(), Arc::clone(state));
+    ui.on_edit_save_original(move || {
+        let save_info = s.lock().ok().and_then(|st| {
+            let cur = st.current_path()?;
+            let (bw, bh, brgba) = if let Some(ls) = &st.layer_stack {
+                (ls.width, ls.height, ls.composite_rgba())
+            } else {
+                let d = st.base_image.as_ref()?;
+                (d.width, d.height, d.rgba.clone())
+            };
+            Some((cur.clone(), bw, bh, brgba, st.edits.clone()))
+        });
+        let Some((orig_path, bw, bh, brgba, edits)) = save_info else {
+            return;
+        };
+        let ext = orig_path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let writable = matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
+        );
+        let target_path = if writable {
+            orig_path.clone()
+        } else {
+            orig_path.with_extension("png")
+        };
+        let (ew, eh, ergba) = apply_edits(bw, bh, &brgba, &edits);
+        if writable {
+            // Keep a backup next to the original before overwriting.
+            let mut backup_os = orig_path.as_os_str().to_os_string();
+            backup_os.push(".bak");
+            let backup_path = PathBuf::from(backup_os);
+            if !backup_path.exists()
+                && let Err(e) = std::fs::copy(&orig_path, &backup_path)
+            {
+                set_status(&w, format!("Backup failed (original untouched): {e}"));
+                return;
+            }
+            let tmp_name = format!(
+                ".{}.rustyphotos-tmp.{ext}",
+                orig_path
+                    .file_stem()
+                    .map_or_else(|| "image".to_owned(), |n| n.to_string_lossy().into_owned())
+            );
+            let tmp_path = orig_path.with_file_name(tmp_name);
+            if let Err(e) = save_rgba_copy(&tmp_path, ew, eh, &ergba) {
+                let _ = std::fs::remove_file(&tmp_path);
+                set_status(&w, format!("Save failed (original untouched): {e}"));
+                return;
+            }
+            if let Err(e) = std::fs::rename(&tmp_path, &orig_path) {
+                let _ = std::fs::remove_file(&tmp_path);
+                set_status(&w, format!("Replace failed (original untouched): {e}"));
+                return;
+            }
+            let name = orig_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            set_status(&w, format!("Saved {name} (backup kept as {name}.bak)"));
+        } else {
+            match save_rgba_copy(&target_path, ew, eh, &ergba) {
+                Ok(()) => set_status(
+                    &w,
+                    format!(
+                        "Read-only format (.{ext}) — saved as {}",
+                        target_path
+                            .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default()
                     ),

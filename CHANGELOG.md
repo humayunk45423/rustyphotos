@@ -3,6 +3,34 @@
 All notable changes to **RustyPhotos** are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [1.9.5] - 2026-12-31
+
+### Highlights
+- **Real `Save` in Original Format (with `.bak` backup):** `Save ▾` menu now shows `Save` and `Save as copy` (no `.rpx project`). `Save` prompts for confirmation, writes a `.bak` backup beside the original, and atomically replaces the original file in its native format (`PNG`, `JPG`, `WebP`, `TIFF`, `BMP`).
+- **Flush-Right `Compare` & `Save ▾`:** Removed `alignment: start` on `EditorOptionsBar` so `Compare` and `Save ▾` align flush right directly above `Edit Photo` with full button sizing across every tool.
+- **Working Layer Drag-and-Drop Reorder:** Deferred `select-layer` to pointer-up so dragging no longer destroys the row `TouchArea` mid-drag; added hover `⋮⋮` grab grip and 2.5px blue drop indicator line.
+- **Mathematically Proportional Layers Toolbar:** Replaced fixed/mismatched buttons with 6 equal `1/6`-width `LayerToolbarBtn` controls (`276px` min dock width, zero overflow). Shows icon + label (`New`, `Copy`, `Up`, `Down`, `Del`, `Flatten`) when expanded (`≥ 410px` inner width) and centered icons when contracted.
+- **27-Mode Photoshop Blend Mode Dropdown:** Replaced the cycle button with a scrollable, grouped 27-mode dropdown with active checkmark (`on_layer_set_blend`).
+- **Symmetric Effects Presets & Full-Width Blend Dropdown:** Enforced equal `(parent.width - 8px) / 2` widths on all 5 Effect preset rows (`Original`/`Auto`, etc.) and full dock-width `Blend:` dropdown.
+- **Bulletproof 4-Sided Blue Segmented Borders:** Switched `OptionsIconGroup` to `spacing: 0px` with a dedicated `z: 15` 4-sided blue border overlay on the active segment.
+- **Curated Release Notes Pipeline:** Raised in-app updater notes summary from `10` to `30` lines and updated `release.yml` to publish curated notes from `docs/releases/vX.Y.Z.md`.
+
+## [1.9.4] - 2026-12-31
+
+### Highlights
+- **Crisp GPU Vector Lasso & Animated Marching Ants:** Replaced pixel-rasterized selection/lasso outlines with screen-space 1px dual-contrast SVG `Path` overlays and a `140ms` marching-ants timer (razor-sharp even on zoomed low-res photos).
+- **Part-by-Part Text Styling (`TextStyleSpan`):** Added per-range style overrides (color, size, font family/style, bold, italic, underline), `Shift+Arrow`/`Shift+Home`/`Shift+End`/`Shift+Click` selection, highlight overlay, and `.rpx` round-trip persistence.
+- **Real Vertical Type & Type Mask (`HM`/`VM`):** Implemented top-to-bottom column layout, hit-testing, horizontal caret bar, red mask preview tint, and commit-to-selection alpha extraction.
+- **Pinned Layers Controls, Context Menu & Resizable Dock:** Pinned toolbar, `Blend:`, and `Layer Opacity` above the scrollable layer rows; added solid opaque right-click Layer Context Menu; added `col-resize` left-edge dock resizing persisted in `LocalPrefs::editor_dock_w`.
+- **Dynamic Zero-Drift Popovers & Exact Sub-Tool Cursor Badges:** Anchored all 8 Options Bar popovers dynamically to the clicked button's coordinates, mapped `(editor-tool, editor-sub-tool)` to exact cursor badge icons, added live `+`/`−` modifier badges, and widened `AA` dropdown to `84px` so `"Smooth"` never elides.
+
+## [1.9.3] - 2026-12-31
+
+### Highlights
+- **Full-Resolution Non-Destructive Editing & CoW Tile Undo:** 24 MP photos preserve full native resolution on export while using a fast scaled display proxy and 64×64 copy-on-write tile undo (`98.04 MB` after 24 strokes @ 24 MP).
+- **Photoshop-Grade Type Engine (`parley` + `skrifa` + `tiny-skia`):** Live on-canvas text editing with English & Bangla shaping, 15 Warp presets, Character/Paragraph panels, searchable system font picker, Vector/Raster resolution mode, outline, and drop shadow.
+- **Complete Toolset & Sharpened Original Icons:** Added Free Transform (`Ctrl+T`), Rulers (`Ctrl+R`), Grid (`Ctrl+'`), Magic Wand/Eraser flags, remaining sub-tools, `Alt+Right-Click` brush size/hardness HUD, and sharp original vector tool icons.
+
 ## [1.9.2] - 2026-12-30
 
 ### Highlights

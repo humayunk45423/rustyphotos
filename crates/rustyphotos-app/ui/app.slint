@@ -115,7 +115,7 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.9.4";
+    in-out property <string> app-version: "1.9.5";
     // v1.8.0 Privacy, AI, Create, Editor & Forensic properties
     in-out property <bool> offline-lock: false;
     in-out property <bool> high-contrast: false;
@@ -263,6 +263,14 @@ export component MainWindow inherits Window {
     in-out property <bool> layer-menu-locked: false;
     in-out property <length> layer-menu-x: 0px;
     in-out property <length> layer-menu-y: 0px;
+    in-out property <bool> show-save-menu: false;
+    in-out property <bool> confirm-save-over: false;
+    in-out property <length> save-menu-x: 0px;
+    in-out property <length> save-menu-y: 0px;
+    in-out property <bool> show-blend-menu: false;
+    in-out property <length> blend-menu-x: 0px;
+    in-out property <length> blend-menu-y: 0px;
+    in-out property <length> blend-menu-w: 220px;
     in-out property <int> edit-top-tab: 0;      // 0=Adj, 1=FX, 2=Crop
     in-out property <int> edit-bottom-tab: 0;   // 0=Layers, 1=Hist
     in-out property <bool> editor-can-undo: false;
@@ -427,6 +435,7 @@ export component MainWindow inherits Window {
     callback edit-changed;
     callback edit-reset;
     callback edit-save-copy;
+    callback edit-save-original;
     callback edit-compare-changed(bool);
     callback filter-selected(int);
     callback crop-selected(int);
@@ -496,6 +505,7 @@ export component MainWindow inherits Window {
     callback layer-toggle-vis(int);
     callback layer-opacity-changed(float);
     callback layer-cycle-blend;
+    callback layer-set-blend(int);
     callback editor-undo;
     callback editor-redo;
     callback editor-add-layer;
@@ -660,6 +670,9 @@ export component MainWindow inherits Window {
                 }
                 if (root.show-image-menu) { root.show-image-menu = false; return accept; }
                 if (root.show-layer-menu) { root.show-layer-menu = false; return accept; }
+                if (root.show-save-menu) { root.show-save-menu = false; return accept; }
+                if (root.confirm-save-over) { root.confirm-save-over = false; return accept; }
+                if (root.show-blend-menu) { root.show-blend-menu = false; return accept; }
                 if (root.show-color-picker) { root.show-color-picker = false; return accept; }
                 if (root.show-font-picker || root.show-style-picker || root.show-size-picker || root.show-aa-picker || root.show-text-res-picker || root.show-warp-dialog || root.show-char-panel || root.show-tool-preset-menu) {
                     root.show-font-picker = false;
@@ -968,6 +981,47 @@ export component MainWindow inherits Window {
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.danger; }
             }
 
+            // ── Non-intrusive Save-Over Confirmation Banner (always keeps a .bak backup!) ──
+            if root.confirm-save-over : Rectangle {
+                height: 48px;
+                background: Theme.effective-dark ? #163044 : #e6f4ff;
+
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "Save edits over \"" + root.file-name + "\"? A backup (.bak) will be kept next to it.";
+                        font-family: "Segoe UI Variable Text";
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    IconBtn {
+                        label: "Cancel";
+                        show-border: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.confirm-save-over = false; }
+                    }
+                    PrimaryBtn {
+                        icon: "save";
+                        label: "Save & Keep Backup";
+                        y: (parent.height - self.height) / 2;
+                        clicked => {
+                            root.confirm-save-over = false;
+                            root.edit-save-original();
+                        }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.accent; }
+            }
+
             // ── Pro Editor Active-Tool Options Bar (Mode 2 — stays visible in fullscreen!) ──
             if app-mode == 2 && has-image : EditorOptionsBar {
                 active-tool: root.editor-tool;
@@ -1006,9 +1060,17 @@ export component MainWindow inherits Window {
                 show-tool-preset-menu: root.show-tool-preset-menu;
                 is-fullscreen: root.fullscreen-mode;
                 compare-original: root.compare-original;
+                show-save-menu: root.show-save-menu;
                 set-popover-anchor(ax, ay) => { root.opt-pop-x = ax; root.opt-pop-y = ay; }
                 toggle-compare(on) => { root.edit-compare-changed(on); }
                 save-copy => { root.edit-save-copy(); }
+                toggle-save-menu(rx, by) => {
+                    root.show-blend-menu = false;
+                    root.show-layer-menu = false;
+                    root.save-menu-x = Math.max(8px, Math.min(root.width - 180px, rx - 172px));
+                    root.save-menu-y = Math.max(44px, by);
+                    root.show-save-menu = !root.show-save-menu;
+                }
                 toggle-fullscreen => { root.toggle-fullscreen(); }
                 text-param-changed => { root.text-param-changed(); }
                 text-open-font-picker => {
@@ -2232,7 +2294,7 @@ export component MainWindow inherits Window {
 
                 // ── Non-Destructive Edit Dock (Mode 2 — left edge resizable!) ──
                 if app-mode == 2 && has-image : Rectangle {
-                    width: Math.max(248px, Math.min(540px, root.editor-dock-w * 1px));
+                    width: Math.max(276px, Math.min(540px, root.editor-dock-w * 1px));
                     clip: true;
                     background: Theme.surface-bg;
 
@@ -2260,7 +2322,7 @@ export component MainWindow inherits Window {
                             moved => {
                                 if (self.pressed) {
                                     let dx = (self.absolute-position.x + self.mouse-x - self.origin-abs-x) / 1px;
-                                    root.editor-dock-w = Math.max(248.0, Math.min(540.0, self.origin-w - dx));
+                                    root.editor-dock-w = Math.max(276.0, Math.min(540.0, self.origin-w - dx));
                                 }
                             }
                         }
@@ -2389,28 +2451,28 @@ export component MainWindow inherits Window {
                                     spacing: 10px;
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        ChipBtn { horizontal-stretch: 1; label: "Original"; selected: root.filter-preset == 0; clicked => { root.filter-selected(0); } }
-                                        ChipBtn { horizontal-stretch: 1; label: "Auto"; selected: root.filter-preset == 1; clicked => { root.filter-selected(1); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Original"; selected: root.filter-preset == 0; clicked => { root.filter-selected(0); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Auto"; selected: root.filter-preset == 1; clicked => { root.filter-selected(1); } }
                                     }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        ChipBtn { horizontal-stretch: 1; label: "Vivid"; selected: root.filter-preset == 2; clicked => { root.filter-selected(2); } }
-                                        ChipBtn { horizontal-stretch: 1; label: "Warm"; selected: root.filter-preset == 3; clicked => { root.filter-selected(3); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Vivid"; selected: root.filter-preset == 2; clicked => { root.filter-selected(2); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Warm"; selected: root.filter-preset == 3; clicked => { root.filter-selected(3); } }
                                     }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        ChipBtn { horizontal-stretch: 1; label: "Cool"; selected: root.filter-preset == 4; clicked => { root.filter-selected(4); } }
-                                        ChipBtn { horizontal-stretch: 1; label: "B&W"; selected: root.filter-preset == 5; clicked => { root.filter-selected(5); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Cool"; selected: root.filter-preset == 4; clicked => { root.filter-selected(4); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "B&W"; selected: root.filter-preset == 5; clicked => { root.filter-selected(5); } }
                                     }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        ChipBtn { horizontal-stretch: 1; label: "Noir"; selected: root.filter-preset == 6; clicked => { root.filter-selected(6); } }
-                                        ChipBtn { horizontal-stretch: 1; label: "Sepia"; selected: root.filter-preset == 7; clicked => { root.filter-selected(7); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Noir"; selected: root.filter-preset == 6; clicked => { root.filter-selected(6); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Sepia"; selected: root.filter-preset == 7; clicked => { root.filter-selected(7); } }
                                     }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        ChipBtn { horizontal-stretch: 1; label: "Fade"; selected: root.filter-preset == 8; clicked => { root.filter-selected(8); } }
-                                        ChipBtn { horizontal-stretch: 1; label: "Invert"; selected: root.filter-preset == 9; clicked => { root.filter-selected(9); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Fade"; selected: root.filter-preset == 8; clicked => { root.filter-selected(8); } }
+                                        ChipBtn { width: (parent.width - 8px) / 2; label: "Invert"; selected: root.filter-preset == 9; clicked => { root.filter-selected(9); } }
                                     }
                                     if root.filter-preset != 0 : AdjSlider {
                                         label: "Filter Strength"; min-val: 0.0; max-val: 1.0; value: root.filter-strength;
@@ -2478,6 +2540,7 @@ export component MainWindow inherits Window {
                             layers: root.editor-layer-rows;
                             active-opacity: root.editor-layer-opacity;
                             active-blend: root.editor-layer-blend;
+                            blend-menu-open: root.show-blend-menu;
                             add-layer => { root.editor-add-layer(); }
                             dup-layer => { root.layer-dup(); }
                             del-layer => { root.layer-del(); }
@@ -2487,7 +2550,14 @@ export component MainWindow inherits Window {
                             select-layer(i) => { root.layer-select(i); }
                             toggle-visibility(i) => { root.layer-toggle-vis(i); }
                             opacity-changed(v) => { root.layer-opacity-changed(v); }
-                            cycle-blend => { root.layer-cycle-blend(); }
+                            open-blend-menu(ax, ay, aw) => {
+                                root.show-save-menu = false;
+                                root.show-layer-menu = false;
+                                root.blend-menu-w = Math.max(196px, aw);
+                                root.blend-menu-x = Math.max(8px, Math.min(root.width - root.blend-menu-w - 8px, ax));
+                                root.blend-menu-y = Math.max(44px, Math.min(root.height - 340px, ay));
+                                root.show-blend-menu = !root.show-blend-menu;
+                            }
                             layer-context-menu(idx, locked, ax, ay) => {
                                 root.layer-menu-idx = idx;
                                 root.layer-menu-locked = locked;
@@ -4790,6 +4860,137 @@ export component MainWindow inherits Window {
         triggered => {
             root.ants-phase = Math.mod(root.ants-phase + 1, 1024);
             root.ants-tick(root.ants-phase);
+        }
+    }
+
+    // ─────────────────── Save ▾ Dropdown Menu (Save / Save as copy) ───────────────────
+    if root.show-save-menu : Rectangle {
+        z: 96;
+        TouchArea {
+            scroll-event(_) => { return accept; }
+            clicked => { root.show-save-menu = false; }
+        }
+        Rectangle {
+            x: root.save-menu-x;
+            y: root.save-menu-y;
+            width: 172px;
+            height: sv-col.preferred-height + 10px;
+            border-radius: Theme.r-lg;
+            background: Theme.effective-dark ? #1f1f24 : #ffffff;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 6px;
+            sv-col := VerticalLayout {
+                padding: 5px;
+                spacing: 2px;
+                MenuOption {
+                    label: "Save";
+                    clicked => {
+                        root.show-save-menu = false;
+                        root.confirm-save-over = true;
+                    }
+                }
+                MenuOption {
+                    label: "Save as copy";
+                    clicked => { root.show-save-menu = false; root.edit-save-copy(); }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── 27-Mode Photoshop Blend Mode Dropdown ───────────────────
+    if root.show-blend-menu : Rectangle {
+        z: 96;
+        TouchArea {
+            scroll-event(_) => { return accept; }
+            clicked => { root.show-blend-menu = false; }
+        }
+        Rectangle {
+            x: root.blend-menu-x;
+            y: root.blend-menu-y;
+            width: root.blend-menu-w;
+            height: Math.min(330px, root.height - root.blend-menu-y - 12px);
+            border-radius: Theme.r-lg;
+            background: Theme.effective-dark ? #1f1f24 : #ffffff;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 6px;
+            clip: true;
+            ScrollView {
+                width: parent.width;
+                height: parent.height;
+                horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    padding: 5px;
+                    spacing: 1px;
+                    for bm in [
+                        { id: 0,  sep: false, name: "Normal" },
+                        { id: 1,  sep: true,  name: "Dissolve" },
+                        { id: 2,  sep: false, name: "Darken" },
+                        { id: 3,  sep: false, name: "Multiply" },
+                        { id: 4,  sep: false, name: "Color Burn" },
+                        { id: 5,  sep: false, name: "Linear Burn" },
+                        { id: 6,  sep: true,  name: "Darker Color" },
+                        { id: 7,  sep: false, name: "Lighten" },
+                        { id: 8,  sep: false, name: "Screen" },
+                        { id: 9,  sep: false, name: "Color Dodge" },
+                        { id: 10, sep: false, name: "Linear Dodge" },
+                        { id: 11, sep: true,  name: "Lighter Color" },
+                        { id: 12, sep: false, name: "Overlay" },
+                        { id: 13, sep: false, name: "Soft Light" },
+                        { id: 14, sep: false, name: "Hard Light" },
+                        { id: 15, sep: false, name: "Vivid Light" },
+                        { id: 16, sep: false, name: "Linear Light" },
+                        { id: 17, sep: false, name: "Pin Light" },
+                        { id: 18, sep: true,  name: "Hard Mix" },
+                        { id: 19, sep: false, name: "Difference" },
+                        { id: 20, sep: false, name: "Exclusion" },
+                        { id: 21, sep: false, name: "Subtract" },
+                        { id: 22, sep: true,  name: "Divide" },
+                        { id: 23, sep: false, name: "Hue" },
+                        { id: 24, sep: false, name: "Saturation" },
+                        { id: 25, sep: false, name: "Color" },
+                        { id: 26, sep: false, name: "Luminosity" },
+                    ] : VerticalLayout {
+                        spacing: 1px;
+                        Rectangle {
+                            height: 26px;
+                            border-radius: Theme.r-sm;
+                            background: bm-ta.has-hover ? Theme.hover-bg : (bm.name == root.editor-layer-blend ? Theme.accent-soft : transparent);
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                Text {
+                                    text: bm.name == root.editor-layer-blend ? "✓" : "";
+                                    width: 12px;
+                                    font-size: 11px;
+                                    color: Theme.accent;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: bm.name;
+                                    font-size: 12px;
+                                    color: bm.name == root.editor-layer-blend ? Theme.accent : Theme.text-primary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            bm-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.show-blend-menu = false;
+                                    root.layer-set-blend(bm.id);
+                                }
+                            }
+                        }
+                        if bm.sep : Rectangle { height: 1px; background: Theme.border-subtle; }
+                    }
+                }
+            }
         }
     }
 

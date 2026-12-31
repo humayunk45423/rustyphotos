@@ -170,14 +170,30 @@ export component OptionsGroupSeg inherits Rectangle {
 
     width: label != "" ? Math.max(seg-width, (icon != "" ? 20px : 0px) + lbl.preferred-width + 16px) : seg-width;
     height: 30px;
-    z: selected ? 5 : (ta.has-hover ? 2 : 0);
+    z: selected ? 10 : (ta.has-hover ? 2 : 0);
     background: selected ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
-    border-width: 1px;
-    border-color: selected ? Theme.accent : Theme.border-subtle;
+    border-width: selected ? 0px : 1px;
+    border-color: Theme.border-subtle;
     border-top-left-radius: is-first ? Theme.r-sm : 0px;
     border-bottom-left-radius: is-first ? Theme.r-sm : 0px;
     border-top-right-radius: is-last ? Theme.r-sm : 0px;
     border-bottom-right-radius: is-last ? Theme.r-sm : 0px;
+
+    // Dedicated 4-sided selection border overlay — NEVER clipped or covered by neighbors!
+    if selected : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 15;
+        background: transparent;
+        border-width: 1.5px;
+        border-color: Theme.accent;
+        border-top-left-radius: is-first ? Theme.r-sm : 0px;
+        border-bottom-left-radius: is-first ? Theme.r-sm : 0px;
+        border-top-right-radius: is-last ? Theme.r-sm : 0px;
+        border-bottom-right-radius: is-last ? Theme.r-sm : 0px;
+    }
 
     if label == "" && icon != "" : VectorIcon {
         x: (parent.width - self.width) / 2;
@@ -235,7 +251,7 @@ export component OptionsGroupSeg inherits Rectangle {
 }
 
 export component OptionsIconGroup inherits HorizontalLayout {
-    spacing: -1px;
+    spacing: 0px;
     height: 30px;
     @children
 }

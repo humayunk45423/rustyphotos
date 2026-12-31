@@ -761,7 +761,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             "{count} people stored locally (off by default)."
         )));
         ui.set_editor_split_top_h(st.prefs.editor_split_top_h.clamp(112.0, 560.0));
-        ui.set_editor_dock_w(st.prefs.editor_dock_w.clamp(248.0, 540.0));
+        ui.set_editor_dock_w(st.prefs.editor_dock_w.clamp(276.0, 540.0));
     }
 
     // ── Gallery Left Navigation Rail ──
@@ -3509,6 +3509,19 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_layer_set_blend(move |idx| {
+            if let Ok(mut st) = s.lock()
+                && let Some(ls) = &mut st.layer_stack
+            {
+                if let Some(l) = ls.layers.get_mut(ls.active_index) {
+                    l.blend_mode = blend_mode_from_index(idx.clamp(0, 26));
+                }
+                push_active_layer_view(&w, &st);
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_draw_shape(move |shape_idx| {
             if let Ok(mut st) = s.lock()
                 && ensure_layer_stack(&mut st)
@@ -3687,7 +3700,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let s = Arc::clone(state);
         ui.on_editor_dock_resized(move |dw| {
             if let Ok(mut st) = s.lock() {
-                st.prefs.editor_dock_w = dw.clamp(248.0, 540.0);
+                st.prefs.editor_dock_w = dw.clamp(276.0, 540.0);
                 st.prefs.save();
             }
         });

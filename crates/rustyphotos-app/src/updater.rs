@@ -337,7 +337,7 @@ pub fn clean_markdown_notes(raw: &str) -> String {
                 cleaned
             }
         })
-        .take(10)
+        .take(30)
         .collect::<Vec<_>>()
         .join("\n")
 }

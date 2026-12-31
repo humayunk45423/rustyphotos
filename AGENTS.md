@@ -16,6 +16,7 @@ docs/FEATURES.md, docs/EDITOR.md, docs/ARCHITECTURE.md, docs/UI.md, docs/AI.md, 
 7. Never claim done without evidence: command output, benchmark numbers, screenshots.
 8. Unknown or fast-changing facts (crate versions, APIs, model licenses) are looked up, then cited in docs/research/.
 9. Stable Rust, `cargo fmt`, `clippy -D warnings`, `cargo deny`, tests green before merge.
+10. Every release must include clear, professional release highlights in `CHANGELOG.md` and `docs/releases/vX.Y.Z.md` so both the GitHub Release page and the in-app Software Update notes box show exactly what changed.
 
 ## Ownership
 One agent owns each crate. Cross-crate changes start as an interface change in `rustyphotos-contracts`, approved by the architect.

@@ -424,9 +424,11 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <bool> show-tool-preset-menu: false;
     in property <bool> is-fullscreen: false;
     in property <bool> compare-original: false;
+    in property <bool> show-save-menu: false;
     callback set-popover-anchor(length, length);
     callback toggle-compare(bool);
     callback save-copy;
+    callback toggle-save-menu(length, length);
     callback text-param-changed;
     callback text-open-font-picker;
     callback text-open-style-picker;
@@ -474,9 +476,8 @@ export component EditorOptionsBar inherits Rectangle {
 
     HorizontalLayout {
         padding-left: 8px;
-        padding-right: 8px;
+        padding-right: 12px;
         spacing: 6px;
-        alignment: start;
 
         preset-btn := OptionsDropdown {
             value: root.active-tool-name;
@@ -1113,16 +1114,16 @@ export component EditorOptionsBar inherits Rectangle {
         OptionsSeparator { y: (parent.height - self.height) / 2; }
 
         cmp-pill := Rectangle {
-            height: 30px;
-            width: 74px;
+            height: 32px;
+            width: 96px;
             y: (parent.height - self.height) / 2;
-            border-radius: Theme.r-sm;
+            border-radius: Theme.r-md;
             border-width: 1px;
             border-color: root.compare-original ? Theme.accent : (cmp-ta.has-hover ? Theme.border-strong : Theme.border-subtle);
             background: root.compare-original ? Theme.accent-soft : (cmp-ta.pressed ? Theme.pressed-bg : (cmp-ta.has-hover ? Theme.hover-bg : Theme.card-bg));
             Text {
                 text: root.compare-original ? "Original" : "Compare";
-                font-size: 11px;
+                font-size: 12px;
                 font-weight: root.compare-original ? 600 : 500;
                 color: root.compare-original ? Theme.accent : Theme.text-primary;
                 horizontal-alignment: center;
@@ -1139,13 +1140,48 @@ export component EditorOptionsBar inherits Rectangle {
             }
         }
 
-        OptionsIconBtn {
-            icon: "save";
-            label: "Save Copy";
-            primary: true;
-            tooltip: "Save Copy (originals are never modified)";
+        save-menu-btn := Rectangle {
+            height: 32px;
+            width: 106px;
             y: (parent.height - self.height) / 2;
-            clicked => { root.save-copy(); }
+            border-radius: Theme.r-md;
+            background: save-ta.pressed ? Theme.accent.darker(0.12) : (save-ta.has-hover || root.show-save-menu ? Theme.accent.brighter(0.06) : Theme.accent);
+            border-width: 1px;
+            border-color: Theme.accent;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                VectorIcon {
+                    kind: "save";
+                    icon-size: 15px;
+                    icon-color: Theme.accent-text;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: "Save";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent-text;
+                    vertical-alignment: center;
+                }
+                VectorIcon {
+                    kind: "chevron-down";
+                    icon-size: 12px;
+                    icon-color: Theme.accent-text;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            save-ta := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: "Save menu";
+                clicked => {
+                    root.toggle-save-menu(
+                        save-menu-btn.absolute-position.x + save-menu-btn.width,
+                        save-menu-btn.absolute-position.y + save-menu-btn.height + 4px
+                    );
+                }
+            }
         }
     }
 }
