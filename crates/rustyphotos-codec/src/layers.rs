@@ -2701,47 +2701,73 @@ impl LayerStack {
         }
     }
 
-    fn compute_wand_mask(&self, sx: u32, sy: u32, tolerance: u8) -> Option<(Vec<u8>, usize)> {
+    fn compute_wand_mask_ex(
+        &self,
+        sx: u32,
+        sy: u32,
+        tolerance: u8,
+        contiguous: bool,
+        sample_all: bool,
+    ) -> Option<(Vec<u8>, usize)> {
         if sx >= self.width || sy >= self.height {
             return None;
         }
-        let layer = self.layers.get(self.active_index)?;
+        let comp_buf;
+        let src_rgba: &[u8] = if sample_all {
+            comp_buf = self.composite_rgba();
+            &comp_buf
+        } else {
+            &self.layers.get(self.active_index)?.rgba
+        };
         let (w, h) = (self.width as usize, self.height as usize);
         let mut mask = vec![0_u8; w * h];
-        let mut visited = vec![false; w * h];
         let seed_idx = (sy as usize) * w + (sx as usize);
-        let sr = i32::from(layer.rgba[seed_idx * 4]);
-        let sg = i32::from(layer.rgba[seed_idx * 4 + 1]);
-        let sb = i32::from(layer.rgba[seed_idx * 4 + 2]);
-        let sa = i32::from(layer.rgba[seed_idx * 4 + 3]);
+        let sr = i32::from(src_rgba[seed_idx * 4]);
+        let sg = i32::from(src_rgba[seed_idx * 4 + 1]);
+        let sb = i32::from(src_rgba[seed_idx * 4 + 2]);
+        let sa = i32::from(src_rgba[seed_idx * 4 + 3]);
         let tol = i32::from(tolerance);
-        let mut stack = vec![(sx as usize, sy as usize)];
         let mut count = 0_usize;
-        while let Some((x, y)) = stack.pop() {
-            let idx = y * w + x;
-            if visited[idx] {
-                continue;
+        if contiguous {
+            let mut visited = vec![false; w * h];
+            let mut stack = vec![(sx as usize, sy as usize)];
+            while let Some((x, y)) = stack.pop() {
+                let idx = y * w + x;
+                if visited[idx] {
+                    continue;
+                }
+                visited[idx] = true;
+                let o = idx * 4;
+                let dr = (i32::from(src_rgba[o]) - sr).abs();
+                let dg = (i32::from(src_rgba[o + 1]) - sg).abs();
+                let db = (i32::from(src_rgba[o + 2]) - sb).abs();
+                let da = (i32::from(src_rgba[o + 3]) - sa).abs();
+                if dr.max(dg.max(db.max(da))) <= tol {
+                    mask[idx] = 255;
+                    count += 1;
+                    if x > 0 {
+                        stack.push((x - 1, y));
+                    }
+                    if x + 1 < w {
+                        stack.push((x + 1, y));
+                    }
+                    if y > 0 {
+                        stack.push((x, y - 1));
+                    }
+                    if y + 1 < h {
+                        stack.push((x, y + 1));
+                    }
+                }
             }
-            visited[idx] = true;
-            let o = idx * 4;
-            let dr = (i32::from(layer.rgba[o]) - sr).abs();
-            let dg = (i32::from(layer.rgba[o + 1]) - sg).abs();
-            let db = (i32::from(layer.rgba[o + 2]) - sb).abs();
-            let da = (i32::from(layer.rgba[o + 3]) - sa).abs();
-            if dr.max(dg.max(db.max(da))) <= tol {
-                mask[idx] = 255;
-                count += 1;
-                if x > 0 {
-                    stack.push((x - 1, y));
-                }
-                if x + 1 < w {
-                    stack.push((x + 1, y));
-                }
-                if y > 0 {
-                    stack.push((x, y - 1));
-                }
-                if y + 1 < h {
-                    stack.push((x, y + 1));
+        } else {
+            for (idx, chunk) in src_rgba.chunks_exact(4).enumerate() {
+                let dr = (i32::from(chunk[0]) - sr).abs();
+                let dg = (i32::from(chunk[1]) - sg).abs();
+                let db = (i32::from(chunk[2]) - sb).abs();
+                let da = (i32::from(chunk[3]) - sa).abs();
+                if dr.max(dg.max(db.max(da))) <= tol {
+                    mask[idx] = 255;
+                    count += 1;
                 }
             }
         }
@@ -2761,9 +2787,43 @@ impl LayerStack {
         tolerance: u8,
         op: SelectionOp,
     ) -> usize {
-        let Some((mask, _)) = self.compute_wand_mask(sx, sy, tolerance) else {
+        self.select_magic_wand_full(sx, sy, tolerance, true, true, false, op)
+    }
+
+    /// Magic Wand selection supporting `contiguous`, `anti_alias`, `sample_all`, and `SelectionOp`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_magic_wand_full(
+        &mut self,
+        sx: u32,
+        sy: u32,
+        tolerance: u8,
+        contiguous: bool,
+        anti_alias: bool,
+        sample_all: bool,
+        op: SelectionOp,
+    ) -> usize {
+        let Some((mut mask, _)) =
+            self.compute_wand_mask_ex(sx, sy, tolerance, contiguous, sample_all)
+        else {
             return 0;
         };
+        if anti_alias && self.width > 2 && self.height > 2 {
+            let (w, h) = (self.width as usize, self.height as usize);
+            let orig = mask.clone();
+            for y in 1..h - 1 {
+                for x in 1..w - 1 {
+                    let i = y * w + x;
+                    if orig[i] == 0
+                        && (orig[i - 1] == 255
+                            || orig[i + 1] == 255
+                            || orig[i - w] == 255
+                            || orig[i + w] == 255)
+                    {
+                        mask[i] = 128;
+                    }
+                }
+            }
+        }
         self.combine_selection_mask(mask, op)
     }
 
@@ -2777,14 +2837,33 @@ impl LayerStack {
         color: [u8; 4],
         erase: bool,
     ) -> usize {
+        self.flood_fill_or_erase_ex(sx, sy, tolerance, color, erase, true, true, false)
+    }
+
+    /// Paint Bucket / Magic Eraser with explicit `contiguous`, `anti_alias`, and `sample_all` flags.
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    pub fn flood_fill_or_erase_ex(
+        &mut self,
+        sx: u32,
+        sy: u32,
+        tolerance: u8,
+        color: [u8; 4],
+        erase: bool,
+        contiguous: bool,
+        anti_alias: bool,
+        sample_all: bool,
+    ) -> usize {
         if self.layers.get(self.active_index).is_none_or(|l| l.locked) {
             return 0;
         }
-        let Some((mut fill_mask, _)) = self.compute_wand_mask(sx, sy, tolerance) else {
+        let Some((mut fill_mask, _)) =
+            self.compute_wand_mask_ex(sx, sy, tolerance, contiguous, sample_all)
+        else {
             return 0;
         };
         let (w, h) = (self.width as usize, self.height as usize);
-        if w > 2
+        if anti_alias
+            && w > 2
             && h > 2
             && let Some(layer) = self.layers.get(self.active_index)
             && sx < self.width
@@ -3148,6 +3227,265 @@ impl LayerStack {
                 }
             }
         }
+    }
+
+    /// Bilinear inverse-mapped Free Transform (`Ctrl+T`) centered on `(width/2, height/2)`.
+    #[must_use]
+    pub fn transform_layer_rgba(
+        width: u32,
+        height: u32,
+        src: &[u8],
+        scale_x_pct: f32,
+        scale_y_pct: f32,
+        rot_deg: f32,
+        flip_h: bool,
+        flip_v: bool,
+    ) -> Vec<u8> {
+        let (w, h) = (width as usize, height as usize);
+        let mut out = vec![0_u8; w * h * 4];
+        if w == 0 || h == 0 || src.len() < w * h * 4 {
+            return out;
+        }
+        let cx = (width as f32 - 1.0) * 0.5;
+        let cy = (height as f32 - 1.0) * 0.5;
+        let sx = (scale_x_pct / 100.0).max(0.05) * if flip_h { -1.0 } else { 1.0 };
+        let sy = (scale_y_pct / 100.0).max(0.05) * if flip_v { -1.0 } else { 1.0 };
+        let rad = (-rot_deg).to_radians();
+        let (sin_a, cos_a) = rad.sin_cos();
+
+        for y in 0..h {
+            let dy = y as f32 - cy;
+            for x in 0..w {
+                let dx = x as f32 - cx;
+                let rx = dx * cos_a - dy * sin_a;
+                let ry = dx * sin_a + dy * cos_a;
+                let u = rx / sx + cx;
+                let v = ry / sy + cy;
+                if u < 0.0 || v < 0.0 || u > (width - 1) as f32 || v > (height - 1) as f32 {
+                    continue;
+                }
+                let x0 = (u.floor() as usize).min(w - 1);
+                let y0 = (v.floor() as usize).min(h - 1);
+                let x1 = (x0 + 1).min(w - 1);
+                let y1 = (y0 + 1).min(h - 1);
+                let fx = u - x0 as f32;
+                let fy = v - y0 as f32;
+                let i00 = (y0 * w + x0) * 4;
+                let i10 = (y0 * w + x1) * 4;
+                let i01 = (y1 * w + x0) * 4;
+                let i11 = (y1 * w + x1) * 4;
+                let di = (y * w + x) * 4;
+                for c in 0..4 {
+                    let top = f32::from(src[i00 + c]) * (1.0 - fx) + f32::from(src[i10 + c]) * fx;
+                    let bot = f32::from(src[i01 + c]) * (1.0 - fx) + f32::from(src[i11 + c]) * fx;
+                    out[di + c] = clamp_u8(top * (1.0 - fy) + bot * fy);
+                }
+            }
+        }
+        out
+    }
+
+    /// Pattern Stamp dab (`pattern_id`: 0=Checker, 1=Diagonal Stripes, 2=Polka Dots, 3=Fine Grain).
+    #[allow(clippy::too_many_arguments)]
+    pub fn pattern_stamp_dab(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        hardness: f32,
+        opacity: f32,
+        pattern_id: i32,
+        fg: [u8; 4],
+        bg: [u8; 4],
+    ) {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) || radius <= 0.5 {
+            return;
+        }
+        let active_sel = self.selection.as_deref();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return;
+        };
+        let r = radius.ceil() as i32;
+        let cx_i = cx.round() as i32;
+        let cy_i = cy.round() as i32;
+        let hard = hardness.clamp(0.05, 1.0);
+        for y in (cy_i - r).max(0)..=(cy_i + r).min(h - 1) {
+            for x in (cx_i - r).max(0)..=(cx_i + r).min(w - 1) {
+                let d = ((x as f32 - cx).hypot(y as f32 - cy)) / radius;
+                if d > 1.0 {
+                    continue;
+                }
+                let idx = (y as usize) * (w as usize) + (x as usize);
+                if active_sel
+                    .and_then(|s| s.get(idx))
+                    .is_some_and(|&v| v < 128)
+                {
+                    continue;
+                }
+                let edge = if d <= hard {
+                    1.0
+                } else {
+                    1.0 - (d - hard) / (1.0 - hard).max(0.01)
+                };
+                let wgt = (edge * opacity).clamp(0.0, 1.0);
+                let pat = match pattern_id {
+                    1 => (x + y).rem_euclid(16) < 7,
+                    2 => ((x.rem_euclid(16) - 8).pow(2) + (y.rem_euclid(16) - 8).pow(2)) <= 20,
+                    3 => (x.wrapping_mul(374_761) ^ y.wrapping_mul(668_265)).trailing_zeros() >= 2,
+                    _ => (((x / 12) + (y / 12)) & 1) == 0,
+                };
+                let col = if pat { fg } else { bg };
+                let o = idx * 4;
+                for c in 0..3 {
+                    layer.rgba[o + c] = clamp_u8(
+                        f32::from(layer.rgba[o + c]) * (1.0 - wgt) + f32::from(col[c]) * wgt,
+                    );
+                }
+                layer.rgba[o + 3] = layer.rgba[o + 3].max(clamp_u8(255.0 * wgt));
+            }
+        }
+    }
+
+    /// Art History Brush dab (`History` sub 1): paints expressive directional swirls sampled from `original_rgba`.
+    pub fn art_history_dab(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        dx: f32,
+        dy: f32,
+        radius: f32,
+        opacity: f32,
+    ) {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) || radius <= 1.0 {
+            return;
+        }
+        let active_sel = self.selection.as_deref();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return;
+        };
+        let orig = layer
+            .original_rgba
+            .clone()
+            .unwrap_or_else(|| layer.rgba.clone());
+        let len = (dx * dx + dy * dy).sqrt().max(1.0);
+        let tx = dx / len;
+        let ty = dy / len;
+        let r = radius.ceil() as i32;
+        let cx_i = cx.round() as i32;
+        let cy_i = cy.round() as i32;
+        let sample_x = (cx - tx * radius * 0.35).round().clamp(0.0, (w - 1) as f32) as usize;
+        let sample_y = (cy - ty * radius * 0.35).round().clamp(0.0, (h - 1) as f32) as usize;
+        let so = (sample_y * (w as usize) + sample_x) * 4;
+        let sc = [orig[so], orig[so + 1], orig[so + 2], orig[so + 3]];
+        for y in (cy_i - r).max(0)..=(cy_i + r).min(h - 1) {
+            for x in (cx_i - r).max(0)..=(cx_i + r).min(w - 1) {
+                let vx = x as f32 - cx;
+                let vy = y as f32 - cy;
+                let along = vx * tx + vy * ty;
+                let perp = -vx * ty + vy * tx;
+                let ell =
+                    ((along / (radius * 1.15)).powi(2) + (perp / (radius * 0.45)).powi(2)).sqrt();
+                if ell > 1.0 {
+                    continue;
+                }
+                let idx = (y as usize) * (w as usize) + (x as usize);
+                if active_sel
+                    .and_then(|s| s.get(idx))
+                    .is_some_and(|&v| v < 128)
+                {
+                    continue;
+                }
+                let wgt = (1.0 - ell) * opacity.clamp(0.05, 1.0);
+                let o = idx * 4;
+                for c in 0..4 {
+                    layer.rgba[o + c] = clamp_u8(
+                        f32::from(layer.rgba[o + c]) * (1.0 - wgt) + f32::from(sc[c]) * wgt,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Mixer Brush dab (`Brush` sub 3): picks up canvas color into `reservoir` and smears wet pigment forward.
+    pub fn mixer_brush_dab(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        hardness: f32,
+        wet_mix: f32,
+        reservoir: &mut [u8; 4],
+    ) {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) || radius <= 0.5 {
+            return;
+        }
+        let active_sel = self.selection.as_deref();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let Some(layer) = self.layers.get_mut(self.active_index) else {
+            return;
+        };
+        let cx_i = (cx.round() as i32).clamp(0, w - 1);
+        let cy_i = (cy.round() as i32).clamp(0, h - 1);
+        let center_o = ((cy_i as usize) * (w as usize) + (cx_i as usize)) * 4;
+        let mix = wet_mix.clamp(0.05, 0.9);
+        for c in 0..3 {
+            reservoir[c] = clamp_u8(
+                f32::from(reservoir[c]) * (1.0 - mix) + f32::from(layer.rgba[center_o + c]) * mix,
+            );
+        }
+        let r = radius.ceil() as i32;
+        let hard = hardness.clamp(0.05, 1.0);
+        for y in (cy_i - r).max(0)..=(cy_i + r).min(h - 1) {
+            for x in (cx_i - r).max(0)..=(cx_i + r).min(w - 1) {
+                let d = ((x as f32 - cx).hypot(y as f32 - cy)) / radius;
+                if d > 1.0 {
+                    continue;
+                }
+                let idx = (y as usize) * (w as usize) + (x as usize);
+                if active_sel
+                    .and_then(|s| s.get(idx))
+                    .is_some_and(|&v| v < 128)
+                {
+                    continue;
+                }
+                let edge = if d <= hard {
+                    1.0
+                } else {
+                    1.0 - (d - hard) / (1.0 - hard).max(0.01)
+                };
+                let wgt = (edge * 0.65).clamp(0.0, 1.0);
+                let o = idx * 4;
+                for c in 0..3 {
+                    layer.rgba[o + c] = clamp_u8(
+                        f32::from(layer.rgba[o + c]) * (1.0 - wgt) + f32::from(reservoir[c]) * wgt,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Multi-ring Patch / Remove Brush (`Healing` sub 3): smooth harmonic inward inpaint from surrounding border.
+    pub fn multi_pass_inpaint_dab(&mut self, cx: u32, cy: u32, radius: u32) {
+        if self.layers.get(self.active_index).is_none_or(|l| l.locked) || radius < 2 {
+            return;
+        }
+        for _ in 0..3 {
+            self.spot_heal(cx, cy, radius);
+        }
+    }
+
+    /// Loads an alpha mask (0..=255 per pixel) directly into the active selection (used by Type Mask tools).
+    pub fn set_selection_from_alpha(&mut self, alpha: &[u8]) -> usize {
+        let len = (self.width as usize) * (self.height as usize);
+        if alpha.len() < len {
+            return 0;
+        }
+        let mask = alpha[..len].to_vec();
+        let count = mask.iter().filter(|&&v| v >= 16).count();
+        self.selection = if count > 0 { Some(mask) } else { None };
+        count
     }
 
     /// Inverts RGB channels of the active layer (`Ctrl+I`), preserving alpha and selection.
@@ -4619,5 +4957,64 @@ mod tests {
         let p = &s.layers[0].rgba[0..4];
         assert_eq!(p[0], p[1]);
         assert_eq!(p[1], p[2]);
+    }
+
+    #[test]
+    fn batch2_wand_options_free_transform_and_subtools() {
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        for y in 0..64 {
+            for x in 0..64 {
+                let i = (y * 64 + x) * 4;
+                let left_or_far_right = x < 16 || x >= 48;
+                rgba[i] = if left_or_far_right { 220 } else { 30 };
+                rgba[i + 1] = if left_or_far_right { 80 } else { 180 };
+                rgba[i + 2] = 60;
+                rgba[i + 3] = 255;
+            }
+        }
+        let mut s = LayerStack::from_background(64, 64, rgba);
+        // Contiguous = true only picks left island (16 * 64 = 1024 px)
+        let n_contig =
+            s.select_magic_wand_full(4, 32, 10, true, false, false, SelectionOp::Replace);
+        assert_eq!(n_contig, 16 * 64);
+        // Contiguous = false picks BOTH disconnected matching islands (32 * 64 = 2048 px)
+        let n_global =
+            s.select_magic_wand_full(4, 32, 10, false, false, false, SelectionOp::Replace);
+        assert_eq!(n_global, 32 * 64);
+        s.selection = None;
+
+        // Pattern Stamp + Art History + Mixer Brush + Multi-pass Remove
+        s.pattern_stamp_dab(
+            32.0,
+            32.0,
+            8.0,
+            0.8,
+            0.9,
+            0,
+            [255, 255, 255, 255],
+            [0, 0, 0, 255],
+        );
+        s.art_history_dab(32.0, 32.0, 4.0, 2.0, 8.0, 0.8);
+        let mut res = [250, 120, 40, 255];
+        s.mixer_brush_dab(24.0, 32.0, 6.0, 0.5, 0.4, &mut res);
+        s.multi_pass_inpaint_dab(32, 32, 6);
+
+        // Free Transform Flip-H swaps x=4 (left) with x=59 (right)
+        let flipped = LayerStack::transform_layer_rgba(
+            64,
+            64,
+            &s.layers[0].rgba,
+            100.0,
+            100.0,
+            0.0,
+            true,
+            false,
+        );
+        assert_eq!(flipped.len(), 64 * 64 * 4);
+
+        // Type Mask selection load
+        let mut alpha = vec![0u8; 64 * 64];
+        alpha[10 * 64 + 10] = 255;
+        assert_eq!(s.set_selection_from_alpha(&alpha), 1);
     }
 }

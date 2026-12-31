@@ -45,7 +45,7 @@ export component LayersPanel inherits VerticalLayout {
             IconBtn { icon: "arrow-up"; tooltip: "Move Layer Up"; show-border: true; clicked => { root.move-layer(1); } }
             IconBtn { icon: "arrow-down"; tooltip: "Move Layer Down"; show-border: true; clicked => { root.move-layer(-1); } }
             IconBtn { icon: "trash"; tooltip: "Delete Layer"; danger: true; show-border: true; clicked => { root.del-layer(); } }
-            ChipBtn { label: "Flatten"; horizontal-stretch: 1; clicked => { root.flatten(); } }
+            ChipBtn { label: "Flatten"; tooltip: "Flatten all visible layers into Background (Undoable)"; horizontal-stretch: 1; clicked => { root.flatten(); } }
         }
     }
 
@@ -59,7 +59,7 @@ export component LayersPanel inherits VerticalLayout {
             height: 32px;
             spacing: 8px;
             Text { text: "Blend:"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
-            ChipBtn { horizontal-stretch: 1; label: root.active-blend + " ↻"; clicked => { root.cycle-blend(); } }
+            ChipBtn { horizontal-stretch: 1; label: root.active-blend + " ↻"; tooltip: "Cycle layer blend mode (Normal / Multiply / Screen / Overlay / Darken / Lighten)"; clicked => { root.cycle-blend(); } }
         }
     }
 

@@ -14,6 +14,7 @@ import {
     OptionsIconGroup,
     OptionsColorSwatch,
     OptionsNumberField,
+    OptionsCheckbox,
 } from "options_components.slint";
 
 component ToolTile inherits Rectangle {
@@ -28,7 +29,7 @@ component ToolTile inherits Rectangle {
     callback unhovered;
 
     width: 34px;
-    height: 32px;
+    height: 28px;
     border-radius: Theme.r-md;
     border-width: active ? 1px : 0px;
     border-color: active ? Theme.accent-soft-border : transparent;
@@ -164,54 +165,59 @@ export component EditorToolBar inherits Rectangle {
                     spacing: 3px;
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "select-move"; tip: "Move / Artboard (V)"; active: active-tool == 0; tool-id: 0; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(0); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "select-move"; tip: "Move / Artboard (V)"; has-sub: true; active: active-tool == 0; tool-id: 0; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(0); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                         ToolTile { icon: "marquee"; tip: "Marquee Select (M)"; has-sub: true; active: active-tool == 1; tool-id: 1; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(1); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "lasso"; tip: "Lasso Select (L)"; active: active-tool == 2; tool-id: 2; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(2); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                        ToolTile { icon: "wand"; tip: "Magic Wand (W)"; active: active-tool == 3; tool-id: 3; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(3); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "lasso"; tip: "Lasso Select (L)"; has-sub: true; active: active-tool == 2; tool-id: 2; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(2); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "wand"; tip: "Magic Wand / Quick Select (W)"; has-sub: true; active: active-tool == 3; tool-id: 3; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(3); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "crop"; tip: "Crop Frame (C)"; active: active-tool == 4; tool-id: 4; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(4); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "crop"; tip: "Crop (C)"; active: active-tool == 4; tool-id: 4; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(4); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "frame"; tip: "Frame (K)"; active: active-tool == 20; tool-id: 20; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(20); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
                         ToolTile { icon: "eyedropper"; tip: "Eyedropper / Ruler / Count (I)"; has-sub: true; active: active-tool == 5; tool-id: 5; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(5); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "heal"; tip: "Spot Heal / Patch / Red Eye (J)"; has-sub: true; active: active-tool == 6; tool-id: 6; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(6); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     Rectangle { height: 1px; background: Theme.border-subtle; }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "heal"; tip: "Spot Heal / Red Eye (J)"; has-sub: true; active: active-tool == 6; tool-id: 6; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(6); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                        ToolTile { icon: "brush"; tip: "Brush / Pencil / Color Replace (B)"; has-sub: true; active: active-tool == 7; tool-id: 7; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(7); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "brush"; tip: "Brush / Pencil / Mixer (B)"; has-sub: true; active: active-tool == 7; tool-id: 7; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(7); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "stamp"; tip: "Clone / Pattern Stamp (S) — Alt+Click src"; has-sub: true; active: active-tool == 8; tool-id: 8; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(8); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "stamp"; tip: "Clone Stamp (S) — Alt+Click src"; active: active-tool == 8; tool-id: 8; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(8); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                        ToolTile { icon: "history"; tip: "History Brush (Y)"; active: active-tool == 9; tool-id: 9; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(9); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "history"; tip: "History / Art History Brush (Y)"; has-sub: true; active: active-tool == 9; tool-id: 9; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(9); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "eraser"; tip: "Eraser / Background / Magic (E)"; has-sub: true; active: active-tool == 10; tool-id: 10; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(10); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "eraser"; tip: "Eraser / Magic Eraser (E)"; has-sub: true; active: active-tool == 10; tool-id: 10; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(10); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                         ToolTile { icon: "fill"; tip: "Gradient / Paint Bucket (G)"; has-sub: true; active: active-tool == 11; tool-id: 11; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(11); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "blur"; tip: "Blur / Sharpen / Smudge"; has-sub: true; active: active-tool == 12; tool-id: 12; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(12); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "blur"; tip: "Blur / Sharpen / Smudge"; has-sub: true; active: active-tool == 12; tool-id: 12; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(12); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                         ToolTile { icon: "tone"; tip: "Dodge / Burn / Sponge (O)"; has-sub: true; active: active-tool == 13; tool-id: 13; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(13); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "pen"; tip: "Pen / Freeform / Curvature (P)"; has-sub: true; active: active-tool == 14; tool-id: 14; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(14); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     Rectangle { height: 1px; background: Theme.border-subtle; }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "pen"; tip: "Pen Vector Path (P)"; active: active-tool == 14; tool-id: 14; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(14); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                        ToolTile { icon: "text"; tip: "Type Tool (T)"; active: active-tool == 15; tool-id: 15; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(15); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "text"; tip: "Type / Vertical / Mask (T)"; has-sub: true; active: active-tool == 15; tool-id: 15; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(15); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "path-select"; tip: "Path / Direct Select (A)"; has-sub: true; active: active-tool == 16; tool-id: 16; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(16); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "path-select"; tip: "Layer / Path Select (A)"; active: active-tool == 16; tool-id: 16; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(16); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                         ToolTile { icon: "shape"; tip: "Shapes & Pathfinder (U)"; has-sub: true; active: active-tool == 17; tool-id: 17; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(17); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "hand"; tip: "Hand Pan (H) / Hold Space"; active: active-tool == 18; tool-id: 18; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(18); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                     HorizontalLayout {
                         spacing: 2px;
-                        ToolTile { icon: "hand"; tip: "Hand Pan (H)"; active: active-tool == 18; tool-id: 18; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(18); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                        ToolTile { icon: "rotate-view"; tip: "Rotate View (R)"; active: active-tool == 21; tool-id: 21; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(21); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                         ToolTile { icon: "zoom-in"; tip: "Zoom (Z) — Alt+Click out"; active: active-tool == 19; tool-id: 19; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(19); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     }
                 }
@@ -219,25 +225,27 @@ export component EditorToolBar inherits Rectangle {
                 // ── 1-COLUMN NARROW MODE ──
                 if !root.two-col : VerticalLayout {
                     spacing: 2px;
-                    ToolTile { icon: "select-move"; tip: "Move / Artboard (V)"; active: active-tool == 0; tool-id: 0; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(0); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "select-move"; tip: "Move / Artboard (V)"; has-sub: true; active: active-tool == 0; tool-id: 0; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(0); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "marquee"; tip: "Marquee Select (M)"; has-sub: true; active: active-tool == 1; tool-id: 1; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(1); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "lasso"; tip: "Lasso Select (L)"; active: active-tool == 2; tool-id: 2; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(2); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "wand"; tip: "Magic Wand (W)"; active: active-tool == 3; tool-id: 3; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(3); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "crop"; tip: "Crop Frame (C)"; active: active-tool == 4; tool-id: 4; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(4); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "lasso"; tip: "Lasso Select (L)"; has-sub: true; active: active-tool == 2; tool-id: 2; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(2); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "wand"; tip: "Magic Wand / Quick Select (W)"; has-sub: true; active: active-tool == 3; tool-id: 3; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(3); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "crop"; tip: "Crop (C)"; active: active-tool == 4; tool-id: 4; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(4); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "frame"; tip: "Frame (K)"; active: active-tool == 20; tool-id: 20; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(20); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "eyedropper"; tip: "Eyedropper / Ruler / Count (I)"; has-sub: true; active: active-tool == 5; tool-id: 5; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(5); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "heal"; tip: "Spot Heal / Red Eye (J)"; has-sub: true; active: active-tool == 6; tool-id: 6; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(6); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "brush"; tip: "Brush / Pencil / Color Replace (B)"; has-sub: true; active: active-tool == 7; tool-id: 7; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(7); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "stamp"; tip: "Clone Stamp (S)"; active: active-tool == 8; tool-id: 8; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(8); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "history"; tip: "History Brush (Y)"; active: active-tool == 9; tool-id: 9; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(9); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "eraser"; tip: "Eraser / Magic Eraser (E)"; has-sub: true; active: active-tool == 10; tool-id: 10; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(10); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "heal"; tip: "Spot Heal / Patch / Red Eye (J)"; has-sub: true; active: active-tool == 6; tool-id: 6; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(6); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "brush"; tip: "Brush / Pencil / Mixer (B)"; has-sub: true; active: active-tool == 7; tool-id: 7; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(7); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "stamp"; tip: "Clone / Pattern Stamp (S)"; has-sub: true; active: active-tool == 8; tool-id: 8; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(8); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "history"; tip: "History / Art History Brush (Y)"; has-sub: true; active: active-tool == 9; tool-id: 9; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(9); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "eraser"; tip: "Eraser / Background / Magic (E)"; has-sub: true; active: active-tool == 10; tool-id: 10; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(10); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "fill"; tip: "Gradient / Paint Bucket (G)"; has-sub: true; active: active-tool == 11; tool-id: 11; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(11); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "blur"; tip: "Blur / Sharpen / Smudge"; has-sub: true; active: active-tool == 12; tool-id: 12; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(12); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "tone"; tip: "Dodge / Burn / Sponge (O)"; has-sub: true; active: active-tool == 13; tool-id: 13; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(13); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "pen"; tip: "Pen Vector Path (P)"; active: active-tool == 14; tool-id: 14; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(14); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "text"; tip: "Type Tool (T)"; active: active-tool == 15; tool-id: 15; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(15); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "path-select"; tip: "Layer / Path Select (A)"; active: active-tool == 16; tool-id: 16; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(16); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "pen"; tip: "Pen / Freeform / Curvature (P)"; has-sub: true; active: active-tool == 14; tool-id: 14; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(14); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "text"; tip: "Type / Vertical / Mask (T)"; has-sub: true; active: active-tool == 15; tool-id: 15; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(15); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "path-select"; tip: "Path / Direct Select (A)"; has-sub: true; active: active-tool == 16; tool-id: 16; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(16); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "shape"; tip: "Shapes & Pathfinder (U)"; has-sub: true; active: active-tool == 17; tool-id: 17; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(17); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
-                    ToolTile { icon: "hand"; tip: "Hand Pan (H)"; active: active-tool == 18; tool-id: 18; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(18); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "hand"; tip: "Hand Pan (H) / Hold Space"; active: active-tool == 18; tool-id: 18; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(18); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
+                    ToolTile { icon: "rotate-view"; tip: "Rotate View (R)"; active: active-tool == 21; tool-id: 21; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(21); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                     ToolTile { icon: "zoom-in"; tip: "Zoom (Z)"; active: active-tool == 19; tool-id: 19; right-clicked(id, y) => { root.flyout-tool-id = id; root.flyout-abs-y = y; root.flyout-open = true; root.request-flyout(id); } clicked => { root.flyout-open = false; root.select-tool(19); } hovered(t, y) => { root.hover-tip = t; root.hover-abs-y = y; } unhovered => { root.hover-tip = ""; } }
                 }
 
@@ -262,7 +270,11 @@ export component EditorToolBar inherits Rectangle {
                             mouse-cursor: pointer;
                             accessible-role: button;
                             accessible-label: "Set Background Color";
-                            clicked => { root.open-bg-picker(); }
+                            changed has-hover => {
+                                if (self.has-hover) { root.hover-tip = "Background Color (Click to pick)"; root.hover-abs-y = self.absolute-position.y; }
+                                else if (root.hover-tip == "Background Color (Click to pick)") { root.hover-tip = ""; }
+                            }
+                            clicked => { root.hover-tip = ""; root.open-bg-picker(); }
                         }
                     }
                     // Foreground color swatch (click opens Color Picker!)
@@ -279,7 +291,11 @@ export component EditorToolBar inherits Rectangle {
                             mouse-cursor: pointer;
                             accessible-role: button;
                             accessible-label: "Set Foreground Color";
-                            clicked => { root.open-fg-picker(); }
+                            changed has-hover => {
+                                if (self.has-hover) { root.hover-tip = "Foreground Color (Click to pick)"; root.hover-abs-y = self.absolute-position.y; }
+                                else if (root.hover-tip == "Foreground Color (Click to pick)") { root.hover-tip = ""; }
+                            }
+                            clicked => { root.hover-tip = ""; root.open-fg-picker(); }
                         }
                     }
                     // Swap micro button (X)
@@ -300,7 +316,11 @@ export component EditorToolBar inherits Rectangle {
                         }
                         sw-ta := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { root.swap-colors(); }
+                            changed has-hover => {
+                                if (self.has-hover) { root.hover-tip = "Swap Foreground & Background (X)"; root.hover-abs-y = self.absolute-position.y; }
+                                else if (root.hover-tip == "Swap Foreground & Background (X)") { root.hover-tip = ""; }
+                            }
+                            clicked => { root.hover-tip = ""; root.swap-colors(); }
                         }
                     }
                     // Default B/W reset micro button (D)
@@ -314,7 +334,11 @@ export component EditorToolBar inherits Rectangle {
                         Rectangle { x: 0px; y: 0px; width: 8px; height: 8px; background: #000000; border-width: 1px; border-color: #999999; }
                         TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { root.reset-colors(); }
+                            changed has-hover => {
+                                if (self.has-hover) { root.hover-tip = "Default Foreground/Background Black & White (D)"; root.hover-abs-y = self.absolute-position.y; }
+                                else if (root.hover-tip == "Default Foreground/Background Black & White (D)") { root.hover-tip = ""; }
+                            }
+                            clicked => { root.hover-tip = ""; root.reset-colors(); }
                         }
                     }
                 }
@@ -323,7 +347,7 @@ export component EditorToolBar inherits Rectangle {
                 HorizontalLayout {
                     alignment: center;
                     ToolTile {
-                        icon: "marquee";
+                        icon: "quick-mask";
                         tip: "Quick Mask Mode (Q)";
                         active: root.quick-mask;
                         clicked => { root.toggle-quick-mask(); }
@@ -368,6 +392,15 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <float> brush-opacity: 100;
     in-out property <float> brush-flow: 100;
     in-out property <float> wand-tolerance: 24;
+    in-out property <bool> magic-contiguous: true;
+    in-out property <bool> magic-anti-alias: true;
+    in-out property <bool> magic-sample-all: false;
+    in-out property <int> stamp-pattern: 0;
+    in-out property <bool> free-transform-active: false;
+    in-out property <float> ft-scale-x: 100.0;
+    in-out property <float> ft-scale-y: 100.0;
+    in-out property <float> ft-rot-deg: 0.0;
+    callback free-transform-action(int);
     callback zoom-fit;
     callback zoom-actual;
     in-out property <int> crop-preset: 0;
@@ -452,7 +485,40 @@ export component EditorOptionsBar inherits Rectangle {
         }
         OptionsSeparator { y: (parent.height - self.height) / 2; }
 
-        if active-tool == 1 : HorizontalLayout {
+        if root.free-transform-active : HorizontalLayout {
+            spacing: 6px;
+            Text { text: "Free Transform (Ctrl+T)"; font-size: Theme.fs-meta; font-weight: 600; color: Theme.accent; vertical-alignment: center; }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsNumberField {
+                label: "W"; unit: "%"; value <=> root.ft-scale-x; min-val: 10.0; max-val: 300.0; step: 5.0; field-width: 86px;
+                tooltip: "Horizontal Scale (%)";
+                y: (parent.height - self.height) / 2;
+                value-committed(v) => { root.ft-scale-x = v; root.free-transform-action(6); }
+                release-focus => { root.release-focus(); }
+            }
+            OptionsNumberField {
+                label: "H"; unit: "%"; value <=> root.ft-scale-y; min-val: 10.0; max-val: 300.0; step: 5.0; field-width: 86px;
+                tooltip: "Vertical Scale (%)";
+                y: (parent.height - self.height) / 2;
+                value-committed(v) => { root.ft-scale-y = v; root.free-transform-action(6); }
+                release-focus => { root.release-focus(); }
+            }
+            OptionsNumberField {
+                label: "Angle"; unit: "°"; value <=> root.ft-rot-deg; min-val: -180.0; max-val: 180.0; step: 5.0; field-width: 92px;
+                tooltip: "Rotation Angle (°)";
+                y: (parent.height - self.height) / 2;
+                value-committed(v) => { root.ft-rot-deg = v; root.free-transform-action(6); }
+                release-focus => { root.release-focus(); }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconBtn { icon: "flip-h"; tooltip: "Flip Horizontal"; y: (parent.height - self.height) / 2; clicked => { root.free-transform-action(3); } }
+            OptionsIconBtn { icon: "flip-v"; tooltip: "Flip Vertical"; y: (parent.height - self.height) / 2; clicked => { root.free-transform-action(4); } }
+            OptionsIconBtn { icon: "rotate-right"; tooltip: "Rotate +90°"; y: (parent.height - self.height) / 2; clicked => { root.free-transform-action(5); } }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconBtn { icon: "close"; label: "Cancel"; danger: true; tooltip: "Cancel Free Transform (Esc)"; y: (parent.height - self.height) / 2; clicked => { root.free-transform-action(2); } }
+            OptionsIconBtn { icon: "check"; label: "Commit"; primary: true; tooltip: "Commit Free Transform (Enter)"; y: (parent.height - self.height) / 2; clicked => { root.free-transform-action(1); } }
+        }
+        if !root.free-transform-active && active-tool == 1 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -478,7 +544,7 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconBtn { icon: "invert"; label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
             OptionsIconBtn { icon: "close"; label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
-        if active-tool == 2 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 2 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -491,8 +557,8 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "lasso"; label: "Free"; tooltip: "Freehand Lasso (L)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "poly-lasso"; label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "mag-lasso"; label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
@@ -503,7 +569,7 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconBtn { icon: "invert"; label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
             OptionsIconBtn { icon: "close"; label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
-        if active-tool == 3 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 3 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -516,7 +582,7 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "wand"; label: "Wand"; tooltip: "Magic Wand (W)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { icon: "brush"; label: "Quick"; tooltip: "Quick Selection Brush (Shift+W)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "quick-select"; label: "Quick"; tooltip: "Quick Selection Brush (Shift+W)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -526,23 +592,18 @@ export component EditorOptionsBar inherits Rectangle {
                 value-committed(v) => { root.wand-tolerance = v; }
                 release-focus => { root.release-focus(); }
             }
+            OptionsCheckbox { label: "Contiguous"; checked <=> root.magic-contiguous; tooltip: "Select adjacent matching pixels only"; y: (parent.height - self.height) / 2; }
+            OptionsCheckbox { label: "Anti-alias"; checked <=> root.magic-anti-alias; tooltip: "Soften selection edges"; y: (parent.height - self.height) / 2; }
+            OptionsCheckbox { label: "Sample All"; checked <=> root.magic-sample-all; tooltip: "Sample merged color across all visible layers"; y: (parent.height - self.height) / 2; }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
-            OptionsIconGroup {
-                y: (parent.height - self.height) / 2;
-                OptionsGroupSeg { icon: "lasso"; label: "Free"; tooltip: "Freehand Lasso (L)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { label: "Poly"; tooltip: "Polygonal Lasso (Shift+L)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { label: "Mag"; tooltip: "Magnetic Lasso (Shift+L)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
-            }
-            OptionsSeparator { y: (parent.height - self.height) / 2; }
-            OptionsIconBtn { icon: "copy"; label: "Copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
-            OptionsIconBtn { icon: "cut"; label: "Cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
-            OptionsIconBtn { icon: "paste"; label: "Paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
-            OptionsIconBtn { icon: "paste"; label: "In Place"; tooltip: "Paste in Place (Ctrl+Shift+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(5); } }
-            OptionsIconBtn { icon: "trash"; label: "Delete"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
-            OptionsIconBtn { icon: "invert"; label: "Invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
-            OptionsIconBtn { icon: "close"; label: "Clear"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
+            OptionsIconBtn { icon: "copy"; tooltip: "Copy Selection (Ctrl+C)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(2); } }
+            OptionsIconBtn { icon: "cut"; tooltip: "Cut Selection (Ctrl+X)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(3); } }
+            OptionsIconBtn { icon: "paste"; tooltip: "Paste (Ctrl+V)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(4); } }
+            OptionsIconBtn { icon: "trash"; tooltip: "Delete Selection (Del)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(6); } }
+            OptionsIconBtn { icon: "invert"; tooltip: "Invert Selection (Ctrl+Shift+I)"; y: (parent.height - self.height) / 2; clicked => { root.select-action(1); } }
+            OptionsIconBtn { icon: "close"; tooltip: "Deselect (Ctrl+D)"; y: (parent.height - self.height) / 2; clicked => { root.clear-selection(); } }
         }
-        if active-tool == 4 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 4 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -562,7 +623,7 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconBtn { icon: "close"; danger: true; tooltip: "Cancel Crop (Esc)"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(1); } }
             OptionsIconBtn { icon: "check"; label: "Apply"; primary: true; tooltip: "Apply Crop (Enter)"; y: (parent.height - self.height) / 2; clicked => { root.crop-action(0); } }
         }
-        if active-tool == 5 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 5 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -571,13 +632,14 @@ export component EditorOptionsBar inherits Rectangle {
                 OptionsGroupSeg { icon: "count"; label: "Count"; tooltip: "Count Tool (Shift+I)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
         }
-        if active-tool == 6 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 6 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "heal"; label: "Spot Heal"; tooltip: "Spot Healing Brush (J)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
                 OptionsGroupSeg { icon: "eye"; label: "Red Eye"; tooltip: "Red Eye Tool (Shift+J)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { icon: "heal"; label: "Healing"; tooltip: "Healing Brush (Shift+J · Alt+Click source)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "heal"; label: "Healing"; tooltip: "Healing Brush (Shift+J · Alt+Click source)"; selected: root.sub-tool == 2; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "patch"; label: "Patch"; tooltip: "Patch / Remove Inpaint (Shift+J)"; selected: root.sub-tool == 3; is-last: true; clicked => { root.sub-tool = 3; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -588,13 +650,14 @@ export component EditorOptionsBar inherits Rectangle {
                 release-focus => { root.release-focus(); }
             }
         }
-        if active-tool == 7 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 7 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "brush"; label: "Brush"; tooltip: "Brush Tool (B)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
-                OptionsGroupSeg { icon: "pen"; label: "Pencil"; tooltip: "Pencil Tool (Shift+B)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { icon: "color-replace"; label: "Color Replace"; tooltip: "Color Replacement (Shift+B)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "pencil"; label: "Pencil"; tooltip: "Pencil Tool (Shift+B)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "color-replace"; label: "Color Replace"; tooltip: "Color Replacement (Shift+B)"; selected: root.sub-tool == 2; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "mixer-brush"; label: "Mixer"; tooltip: "Wet Mixer Brush (Shift+B)"; selected: root.sub-tool == 3; is-last: true; clicked => { root.sub-tool = 3; } }
             }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
@@ -627,57 +690,86 @@ export component EditorOptionsBar inherits Rectangle {
                 release-focus => { root.release-focus(); }
             }
         }
-        if active-tool == 8 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 8 : HorizontalLayout {
             spacing: 6px;
-            OptionsIconBtn { icon: "stamp"; label: "Set Source"; tooltip: "Pick Clone Source (or Alt+Click)"; y: (parent.height - self.height) / 2; clicked => { root.clone-pick-mode(); } }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "stamp"; label: "Clone"; tooltip: "Clone Stamp (S)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { icon: "pattern-stamp"; label: "Pattern"; tooltip: "Pattern Stamp (Shift+S)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+            }
+            OptionsSeparator { y: (parent.height - self.height) / 2; }
+            if root.sub-tool == 0 : OptionsIconBtn { icon: "stamp"; label: "Set Source"; tooltip: "Pick Clone Source (or Alt+Click)"; y: (parent.height - self.height) / 2; clicked => { root.clone-pick-mode(); } }
+            if root.sub-tool == 1 : OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { label: "Checker"; tooltip: "Checker Pattern"; selected: root.stamp-pattern == 0; is-first: true; clicked => { root.stamp-pattern = 0; } }
+                OptionsGroupSeg { label: "Stripes"; tooltip: "Diagonal Stripes Pattern"; selected: root.stamp-pattern == 1; clicked => { root.stamp-pattern = 1; } }
+                OptionsGroupSeg { label: "Dots"; tooltip: "Polka Dots Pattern"; selected: root.stamp-pattern == 2; clicked => { root.stamp-pattern = 2; } }
+                OptionsGroupSeg { label: "Grain"; tooltip: "Fine Grain Pattern"; selected: root.stamp-pattern == 3; is-last: true; clicked => { root.stamp-pattern = 3; } }
+            }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsNumberField {
                 label: "Size"; unit: "px"; value <=> root.brush-size; min-val: 4.0; max-val: 200.0; step: 2.0; field-width: 88px;
-                tooltip: "Clone Stamp Size ([ / ])";
+                tooltip: "Stamp Size ([ / ])";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.brush-size = v; }
                 release-focus => { root.release-focus(); }
             }
         }
-        if active-tool == 9 || active-tool == 10 : HorizontalLayout {
+        if !root.free-transform-active && (active-tool == 9 || active-tool == 10) : HorizontalLayout {
             spacing: 6px;
+            if active-tool == 9 : OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "history"; label: "History"; tooltip: "History Brush (Y)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { icon: "art-history"; label: "Art History"; tooltip: "Art History Brush (Shift+Y)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
+            }
+            if active-tool == 9 : OptionsSeparator { y: (parent.height - self.height) / 2; }
             if active-tool == 10 : OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg { icon: "eraser"; label: "Eraser"; tooltip: "Eraser Tool (E)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
                 OptionsGroupSeg { icon: "wand"; label: "Magic"; tooltip: "Magic Eraser (Shift+E)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
-                OptionsGroupSeg { icon: "broom"; label: "Bg Eraser"; tooltip: "Background Eraser (Shift+E)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+                OptionsGroupSeg { icon: "bg-eraser"; label: "Bg Eraser"; tooltip: "Background Eraser (Shift+E)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
             }
             if active-tool == 10 : OptionsSeparator { y: (parent.height - self.height) / 2; }
             if active-tool == 9 || root.sub-tool == 0 || root.sub-tool == 2 : OptionsNumberField {
-                label: "Size"; unit: "px"; value <=> root.brush-size; min-val: 4.0; max-val: 200.0; step: 2.0; field-width: 86px;
+                label: "Size"; unit: "px"; value <=> root.brush-size; min-val: 4.0; max-val: 200.0; step: 2.0; field-width: 82px;
                 tooltip: "Size ([ / ])";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.brush-size = v; }
                 release-focus => { root.release-focus(); }
             }
             if active-tool == 10 && root.sub-tool == 0 : OptionsNumberField {
-                label: "Opacity"; unit: "%"; value <=> root.brush-opacity; min-val: 1.0; max-val: 100.0; step: 5.0; field-width: 96px;
+                label: "Hard"; unit: "%"; value: Math.round(root.brush-hardness * 100.0); min-val: 5.0; max-val: 100.0; step: 5.0; field-width: 84px;
+                tooltip: "Eraser Hardness (Shift+[ / ] or Alt+Right-Drag)";
+                y: (parent.height - self.height) / 2;
+                value-committed(v) => { root.brush-hardness = v / 100.0; }
+                release-focus => { root.release-focus(); }
+            }
+            if active-tool == 10 && root.sub-tool == 0 : OptionsNumberField {
+                label: "Opacity"; unit: "%"; value <=> root.brush-opacity; min-val: 1.0; max-val: 100.0; step: 5.0; field-width: 90px;
                 tooltip: "Eraser Opacity";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.brush-opacity = v; }
                 release-focus => { root.release-focus(); }
             }
             if active-tool == 10 && root.sub-tool == 0 : OptionsNumberField {
-                label: "Flow"; unit: "%"; value <=> root.brush-flow; min-val: 1.0; max-val: 100.0; step: 5.0; field-width: 88px;
+                label: "Flow"; unit: "%"; value <=> root.brush-flow; min-val: 1.0; max-val: 100.0; step: 5.0; field-width: 82px;
                 tooltip: "Eraser Flow";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.brush-flow = v; }
                 release-focus => { root.release-focus(); }
             }
             if active-tool == 10 && (root.sub-tool == 1 || root.sub-tool == 2) : OptionsNumberField {
-                label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 80px;
+                label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 76px;
                 tooltip: "Eraser Tolerance";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.wand-tolerance = v; }
                 release-focus => { root.release-focus(); }
             }
+            if active-tool == 10 && root.sub-tool == 1 : OptionsCheckbox { label: "Contiguous"; checked <=> root.magic-contiguous; tooltip: "Erase connected region only"; y: (parent.height - self.height) / 2; }
+            if active-tool == 10 && root.sub-tool == 1 : OptionsCheckbox { label: "Anti-alias"; checked <=> root.magic-anti-alias; tooltip: "Smooth erased boundary"; y: (parent.height - self.height) / 2; }
+            if active-tool == 10 && root.sub-tool == 1 : OptionsCheckbox { label: "Sample All"; checked <=> root.magic-sample-all; tooltip: "Sample all visible layers"; y: (parent.height - self.height) / 2; }
         }
-        if active-tool == 11 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 11 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -695,14 +787,17 @@ export component EditorOptionsBar inherits Rectangle {
             }
             if root.sub-tool == 1 : OptionsSeparator { y: (parent.height - self.height) / 2; }
             if root.sub-tool == 1 : OptionsNumberField {
-                label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 80px;
+                label: "Tol"; value <=> root.wand-tolerance; min-val: 2.0; max-val: 150.0; step: 2.0; field-width: 78px;
                 tooltip: "Paint Bucket Tolerance";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.wand-tolerance = v; }
                 release-focus => { root.release-focus(); }
             }
+            if root.sub-tool == 1 : OptionsCheckbox { label: "Contiguous"; checked <=> root.magic-contiguous; tooltip: "Fill adjacent region only"; y: (parent.height - self.height) / 2; }
+            if root.sub-tool == 1 : OptionsCheckbox { label: "Anti-alias"; checked <=> root.magic-anti-alias; tooltip: "Smooth fill boundary"; y: (parent.height - self.height) / 2; }
+            if root.sub-tool == 1 : OptionsCheckbox { label: "Sample All"; checked <=> root.magic-sample-all; tooltip: "Sample all visible layers"; y: (parent.height - self.height) / 2; }
         }
-        if active-tool == 12 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 12 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -719,7 +814,7 @@ export component EditorOptionsBar inherits Rectangle {
                 release-focus => { root.release-focus(); }
             }
         }
-        if active-tool == 13 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 13 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -736,15 +831,20 @@ export component EditorOptionsBar inherits Rectangle {
                 release-focus => { root.release-focus(); }
             }
         }
-        if active-tool == 14 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 14 : HorizontalLayout {
             spacing: 6px;
-            Text { text: "Click to add anchors"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
+            OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "pen"; label: "Pen"; tooltip: "Pen Tool (P)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { icon: "pen"; label: "Freeform"; tooltip: "Freeform Pen (Shift+P)"; selected: root.sub-tool == 1; clicked => { root.sub-tool = 1; } }
+                OptionsGroupSeg { icon: "pen"; label: "Curvature"; tooltip: "Curvature Pen (Shift+P)"; selected: root.sub-tool == 2; is-last: true; clicked => { root.sub-tool = 2; } }
+            }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
-            OptionsIconBtn { icon: "pen"; label: "Stroke Path"; primary: true; tooltip: "Stroke Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(0); } }
-            OptionsIconBtn { icon: "fill"; label: "Fill Path"; tooltip: "Fill Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
+            OptionsIconBtn { icon: "pen"; label: "Stroke"; primary: true; tooltip: "Stroke Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(0); } }
+            OptionsIconBtn { icon: "fill"; label: "Fill"; tooltip: "Fill Pen Path"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(1); } }
             OptionsIconBtn { icon: "close"; label: "Clear"; danger: true; tooltip: "Clear Pen Anchors"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
         }
-        if active-tool == 15 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 15 : HorizontalLayout {
             spacing: 6px;
             alignment: start;
 
@@ -752,17 +852,31 @@ export component EditorOptionsBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 OptionsGroupSeg {
                     icon: "type-h";
-                    tooltip: "Horizontal Type";
-                    selected: !root.text-vertical;
+                    tooltip: "Horizontal Type (T)";
+                    selected: root.sub-tool == 0 && !root.text-vertical;
                     is-first: true;
-                    clicked => { root.text-vertical = false; root.text-param-changed(); }
+                    clicked => { root.sub-tool = 0; root.text-vertical = false; root.text-param-changed(); }
                 }
                 OptionsGroupSeg {
                     icon: "type-v";
-                    tooltip: "Vertical Type";
-                    selected: root.text-vertical;
+                    tooltip: "Vertical Type (Shift+T)";
+                    selected: root.sub-tool == 1 || (root.sub-tool == 0 && root.text-vertical);
+                    clicked => { root.sub-tool = 1; root.text-vertical = true; root.text-param-changed(); }
+                }
+                OptionsGroupSeg {
+                    icon: "marquee";
+                    label: "H Mask";
+                    tooltip: "Horizontal Type Mask (Selection)";
+                    selected: root.sub-tool == 2;
+                    clicked => { root.sub-tool = 2; root.text-vertical = false; root.text-param-changed(); }
+                }
+                OptionsGroupSeg {
+                    icon: "marquee";
+                    label: "V Mask";
+                    tooltip: "Vertical Type Mask (Selection)";
+                    selected: root.sub-tool == 3;
                     is-last: true;
-                    clicked => { root.text-vertical = true; root.text-param-changed(); }
+                    clicked => { root.sub-tool = 3; root.text-vertical = true; root.text-param-changed(); }
                 }
             }
 
@@ -878,7 +992,7 @@ export component EditorOptionsBar inherits Rectangle {
                 clicked => { root.text-open-char-panel(); }
             }
         }
-        if active-tool == 17 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 17 : HorizontalLayout {
             spacing: 6px;
             OptionsIconGroup {
                 y: (parent.height - self.height) / 2;
@@ -898,26 +1012,29 @@ export component EditorOptionsBar inherits Rectangle {
                 OptionsGroupSeg { icon: "pathfinder-exclude"; label: "Exclude"; tooltip: "Pathfinder Exclude"; is-last: true; clicked => { root.pathfinder(3); } }
             }
         }
-        if active-tool == 0 || active-tool == 16 : HorizontalLayout {
+        if !root.free-transform-active && (active-tool == 0 || active-tool == 16) : HorizontalLayout {
             spacing: 6px;
-            Text {
-                text: active-tool == 0 ? "Drag to move active layer · Arrow keys nudge" : "Click to pick layer · Drag to move";
-                font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center;
+            if active-tool == 16 : OptionsIconGroup {
+                y: (parent.height - self.height) / 2;
+                OptionsGroupSeg { icon: "path-select"; label: "Path"; tooltip: "Path Selection (A)"; selected: root.sub-tool == 0; is-first: true; clicked => { root.sub-tool = 0; } }
+                OptionsGroupSeg { icon: "direct-select"; label: "Direct"; tooltip: "Direct Selection (Shift+A)"; selected: root.sub-tool == 1; is-last: true; clicked => { root.sub-tool = 1; } }
             }
+            if active-tool == 16 : OptionsSeparator { y: (parent.height - self.height) / 2; }
+            OptionsIconBtn { icon: "shape"; label: "Free Transform"; tooltip: "Free Transform (Ctrl+T)"; y: (parent.height - self.height) / 2; clicked => { root.free-transform-action(0); } }
             OptionsSeparator { y: (parent.height - self.height) / 2; }
             OptionsIconBtn { icon: "flip-h"; tooltip: "Flip Horizontal"; y: (parent.height - self.height) / 2; clicked => { root.flip-h(); } }
             OptionsIconBtn { icon: "flip-v"; tooltip: "Flip Vertical"; y: (parent.height - self.height) / 2; clicked => { root.flip-v(); } }
         }
-        if active-tool == 20 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 20 : HorizontalLayout {
             spacing: 6px;
             Text { text: "Drag on canvas to create a Frame Layer (K)"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
         }
-        if active-tool == 21 : HorizontalLayout {
+        if !root.free-transform-active && active-tool == 21 : HorizontalLayout {
             spacing: 6px;
             OptionsIconBtn { icon: "rotate-left"; label: "-90°"; tooltip: "Rotate Canvas Left 90°"; y: (parent.height - self.height) / 2; clicked => { root.rotate-left(); } }
             OptionsIconBtn { icon: "rotate-right"; label: "+90°"; tooltip: "Rotate Canvas Right 90°"; y: (parent.height - self.height) / 2; clicked => { root.rotate-right(); } }
         }
-        if active-tool == 18 || active-tool == 19 : HorizontalLayout {
+        if !root.free-transform-active && (active-tool == 18 || active-tool == 19) : HorizontalLayout {
             spacing: 6px;
             OptionsIconBtn { icon: "zoom-in"; label: "100%"; tooltip: "Actual Pixels (Ctrl+1)"; y: (parent.height - self.height) / 2; clicked => { root.zoom-actual(); } }
             OptionsIconBtn { icon: "fit"; label: "Fit Screen"; tooltip: "Fit to Window (Ctrl+0)"; y: (parent.height - self.height) / 2; clicked => { root.zoom-fit(); } }

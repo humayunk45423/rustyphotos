@@ -115,7 +115,7 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.9.2";
+    in-out property <string> app-version: "1.9.3";
     // v1.8.0 Privacy, AI, Create, Editor & Forensic properties
     in-out property <bool> offline-lock: false;
     in-out property <bool> high-contrast: false;
@@ -141,6 +141,20 @@ export component MainWindow inherits Window {
     in-out property <bool> show-url-preview: false;
     in-out property <string> url-preview-text: "";
     in-out property <int> gallery-nav: 0;
+    in-out property <int> albums-filter-tab: 0; // 0=All, 1=Favorites, 2=RAW, 3=PNG, 4=Large (>2MP)
+    in-out property <bool> show-rulers: false;
+    in-out property <bool> show-grid: false;
+    in-out property <bool> magic-contiguous: true;
+    in-out property <bool> magic-anti-alias: true;
+    in-out property <bool> magic-sample-all: false;
+    in-out property <int> stamp-pattern: 0;
+    in-out property <bool> free-transform-active: false;
+    in-out property <float> ft-scale-x: 100.0;
+    in-out property <float> ft-scale-y: 100.0;
+    in-out property <float> ft-rot-deg: 0.0;
+    in-out property <float> ft-orig-scale-x: 100.0;
+    in-out property <float> ft-orig-scale-y: 100.0;
+    in-out property <float> ft-orig-rot-deg: 0.0;
     in-out property <int> editor-tool: 7;
     in-out property <string> editor-tool-name: "Brush";
     in-out property <int> editor-sub-tool: 0;
@@ -410,6 +424,9 @@ export component MainWindow inherits Window {
     callback save-stripped-copy;
     callback copy-forensic-report;
     callback gallery-nav-selected(int);
+    callback apply-albums-filter(int);
+    callback open-ai-settings;
+    callback free-transform-action(int); // 0=enter, 1=commit, 2=cancel, 3=flip-h, 4=flip-v, 5=rot90
     callback editor-select-tool(int);
     callback editor-pointer(int, float, float, float, float, bool, bool);
     callback editor-pen-action(int);
@@ -617,6 +634,7 @@ export component MainWindow inherits Window {
                     return accept;
                 }
                 if (root.text-editing && root.app-mode == 2) { root.text-special-key("cancel", false, false); return accept; }
+                if (root.free-transform-active && root.app-mode == 2) { root.free-transform-action(2); return accept; }
                 if (root.show-recap) { root.recap-close(); return accept; }
                 if (root.editor-flyout-open) { root.editor-flyout-open = false; return accept; }
                 if (root.show-custom-filter) { root.show-custom-filter = false; return accept; }
@@ -709,7 +727,17 @@ export component MainWindow inherits Window {
                     return accept;
                 }
                 if (event.modifiers.control && (event.text == "t" || event.text == "T") && root.app-mode == 2) {
-                    root.editor-tool = 0; root.editor-select-tool(0); return accept;
+                    root.free-transform-action(0); return accept;
+                }
+                if (event.modifiers.control && (event.text == "r" || event.text == "R") && root.app-mode == 2) {
+                    root.show-rulers = !root.show-rulers; return accept;
+                }
+                if (event.modifiers.control && event.text == "'" && root.app-mode == 2) {
+                    root.show-grid = !root.show-grid; return accept;
+                }
+                if (root.app-mode == 2 && root.free-transform-active) {
+                    if (event.text == Key.Return) { root.free-transform-action(1); return accept; }
+                    if (event.text == Key.Escape) { root.free-transform-action(2); return accept; }
                 }
             if (root.app-mode == 2 && event.modifiers.alt && event.text == Key.Backspace) {
                 root.editor-fill-color(true); return accept;
@@ -909,6 +937,15 @@ export component MainWindow inherits Window {
                 sel-mode <=> root.editor-sel-mode;
                 grad-mode <=> root.editor-grad-mode;
                 wand-tolerance <=> root.editor-wand-tolerance;
+                magic-contiguous <=> root.magic-contiguous;
+                magic-anti-alias <=> root.magic-anti-alias;
+                magic-sample-all <=> root.magic-sample-all;
+                stamp-pattern <=> root.stamp-pattern;
+                free-transform-active: root.free-transform-active;
+                ft-scale-x <=> root.ft-scale-x;
+                ft-scale-y <=> root.ft-scale-y;
+                ft-rot-deg <=> root.ft-rot-deg;
+                free-transform-action(a) => { root.free-transform-action(a); }
                 crop-preset: root.crop-preset;
                 text-editing: root.text-editing;
                 text-font-family: root.text-font-family;
@@ -1219,6 +1256,63 @@ export component MainWindow inherits Window {
                                 clicked => { root.open-folder(); }
                             }
                         }
+                    }
+
+                    // ── People Clustering Contextual Panel (Nav 2 — 100% Local Offline) ──
+                    if root.gallery-nav == 2 : Rectangle {
+                        height: 50px;
+                        background: Theme.well-bg;
+                        border-width: 0px;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            VectorIcon { kind: "people"; icon-size: 18px; icon-color: Theme.accent; y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: root.people-count-text;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            ChipBtn {
+                                label: root.people-enabled ? "AI Settings" : "Enable People Clustering";
+                                tooltip: "Configure offline face clustering in Settings -> AI & Models";
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.open-ai-settings(); }
+                            }
+                            IconBtn {
+                                icon: "trash";
+                                label: "Wipe DB";
+                                tooltip: "Delete local people face embeddings database";
+                                danger: true;
+                                show-border: true;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.people-delete-all(); }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-subtle; }
+                    }
+
+                    // ── Albums Quick Collections Strip (Nav 3 — 100% Local Filtering) ──
+                    if root.gallery-nav == 3 : Rectangle {
+                        height: 46px;
+                        background: Theme.well-bg;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 8px;
+                            VectorIcon { kind: "album"; icon-size: 16px; icon-color: Theme.accent; y: (parent.height - self.height) / 2; }
+                            Text { text: "Collections:"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                            ChipBtn { label: "All Photos"; selected: root.albums-filter-tab == 0; y: (parent.height - self.height) / 2; clicked => { root.albums-filter-tab = 0; root.apply-albums-filter(0); } }
+                            ChipBtn { label: "Favourites"; selected: root.albums-filter-tab == 1; y: (parent.height - self.height) / 2; clicked => { root.albums-filter-tab = 1; root.apply-albums-filter(1); } }
+                            ChipBtn { label: "RAW / BMP / TIFF"; selected: root.albums-filter-tab == 2; y: (parent.height - self.height) / 2; clicked => { root.albums-filter-tab = 2; root.apply-albums-filter(2); } }
+                            ChipBtn { label: "PNG Artwork"; selected: root.albums-filter-tab == 3; y: (parent.height - self.height) / 2; clicked => { root.albums-filter-tab = 3; root.apply-albums-filter(3); } }
+                            ChipBtn { label: "High-Res (>5 MB)"; selected: root.albums-filter-tab == 4; y: (parent.height - self.height) / 2; clicked => { root.albums-filter-tab = 4; root.apply-albums-filter(4); } }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-subtle; }
                     }
 
                     // Empty Gallery state
@@ -1738,11 +1832,147 @@ export component MainWindow inherits Window {
                                 : (root.editor-tool == 17 ? "shape"
                                 : (root.editor-tool == 18 ? "hand"
                                 : (root.editor-tool == 19 ? "zoom-in"
-                                : (root.editor-tool == 20 ? "marquee" : "rotate-view"))))))))))))))))))));
+                                : (root.editor-tool == 20 ? "frame" : "rotate-view"))))))))))))))))))));
                             icon-size: 15px;
                             icon-color: #ffffff;
                             x: 4.5px; y: 4.5px;
                         }
+                    }
+
+                    // Non-destructive Pixel Grid Overlay (Ctrl+')
+                    if has-image && app-mode == 2 && root.show-grid : Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: transparent;
+                        for gx in [1, 2, 3, 4, 5, 6, 7] : Rectangle {
+                            x: parent.width * gx / 8;
+                            y: 0px;
+                            width: 1px;
+                            height: parent.height;
+                            background: gx == 4 ? #00a2ff55 : #ffffff26;
+                        }
+                        for gy in [1, 2, 3, 4, 5, 6, 7] : Rectangle {
+                            x: 0px;
+                            y: parent.height * gy / 8;
+                            width: parent.width;
+                            height: 1px;
+                            background: gy == 4 ? #00a2ff55 : #ffffff26;
+                        }
+                    }
+
+                    // Pixel Rulers Overlay (Ctrl+R)
+                    if has-image && app-mode == 2 && root.show-rulers : Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: transparent;
+                        // Top horizontal ruler bar
+                        Rectangle {
+                            x: 20px; y: 0px;
+                            width: parent.width - 20px;
+                            height: 20px;
+                            background: Theme.effective-dark ? #1b1b20e6 : #f4f4f8e6;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            for t in [0, 1, 2, 3, 4, 5, 6, 7, 8] : Rectangle {
+                                x: parent.width * t / 8;
+                                y: 10px;
+                                width: 1px;
+                                height: 10px;
+                                background: Theme.text-muted;
+                            }
+                        }
+                        // Left vertical ruler bar
+                        Rectangle {
+                            x: 0px; y: 20px;
+                            width: 20px;
+                            height: parent.height - 20px;
+                            background: Theme.effective-dark ? #1b1b20e6 : #f4f4f8e6;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            for t in [0, 1, 2, 3, 4, 5, 6] : Rectangle {
+                                x: 10px;
+                                y: parent.height * t / 6;
+                                width: 10px;
+                                height: 1px;
+                                background: Theme.text-muted;
+                            }
+                        }
+                        // Top-left corner junction badge
+                        Rectangle {
+                            x: 0px; y: 0px;
+                            width: 20px; height: 20px;
+                            background: Theme.well-bg;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            Text {
+                                width: parent.width; height: parent.height;
+                                text: "px";
+                                font-size: 9px;
+                                font-weight: 600;
+                                color: Theme.text-muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Free Transform Bounding Box Overlay (Ctrl+T)
+                    if has-image && app-mode == 2 && root.free-transform-active && root.text-doc-w > 0 && root.text-doc-h > 0 : Rectangle {
+                        property <float> fit-s: Math.min((parent.width / 1px) / root.text-doc-w, (parent.height / 1px) / root.text-doc-h) * root.zoom-factor;
+                        property <length> img-ox: (parent.width - root.text-doc-w * self.fit-s * 1px) / 2 + root.pan-x;
+                        property <length> img-oy: (parent.height - root.text-doc-h * self.fit-s * 1px) / 2 + root.pan-y;
+                        property <length> bw: Math.max(24px, root.text-doc-w * self.fit-s * (root.ft-scale-x / 100.0) * 1px);
+                        property <length> bh: Math.max(24px, root.text-doc-h * self.fit-s * (root.ft-scale-y / 100.0) * 1px);
+                        x: self.img-ox + (root.text-doc-w * self.fit-s * 1px - self.bw) / 2;
+                        y: self.img-oy + (root.text-doc-h * self.fit-s * 1px - self.bh) / 2;
+                        width: self.bw;
+                        height: self.bh;
+                        background: transparent;
+                        border-width: 1.5px;
+                        border-color: #0099ffee;
+                        transform-rotation: root.ft-rot-deg * 1deg;
+
+                        // Corner resize handle (bottom-right live scale drag)
+                        Rectangle {
+                            x: parent.width - 5px; y: parent.height - 5px;
+                            width: 10px; height: 10px;
+                            background: #ffffff; border-width: 1.5px; border-color: #0099ff;
+                            TouchArea {
+                                mouse-cursor: nwse-resize;
+                                property <length> ox: 0px;
+                                property <length> oy: 0px;
+                                property <float> sx0: 100.0;
+                                property <float> sy0: 100.0;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        self.ox = self.absolute-position.x + self.mouse-x;
+                                        self.oy = self.absolute-position.y + self.mouse-y;
+                                        self.sx0 = root.ft-scale-x;
+                                        self.sy0 = root.ft-scale-y;
+                                    }
+                                    if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                                        root.free-transform-action(6); // preview
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed) {
+                                        let dx = (self.absolute-position.x + self.mouse-x - self.ox) / 1px;
+                                        let dy = (self.absolute-position.y + self.mouse-y - self.oy) / 1px;
+                                        root.ft-scale-x = Math.max(10.0, Math.min(300.0, self.sx0 + dx * 0.4));
+                                        root.ft-scale-y = Math.max(10.0, Math.min(300.0, self.sy0 + dy * 0.4));
+                                        root.free-transform-action(6);
+                                    }
+                                }
+                            }
+                        }
+                        // Other 7 crisp visual handles
+                        Rectangle { x: -4px; y: -4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
+                        Rectangle { x: parent.width / 2 - 4px; y: -4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
+                        Rectangle { x: parent.width - 4px; y: -4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
+                        Rectangle { x: parent.width - 4px; y: parent.height / 2 - 4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
+                        Rectangle { x: parent.width / 2 - 4px; y: parent.height - 4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
+                        Rectangle { x: -4px; y: parent.height - 4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
+                        Rectangle { x: -4px; y: parent.height / 2 - 4px; width: 8px; height: 8px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
                     }
 
                     // Floating Left / Right Navigation Arrows
@@ -1912,8 +2142,8 @@ export component MainWindow inherits Window {
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
-                        padding: 16px;
-                        spacing: 12px;
+                        padding: 12px;
+                        spacing: 8px;
 
                         HorizontalLayout {
                             spacing: 6px;
@@ -1956,7 +2186,7 @@ export component MainWindow inherits Window {
                         }
 
                         ScrollView {
-                            height: Math.max(180px, Math.min(parent.height - 260px, root.editor-split-top-h * 1px));
+                            height: Math.max(96px, Math.min(Math.max(96px, parent.height - 360px), root.editor-split-top-h * 1px));
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
@@ -2089,7 +2319,7 @@ export component MainWindow inherits Window {
                                 }
                                 moved => {
                                     if (self.pressed) {
-                                        root.editor-split-top-h = Math.max(180.0, Math.min(540.0, self.origin-h + (self.mouse-y - self.origin-y) / 1px));
+                                        root.editor-split-top-h = Math.max(112.0, Math.min(540.0, self.origin-h + (self.mouse-y - self.origin-y) / 1px));
                                     }
                                 }
                             }

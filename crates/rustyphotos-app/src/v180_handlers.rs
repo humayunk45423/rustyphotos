@@ -141,6 +141,8 @@ pub struct EditorRuntime {
     pub text_drag_orig: Option<TextLayerData>,
     pub text_color_target: u8,
     pub cached_font_families: Vec<String>,
+    pub ft_orig_rgba: Option<Vec<u8>>,
+    pub mixer_reservoir: Option<[u8; 4]>,
 }
 
 fn is_brush_tool(tool: i32) -> bool {
@@ -159,12 +161,12 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         ],
         2 => &[
             (0, "Lasso Tool", "L", "lasso"),
-            (1, "Polygonal Lasso Tool", "L", "lasso"),
-            (2, "Magnetic Lasso Tool", "L", "lasso"),
+            (1, "Polygonal Lasso Tool", "L", "poly-lasso"),
+            (2, "Magnetic Lasso Tool", "L", "mag-lasso"),
         ],
         3 => &[
             (0, "Magic Wand Tool", "W", "wand"),
-            (1, "Quick Selection Tool", "W", "brush"),
+            (1, "Quick Selection Tool", "W", "quick-select"),
         ],
         4 => &[(0, "Crop Tool", "C", "crop")],
         5 => &[
@@ -176,18 +178,26 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
             (0, "Spot Healing Brush Tool", "J", "heal"),
             (1, "Red Eye Tool", "J", "eye"),
             (2, "Healing Brush Tool", "J", "heal"),
+            (3, "Patch / Remove Tool", "J", "patch"),
         ],
         7 => &[
             (0, "Brush Tool", "B", "brush"),
-            (1, "Pencil Tool", "B", "pen"),
+            (1, "Pencil Tool", "B", "pencil"),
             (2, "Color Replacement Tool", "B", "color-replace"),
+            (3, "Mixer Brush Tool", "B", "mixer-brush"),
         ],
-        8 => &[(0, "Clone Stamp Tool", "S", "stamp")],
-        9 => &[(0, "History Brush Tool", "Y", "history")],
+        8 => &[
+            (0, "Clone Stamp Tool", "S", "stamp"),
+            (1, "Pattern Stamp Tool", "S", "pattern-stamp"),
+        ],
+        9 => &[
+            (0, "History Brush Tool", "Y", "history"),
+            (1, "Art History Brush Tool", "Y", "art-history"),
+        ],
         10 => &[
             (0, "Eraser Tool", "E", "eraser"),
             (1, "Magic Eraser Tool", "E", "wand"),
-            (2, "Background Eraser Tool", "E", "broom"),
+            (2, "Background Eraser Tool", "E", "bg-eraser"),
         ],
         11 => &[
             (0, "Gradient Tool", "G", "grad-linear"),
@@ -203,9 +213,21 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
             (1, "Burn Tool", "O", "burn"),
             (2, "Sponge Tool", "O", "sponge"),
         ],
-        14 => &[(0, "Pen Tool", "P", "pen")],
-        15 => &[(0, "Horizontal Type Tool", "T", "text")],
-        16 => &[(0, "Path Selection Tool", "A", "path-select")],
+        14 => &[
+            (0, "Pen Tool", "P", "pen"),
+            (1, "Freeform Pen Tool", "P", "pen"),
+            (2, "Curvature Pen Tool", "P", "pen"),
+        ],
+        15 => &[
+            (0, "Horizontal Type Tool", "T", "text"),
+            (1, "Vertical Type Tool", "T", "type-v"),
+            (2, "Horizontal Type Mask Tool", "T", "type-h"),
+            (3, "Vertical Type Mask Tool", "T", "type-v"),
+        ],
+        16 => &[
+            (0, "Path Selection Tool", "A", "path-select"),
+            (1, "Direct Selection Tool", "A", "direct-select"),
+        ],
         17 => &[
             (0, "Rectangle Tool", "U", "shape"),
             (1, "Rounded Rectangle Tool", "U", "shape-round"),
@@ -216,8 +238,8 @@ pub fn flyout_variants_for(tool_id: i32) -> Vec<FlyoutVariant> {
         ],
         18 => &[(0, "Hand Tool", "H", "hand")],
         19 => &[(0, "Zoom Tool", "Z", "zoom-in")],
-        20 => &[(0, "Frame Tool", "K", "crop")],
-        21 => &[(0, "Rotate View Tool", "R", "rotate-right")],
+        20 => &[(0, "Frame Tool", "K", "frame")],
+        21 => &[(0, "Rotate View Tool", "R", "rotate-view")],
         _ => &[],
     };
     entries
@@ -526,6 +548,14 @@ fn push_canvas_preview_only(weak: &slint::Weak<MainWindow>, st: &AppState, quick
     if let Some(ui) = weak.upgrade() {
         ui.set_current_image(to_slint_img(w, h, &comp));
         ui.set_has_image(true);
+        ui.set_image_dimensions(SharedString::from(format!(
+            "{} × {} px",
+            stack.width, stack.height
+        )));
+        ui.set_megapixels(SharedString::from(format!(
+            "{:.1} MP",
+            (stack.width as f64 * stack.height as f64) / 1_000_000.0
+        )));
         ui.set_text_doc_w(stack.width as f32);
         ui.set_text_doc_h(stack.height as f32);
     }
@@ -683,7 +713,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         ui.set_people_count_text(SharedString::from(format!(
             "{count} people stored locally (off by default)."
         )));
-        ui.set_editor_split_top_h(st.prefs.editor_split_top_h.clamp(180.0, 560.0));
+        ui.set_editor_split_top_h(st.prefs.editor_split_top_h.clamp(112.0, 560.0));
     }
 
     // ── Gallery Left Navigation Rail ──
@@ -696,7 +726,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     ui.set_app_mode(1);
                     if let Ok(mut st) = s.lock() {
                         st.filter.favorites_only = false;
+                        st.filter.format_filter = 0;
+                        st.filter.size_filter = 0;
                         ui.set_gallery_favorites_only(false);
+                        ui.set_gallery_format_filter(0);
+                        ui.set_gallery_size_filter(0);
                         refresh_gallery(&w, &mut st, 0);
                     }
                 }
@@ -710,19 +744,23 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 }
                 2 => {
                     ui.set_app_mode(1);
-                    let enabled = s.lock().ok().is_some_and(|st| st.prefs.people_enabled);
-                    set_status(
-                        &w,
-                        if enabled {
-                            "People DB ready (local only)"
-                        } else {
-                            "People clustering off by default (Settings → AI & Models)"
-                        },
-                    );
+                    if let Ok(mut st) = s.lock() {
+                        let count = st.people_db.people.len();
+                        ui.set_people_count_text(SharedString::from(format!(
+                            "{count} people stored locally ({})",
+                            if st.prefs.people_enabled {
+                                "clustering enabled"
+                            } else {
+                                "off by default"
+                            }
+                        )));
+                        refresh_gallery(&w, &mut st, 0);
+                    }
                 }
                 3 => {
                     ui.set_app_mode(1);
-                    set_status(&w, "Albums — filter/favorite locally");
+                    let tab = ui.get_albums_filter_tab();
+                    ui.invoke_apply_albums_filter(tab);
                 }
                 4 => {
                     ui.set_app_mode(4);
@@ -738,6 +776,34 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     ui.invoke_open_folder();
                 }
                 _ => {}
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_apply_albums_filter(move |tab| {
+            let Some(ui) = w.upgrade() else { return };
+            if let Ok(mut st) = s.lock() {
+                st.filter.favorites_only = tab == 1;
+                st.filter.format_filter = match tab {
+                    2 => 5, // BMP / TIFF / RAW
+                    3 => 2, // PNG
+                    _ => 0,
+                };
+                st.filter.size_filter = if tab == 4 { 3 } else { 0 }; // > 5 MB
+                ui.set_gallery_favorites_only(st.filter.favorites_only);
+                ui.set_gallery_format_filter(st.filter.format_filter);
+                ui.set_gallery_size_filter(st.filter.size_filter);
+                refresh_gallery(&w, &mut st, 0);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        ui.on_open_ai_settings(move || {
+            if let Some(ui) = w.upgrade() {
+                ui.set_settings_tab(5);
+                ui.set_show_settings(true);
             }
         });
     }
@@ -888,6 +954,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             let brush_op = (ui.get_brush_opacity() / 100.0).clamp(0.01, 1.0);
             let brush_flow = (ui.get_brush_flow() / 100.0).clamp(0.01, 1.0);
             let tol = ui.get_editor_wand_tolerance().clamp(2.0, 150.0) as u8;
+            let magic_contig = ui.get_magic_contiguous();
+            let magic_aa = ui.get_magic_anti_alias();
+            let magic_sample_all = ui.get_magic_sample_all();
+            let stamp_pat = ui.get_stamp_pattern();
             let qm = ui.get_editor_quick_mask();
             let zoom = ui.get_zoom_factor();
             let pan_x = ui.get_pan_x();
@@ -995,7 +1065,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     );
                                     set_status(&w, format!("Quick Select: {n} px"));
                                 } else {
-                                    let n = ls.select_magic_wand_op(ux, uy, tol, sel_op);
+                                    let n = ls.select_magic_wand_full(
+                                        ux,
+                                        uy,
+                                        tol,
+                                        magic_contig,
+                                        magic_aa,
+                                        magic_sample_all,
+                                        sel_op,
+                                    );
                                     set_status(&w, format!("Magic Wand selected {n} px (tol {tol})"));
                                 }
                             }
@@ -1037,6 +1115,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     "Red Eye"
                                 } else if sub == 2 {
                                     "Healing Brush"
+                                } else if sub == 3 {
+                                    "Patch / Remove"
                                 } else {
                                     "Spot Heal"
                                 });
@@ -1057,6 +1137,8 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     } else {
                                         ls.spot_heal(ux, uy, (size * 0.5) as u32);
                                     }
+                                } else if sub == 3 {
+                                    ls.multi_pass_inpaint_dab(ux, uy, (size * 0.5).max(4.0) as u32);
                                 } else {
                                     ls.spot_heal(ux, uy, (size * 0.5) as u32);
                                 }
@@ -1071,7 +1153,20 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             } else {
                                 None
                             };
-                            if let Some(ls) = &mut st.layer_stack {
+                            if sub == 3 {
+                                let sampled = st
+                                    .layer_stack
+                                    .as_ref()
+                                    .map(|ls| ls.sample_color(ux, uy))
+                                    .unwrap_or([128, 128, 128, 255]);
+                                st.editor_rt.mixer_reservoir = Some(sampled);
+                                if let Some(ls) = &mut st.layer_stack {
+                                    ls.push_undo("Mixer Brush");
+                                    let mut res = sampled;
+                                    ls.mixer_brush_dab(px, py, size * 0.5, hardness, 0.35, &mut res);
+                                    st.editor_rt.mixer_reservoir = Some(res);
+                                }
+                            } else if let Some(ls) = &mut st.layer_stack {
                                 ls.push_undo(if sub == 1 {
                                     "Pencil"
                                 } else if sub == 2 {
@@ -1100,7 +1195,22 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         8 => {
-                            if let Some((sx, sy)) = st.editor_rt.clone_source {
+                            if sub == 1 {
+                                if let Some(ls) = &mut st.layer_stack {
+                                    ls.push_undo("Pattern Stamp");
+                                    let (fg, bg) = (ls.fg_color, ls.bg_color);
+                                    ls.pattern_stamp_dab(
+                                        px,
+                                        py,
+                                        size * 0.5,
+                                        hardness,
+                                        brush_op,
+                                        stamp_pat,
+                                        fg,
+                                        bg,
+                                    );
+                                }
+                            } else if let Some((sx, sy)) = st.editor_rt.clone_source {
                                 st.editor_rt.clone_offset =
                                     Some((sx as i32 - ux as i32, sy as i32 - uy as i32));
                                 if let Some(ls) = &mut st.layer_stack {
@@ -1116,8 +1226,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         9 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.push_undo("History Brush");
-                                ls.history_brush_dab_ex(px, py, size * 0.5, hardness, 0.85);
+                                ls.push_undo(if sub == 1 {
+                                    "Art History Brush"
+                                } else {
+                                    "History Brush"
+                                });
+                                if sub == 1 {
+                                    ls.art_history_dab(px, py, 4.0, -3.0, size * 0.5, brush_op);
+                                } else {
+                                    ls.history_brush_dab_ex(px, py, size * 0.5, hardness, 0.85);
+                                }
                             }
                         }
                         10 => {
@@ -1140,7 +1258,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 if alt {
                                     ls.history_brush_dab_ex(px, py, size * 0.5, hardness, brush_op / 100.0);
                                 } else if sub == 1 {
-                                    let n = ls.flood_fill_or_erase(ux, uy, tol, [0, 0, 0, 0], true);
+                                    let n = ls.flood_fill_or_erase_ex(
+                                        ux,
+                                        uy,
+                                        tol,
+                                        [0, 0, 0, 0],
+                                        true,
+                                        magic_contig,
+                                        magic_aa,
+                                        magic_sample_all,
+                                    );
                                     set_status(&w, format!("Magic erased {n} px"));
                                 } else if sub == 2 {
                                     let sample = ls.sample_color(ux, uy);
@@ -1179,7 +1306,16 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             {
                                 ls.push_undo("Paint Bucket");
                                 let fg = ls.fg_color;
-                                let n = ls.flood_fill_or_erase(ux, uy, tol, fg, false);
+                                let n = ls.flood_fill_or_erase_ex(
+                                    ux,
+                                    uy,
+                                    tol,
+                                    fg,
+                                    false,
+                                    magic_contig,
+                                    magic_aa,
+                                    magic_sample_all,
+                                );
                                 set_status(&w, format!("Bucket filled {n} px"));
                             } else {
                                 st.editor_rt.drag_line = Some((ux, uy, ux, uy));
@@ -1407,13 +1543,21 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                     } else {
                                         ls.spot_heal(ux, uy, (size * 0.5) as u32);
                                     }
+                                } else if sub == 3 {
+                                    ls.multi_pass_inpaint_dab(ux, uy, (size * 0.5).max(4.0) as u32);
                                 } else {
                                     ls.spot_heal(ux, uy, (size * 0.5) as u32);
                                 }
                             }
                         }
                         7 => {
-                            if let Some(ls) = &mut st.layer_stack {
+                            if sub == 3 {
+                                let mut res = st.editor_rt.mixer_reservoir.unwrap_or([128, 128, 128, 255]);
+                                if let Some(ls) = &mut st.layer_stack {
+                                    ls.mixer_brush_dab(px, py, size * 0.5, hardness, 0.35, &mut res);
+                                }
+                                st.editor_rt.mixer_reservoir = Some(res);
+                            } else if let Some(ls) = &mut st.layer_stack {
                                 let fg = ls.fg_color;
                                 let hard = if sub == 1 { 0.99 } else { hardness };
                                 ls.stroke_segment_ex(
@@ -1433,7 +1577,21 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.editor_rt.last_stroke_px = Some((px, py));
                         }
                         8 => {
-                            if let Some((ox, oy)) = st.editor_rt.clone_offset
+                            if sub == 1 {
+                                if let Some(ls) = &mut st.layer_stack {
+                                    let (fg, bg) = (ls.fg_color, ls.bg_color);
+                                    ls.pattern_stamp_dab(
+                                        px,
+                                        py,
+                                        size * 0.5,
+                                        hardness,
+                                        brush_op,
+                                        stamp_pat,
+                                        fg,
+                                        bg,
+                                    );
+                                }
+                            } else if let Some((ox, oy)) = st.editor_rt.clone_offset
                                 && let Some(ls) = &mut st.layer_stack
                             {
                                 ls.clone_dab(
@@ -1448,15 +1606,19 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                         }
                         9 => {
                             if let Some(ls) = &mut st.layer_stack {
-                                ls.history_brush_segment(
-                                    lx,
-                                    ly,
-                                    px,
-                                    py,
-                                    size * 0.5,
-                                    hardness,
-                                    0.85,
-                                );
+                                if sub == 1 {
+                                    ls.art_history_dab(px, py, px - lx, py - ly, size * 0.5, brush_op);
+                                } else {
+                                    ls.history_brush_segment(
+                                        lx,
+                                        ly,
+                                        px,
+                                        py,
+                                        size * 0.5,
+                                        hardness,
+                                        0.85,
+                                    );
+                                }
                             }
                         }
                         10 if sub == 2 => {
@@ -1498,6 +1660,14 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             if let Some(ls) = &mut st.layer_stack {
                                 ls.tone_dab(px, py, size * 0.5, 0.42, sub == 0, sub == 2);
                             }
+                        }
+                        14 if sub == 1 => {
+                            // Freeform Pen: dragging appends anchors smoothly along pointer
+                            st.editor_rt.pen_pts.push((px, py));
+                        }
+                        14 if sub == 1 => {
+                            // Freeform Pen: dragging appends anchors smoothly along pointer
+                            st.editor_rt.pen_pts.push((px, py));
                         }
                         15 => {
                             let (sx, sy) = st.editor_rt.start_px;
@@ -1644,7 +1814,15 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                             st.editor_rt.selection_cut_started = false;
                             if !was_cut && let Some(ls) = &mut st.layer_stack {
                                 if tool == 3 {
-                                    let n = ls.select_magic_wand_op(ux, uy, tol, sel_op);
+                                    let n = ls.select_magic_wand_full(
+                                        ux,
+                                        uy,
+                                        tol,
+                                        magic_contig,
+                                        magic_aa,
+                                        magic_sample_all,
+                                        sel_op,
+                                    );
                                     set_status(&w, format!("Magic Wand selected {n} px"));
                                 } else {
                                     ls.selection = None;
@@ -1706,6 +1884,10 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                                 ls.push_undo("Gradient Fill");
                                 ls.fill_gradient_ex(sx, sy, px, py, fg, bg, gmode);
                             }
+                        }
+                        14 if sub == 1 => {
+                            // Freeform Pen: dragging appends anchors smoothly along pointer
+                            st.editor_rt.pen_pts.push((px, py));
                         }
                         15 => {
                             if st.editor_rt.text_drag_mode == TextDragMode::CreateBox {
@@ -1784,12 +1966,138 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     // ── Sub-tool & Layers/History Callbacks ──
     {
         let (w, s) = (weak.clone(), Arc::clone(state));
+        ui.on_free_transform_action(move |act| {
+            let Some(ui) = w.upgrade() else { return };
+            let Ok(mut st) = s.lock() else { return };
+            if !ensure_layer_stack(&mut st) {
+                return;
+            }
+            let qm = ui.get_editor_quick_mask();
+            match act {
+                0 => {
+                    // Enter Free Transform (Ctrl+T)
+                    if ui.get_free_transform_active() {
+                        return;
+                    }
+                    let orig = st.layer_stack.as_ref().and_then(|ls| {
+                        ls.layers.get(ls.active_index).map(|l| l.rgba.clone())
+                    });
+                    if let Some(rgba) = orig {
+                        st.editor_rt.ft_orig_rgba = Some(rgba);
+                        ui.set_ft_scale_x(100.0);
+                        ui.set_ft_scale_y(100.0);
+                        ui.set_ft_rot_deg(0.0);
+                        ui.set_free_transform_active(true);
+                        set_status(&w, "Free Transform active · Adjust W/H/Angle or corner handle · Enter commit, Esc cancel");
+                    }
+                }
+                1 => {
+                    // Commit Free Transform
+                    if let Some(orig) = st.editor_rt.ft_orig_rgba.take()
+                        && let Some(ls) = &mut st.layer_stack
+                    {
+                        let final_rgba = ls.layers.get(ls.active_index).map(|l| l.rgba.clone());
+                        if let Some(l) = ls.layers.get_mut(ls.active_index) {
+                            l.rgba = orig;
+                        }
+                        ls.push_undo("Free Transform");
+                        if let (Some(l), Some(fin)) = (ls.layers.get_mut(ls.active_index), final_rgba) {
+                            l.rgba = fin;
+                        }
+                    }
+                    ui.set_free_transform_active(false);
+                    push_layer_composite(&w, &st, qm);
+                    set_status(&w, "Committed Free Transform");
+                }
+                2 => {
+                    // Cancel Free Transform
+                    if let Some(orig) = st.editor_rt.ft_orig_rgba.take()
+                        && let Some(ls) = &mut st.layer_stack
+                        && let Some(l) = ls.layers.get_mut(ls.active_index)
+                    {
+                        l.rgba = orig;
+                    }
+                    ui.set_free_transform_active(false);
+                    push_layer_composite(&w, &st, qm);
+                    set_status(&w, "Cancelled Free Transform");
+                }
+                3..=6 => {
+                    // Live preview (3=Flip H, 4=Flip V, 5=Rot +90, 6=Apply W/H/Angle)
+                    if act == 5 {
+                        let r = (ui.get_ft_rot_deg() + 90.0).rem_euclid(360.0);
+                        ui.set_ft_rot_deg(if r > 180.0 { r - 360.0 } else { r });
+                    }
+                    let sx = if act == 3 { -ui.get_ft_scale_x() } else { ui.get_ft_scale_x() };
+                    let sy = if act == 4 { -ui.get_ft_scale_y() } else { ui.get_ft_scale_y() };
+                    let rot = ui.get_ft_rot_deg();
+                    let st_mut = &mut *st;
+                    if let (Some(orig), Some(ls)) = (
+                        st_mut.editor_rt.ft_orig_rgba.as_deref(),
+                        &mut st_mut.layer_stack,
+                    ) {
+                        let (lw, lh) = (ls.width, ls.height);
+                        let transformed = LayerStack::transform_layer_rgba(
+                            lw,
+                            lh,
+                            orig,
+                            sx.abs(),
+                            sy.abs(),
+                            rot,
+                            sx < 0.0,
+                            sy < 0.0,
+                        );
+                        if let Some(l) = ls.layers.get_mut(ls.active_index) {
+                            l.rgba = transformed;
+                        }
+                    }
+                    push_canvas_preview_only(&w, &st, qm);
+                }
+                _ => {}
+            }
+        });
+    }
+    {
+        let (w, s) = (weak.clone(), Arc::clone(state));
         ui.on_editor_pen_action(move |act| {
             let Ok(mut st) = s.lock() else { return };
             if !ensure_layer_stack(&mut st) {
                 return;
             }
-            let pts = st.editor_rt.pen_pts.clone();
+            let raw_pts = st.editor_rt.pen_pts.clone();
+            let sub = w.upgrade().map_or(0, |u| u.get_editor_sub_tool());
+            let pts = if sub == 2 && raw_pts.len() >= 3 {
+                // Curvature Pen: Catmull-Rom smooth subdivision
+                let mut smooth = Vec::with_capacity(raw_pts.len() * 6);
+                let n = raw_pts.len();
+                for i in 0..n - 1 {
+                    let p0 = raw_pts[i.saturating_sub(1)];
+                    let p1 = raw_pts[i];
+                    let p2 = raw_pts[i + 1];
+                    let p3 = raw_pts[(i + 2).min(n - 1)];
+                    for step in 0..6 {
+                        let t = step as f32 / 6.0;
+                        let t2 = t * t;
+                        let t3 = t2 * t;
+                        let x = 0.5
+                            * ((2.0 * p1.0)
+                                + (-p0.0 + p2.0) * t
+                                + (2.0 * p0.0 - 5.0 * p1.0 + 4.0 * p2.0 - p3.0) * t2
+                                + (-p0.0 + 3.0 * p1.0 - 3.0 * p2.0 + p3.0) * t3);
+                        let y = 0.5
+                            * ((2.0 * p1.1)
+                                + (-p0.1 + p2.1) * t
+                                + (2.0 * p0.1 - 5.0 * p1.1 + 4.0 * p2.1 - p3.1) * t2
+                                + (-p0.1 + 3.0 * p1.1 - 3.0 * p2.1 + p3.1) * t3);
+                        smooth.push((x, y));
+                    }
+                }
+                if let Some(&last) = raw_pts.last() {
+                    smooth.push(last);
+                }
+                smooth
+            } else {
+                raw_pts
+            };
             if act == 2 {
                 st.editor_rt.pen_pts.clear();
                 set_status(&w, "Pen path cleared");
@@ -2110,13 +2418,26 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             }
             match key.as_str() {
                 "commit" => {
+                    let is_mask_mode = matches!(ui.get_editor_sub_tool(), 2 | 3);
                     let is_empty = st
                         .layer_stack
                         .as_ref()
                         .and_then(|ls| ls.layers.get(ls.active_index))
                         .and_then(|l| l.text_data.as_ref())
                         .is_some_and(|td| td.text.trim().is_empty());
-                    if is_empty && let Some(ls) = &mut st.layer_stack {
+                    let mut mask_px = 0_usize;
+                    if is_mask_mode
+                        && !is_empty
+                        && let Some(ls) = &mut st.layer_stack
+                    {
+                        let alpha: Vec<u8> = ls
+                            .layers
+                            .get(ls.active_index)
+                            .map(|l| l.rgba.chunks_exact(4).map(|p| p[3]).collect())
+                            .unwrap_or_default();
+                        mask_px = ls.set_selection_from_alpha(&alpha);
+                        ls.delete_active_layer();
+                    } else if is_empty && let Some(ls) = &mut st.layer_stack {
                         ls.delete_active_layer();
                     }
                     st.editor_rt.text_editing = false;
@@ -2128,9 +2449,11 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                     set_status(
                         &w,
                         if is_empty {
-                            "Discarded empty text layer"
+                            "Discarded empty text layer".to_owned()
+                        } else if is_mask_mode {
+                            format!("Created Type Mask selection ({mask_px} px)")
                         } else {
-                            "Committed text layer"
+                            "Committed text layer".to_owned()
                         },
                     );
                 }
@@ -3111,7 +3434,7 @@ pub fn wire_v180(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         let s = Arc::clone(state);
         ui.on_editor_split_resized(move |h| {
             if let Ok(mut st) = s.lock() {
-                st.prefs.editor_split_top_h = h.clamp(180.0, 560.0);
+                st.prefs.editor_split_top_h = h.clamp(112.0, 560.0);
                 st.prefs.save();
             }
         });

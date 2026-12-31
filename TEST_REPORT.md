@@ -7,24 +7,24 @@
 | Check | Command | Result |
 |---|---|---|
 | Formatting | `cargo +1.98.1-x86_64-pc-windows-gnu fmt --all -- --check` | **PASS** (0 diffs) |
-| Clippy & Workspace Tests | `.\scripts\build-fast.ps1 -Mode check` (`clippy -D warnings` + `cargo test`) | **PASS** — 0 warnings, **61 passed, 0 failed** (`28` app + `26` codec + `7` contracts; `1` ignored 24 MP bench) |
+| Clippy & Workspace Tests | `.\scripts\build-fast.ps1 -Mode check` (`clippy -D warnings` + `cargo test`) | **PASS** — 0 warnings, **62 passed, 0 failed** (`28` app + `27` codec + `7` contracts; `1` ignored 24 MP bench) |
 | 24 MP Tile CoW & Brush Latency Bench | `cargo +1.98.1-x86_64-pc-windows-gnu test -p rustyphotos-codec --release -- --ignored --nocapture` | **PASS** (`bench_p0_after`) |
+| Windows Release Build | `.\scripts\build-fast.ps1 -Mode release` | **PASS** (`D:\rustyphotos-build\release\rustyphotos.exe`) |
+| Windows UI Screenshot QA | Automated `PrintWindow` across `1280×800` & `1024×640` (Viewer, Edit Brush, Wand+Rulers+Grid, Free Transform `Ctrl+T`, Compact Eraser) | **PASS** (all 22 left-dock icons, swatches, Quick Mask, `Compare` & `Save Copy` verified unclipped) |
 
 ### 24 MP Performance & Memory Numbers (`bench_p0_after`)
 - **24 strokes Tile CoW Undo Memory (`64×64` tiles):** `98.04 MB` (down from `~2,197 MB` full-layer copies)
 - **10-segment Brush Stroke Latency @ 24 MP:**
-  - Size `20 px`: `1.67 ms`
-  - Size `80 px`: `5.54 ms`
-  - Size `300 px`: `29.52 ms`
+  - Size `20 px`: `1.70 ms`
+  - Size `80 px`: `6.95 ms`
+  - Size `300 px`: `30.96 ms`
 
-## 2. Completed Architecture & Feature Scope (Steps 1–5)
-- **Part E0 Patch:** Applied and verified on Windows (Type tool letter keys, focus recovery, `Ctrl + / - / 0 / 1`, checkerboard transparency, `Esc` closes Rename, fast plain-bottom-layer compositing).
-- **P0 Fixes & Brush Engine:** Full-resolution `6000×4000` editing with `<=2560px` display proxy, `64×64` tile copy-on-write undo, and per-stroke coverage buffer with separate Opacity & Flow.
-- **Type Engine (`parley` + `skrifa` + `tiny-skia`):** Point & area text box with 8 handles + rotation, `Ctrl+A` select-all, `Ctrl+Enter` commit, `Esc` cancel, English & Bangla complex shaping, 16 Warps, Character/Paragraph panels, **Vector (display-resolution crisp)** vs **Raster (presets + Custom %)** dropdown, `.rpx` roundtrip.
-- **Part A & E UI/UX:** 4-way Move icon, non-sticky Undo/Redo, `Revert All` vs `Reset Adj.`, `Flatten` label, layer thumbnails, Edit header Info/Settings/Theme controls, single right-side fullscreen button with outward/inward corner icons, solid opaque popovers, 24×24 Photoshop-silhouette SVG icons + flyout variant icons.
-- **Batch B–G Tools:** Marquee (Rect, Ellipse, Single Row, Single Column), Lasso (Freehand, Polygonal, Magnetic edge-snap) + `Shift` Add / `Ctrl` Subtract + `+`/`−` cursor badge + grab-drag-cut, Magic Wand + Quick Selection, Spot Heal / Red Eye / Healing Brush, Brush / Pencil / Color Replace, Clone Stamp, History Brush, Eraser / Magic Eraser (soft AA) / Background Eraser (`Alt` = erase to history), 5 Gradient modes + Paint Bucket, Blur / Sharpen / Smudge, Dodge / Burn / Sponge, Pen, Shapes + Pathfinder, Frame (`K`), `Alt+Drag` Move duplicate, `0–9`/`Shift+0–9` Opacity/Flow, `Ctrl+J`/`Ctrl+Shift+J`/`Ctrl+I`/`Ctrl+Shift+U`.
+## 2. Architecture, Tools & Part A–E Completion
+- **Sharper Original Photoshop-Silhouette SVG Icons (`icons.slint`):** Rebuilt `brush`, `pencil`, `pen` (split fountain nib), `heal`, `patch`, `stamp`, `pattern-stamp`, `history`, `art-history`, `eraser`, `bg-eraser`, `blur`, `sharpen`, `smudge`, `tone`, `burn`, `sponge`, `select-move`, `lasso`, `poly-lasso`, `mag-lasso`, `quick-select`, `path-select`, `direct-select`, `frame`, `rotate-view`, and `quick-mask` using 100% original 24×24 vector geometry.
+- **Complete 22-Slot Left Dock & Options Bar (`editor_bar.slint` + `TOOLS.md`):** Added missing `Frame (K)` and `Rotate View (R)` tiles, `has-sub` flyout indicators on all grouped slots, hover tooltips on swatches/Swap/Default/Flatten, Eraser Hardness, and Magic Wand / Magic Eraser / Paint Bucket `Contiguous`, `Anti-alias`, and `Sample All` checkboxes.
+- **Free Transform (`Ctrl+T`), Rulers (`Ctrl+R`), Grid (`Ctrl+'`), & Sub-Tools (`layers.rs` + `v180_handlers.rs`):** Added live bilinear Free Transform (`W%`, `H%`, `Angle°`, corner drag handle, Flip H/V, +90°, `Enter`/`Esc`), `Pattern Stamp`, `Art History`, `Mixer Brush`, `Patch/Remove`, `Freeform` & `Curvature Pen`, `Horizontal/Vertical Type Mask` selection generation, Crop/Undo/Revert dimension sync, People & Albums live Gallery strips, and right-dock splitter sizing so `Layers`, `Compare`, and `Save Copy` never clip at `1024×640`.
+- **P0 & Type Engine:** Full-resolution `6000×4000` editing with `<=2560px` display proxy, `64×64` tile copy-on-write undo, `parley` + `skrifa` + `tiny-skia` English/Bangla Type Engine with Vector vs Raster modes and `.rpx` editable text roundtrip.
 
-## 3. Manual Windows Checks (Awaiting User Sign-off)
-- Subjective feel of Magnetic Lasso edge snapping and Healing Brush on real photos.
-- Windows Ink stylus pressure curve on a physical pen tablet.
-- Visual review of final `1.9.3` exe before merging `feat/v1.9.3-upgrade` into `main` or publishing a GitHub release.
+## 3. Manual Checks Remaining
+- Subjective stylus pressure curve on a physical Windows Ink tablet.
+- Live GitHub updater check against a published `1.9.3` release tag if you decide to publish binaries.
