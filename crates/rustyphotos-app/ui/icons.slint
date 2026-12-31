@@ -41,7 +41,7 @@ export component VectorIcon inherits Rectangle {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
-        commands: "M3 12C3 7.02944 7.02944 3 12 3C13.8401 3 15.5512 3.55223 16.9767 4.5H12C7.85786 4.5 4.5 7.85786 4.5 12C4.5 16.1421 7.85786 19.5 12 19.5V18H18.7083C17.0604 19.8412 14.6655 21 12 21C7.02944 21 3 16.9706 3 12ZM18.225 5.5H12V7H19.4845C19.1196 6.45499 18.6969 5.95205 18.225 5.5ZM12 8H20.0645C20.3018 8.47748 20.4979 8.97903 20.6482 9.5H12V8ZM20.8756 10.5H12V12H21C21 11.4889 20.9574 10.9878 20.8756 10.5ZM12 13H20.9451C20.8882 13.5143 20.788 14.0155 20.6482 14.5H12V13ZM20.2941 15.5H12V17H19.4845C19.7994 16.5295 20.0712 16.0276 20.2941 15.5Z";
+        commands: "M12 2.8 C12 2.8 5.5 10.2 5.5 15 A6.5 6.5 0 0 0 18.5 15 C18.5 10.2 12 2.8 12 2.8 Z M12 5.6 C13.9 8.1 16.7 12.2 16.7 15 A4.7 4.7 0 0 1 7.3 15 C7.3 12.2 10.1 8.1 12 5.6 Z";
     }
     if kind == "bolt" : Path {
         width: parent.width; height: parent.height;
@@ -58,8 +58,20 @@ export component VectorIcon inherits Rectangle {
     if kind == "brush" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-        fill: root.icon-color; stroke-width: 0px;
-        commands: "M5.75 2C5.33579 2 5 2.33579 5 2.75V14.2505C5 15.4932 6.00736 16.5005 7.25 16.5005H9.49976V19.5C9.49976 20.8807 10.619 22 11.9998 22C13.3805 22 14.4998 20.8807 14.4998 19.5V16.5005H16.75C17.9926 16.5005 19 15.4932 19 14.2505V2.75C19 2.33579 18.6642 2 18.25 2H5.75ZM6.5 11.0003V3.5H12.4998V5.25154C12.4998 5.66576 12.8355 6.00154 13.2498 6.00154C13.664 6.00154 13.9998 5.66576 13.9998 5.25154V3.5H14.9998V6.25112C14.9998 6.66534 15.3355 7.00112 15.7498 7.00112C16.164 7.00112 16.4998 6.66534 16.4998 6.25112V3.5H17.5V11.0003H6.5ZM6.5 14.2505V12.5003H17.5V14.2505C17.5 14.6647 17.1642 15.0005 16.75 15.0005H13.7498C13.3355 15.0005 12.9998 15.3363 12.9998 15.7505V19.5C12.9998 20.0523 12.552 20.5 11.9998 20.5C11.4475 20.5 10.9998 20.0523 10.9998 19.5V15.7505C10.9998 15.3363 10.664 15.0005 10.2498 15.0005H7.25C6.83579 15.0005 6.5 14.6647 6.5 14.2505Z";
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M19.8 3.2 C20.6 4.0 20.6 5.2 19.8 6.0 L11.8 14.0 L9.2 11.4 L17.2 3.4 C18.0 2.6 19.2 2.6 19.8 3.2 Z M9.2 11.4 C7.1 11.7 5.5 13.3 5.2 15.6 C5.0 17.2 4.1 18.4 3.0 19.3 C5.0 19.8 7.6 19.4 9.5 17.5 C10.6 16.4 11.4 15.2 11.8 14.0 M11.4 10.2 L13.4 12.2";
+    }
+    if kind == "pencil" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M16.8 3.8 L20.2 7.2 L8.8 18.6 L4.0 20.0 L5.4 15.2 Z M14.4 6.2 L17.8 9.6 M5.8 14.8 L9.2 18.2";
+    }
+    if kind == "mixer-brush" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.7px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M19.5 3.5 L11.5 11.5 L9.0 9.0 L17.0 2.5 Z M9.0 9.0 C6.8 9.5 5.4 11.2 5.2 13.3 C5.0 14.6 4.0 15.8 3.0 16.6 C5.0 17.0 7.4 16.6 9.2 14.8 C10.2 13.8 11.0 12.6 11.5 11.5 M18.5 14.5 C18.5 14.5 21.0 17.6 21.0 19.2 A2.5 2.5 0 0 1 16.0 19.2 C16.0 17.6 18.5 14.5 18.5 14.5 Z";
     }
     if kind == "check" : Path {
         width: parent.width; height: parent.height;
@@ -169,7 +181,7 @@ export component VectorIcon inherits Rectangle {
         fill: root.icon-color; stroke-width: 0px;
         commands: "M13.5 16C13.9142 16 14.25 16.3358 14.25 16.75C14.25 17.1642 13.9142 17.5 13.5 17.5H10.5C10.0858 17.5 9.75 17.1642 9.75 16.75C9.75 16.3358 10.0858 16 10.5 16H13.5ZM16.5 11C16.9142 11 17.25 11.3358 17.25 11.75C17.25 12.1642 16.9142 12.5 16.5 12.5H7.5C7.08579 12.5 6.75 12.1642 6.75 11.75C6.75 11.3358 7.08579 11 7.5 11H16.5ZM19.5 6C19.9142 6 20.25 6.33579 20.25 6.75C20.25 7.16421 19.9142 7.5 19.5 7.5H4.5C4.08579 7.5 3.75 7.16421 3.75 6.75C3.75 6.33579 4.08579 6 4.5 6H19.5Z";
     }
-    if kind == "exit-fullscreen" : Path {
+    if kind == "exit-fullscreen" || kind == "fullscreen-exit" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
@@ -205,7 +217,7 @@ export component VectorIcon inherits Rectangle {
         fill: root.icon-color; stroke-width: 0px;
         commands: "M3.5 6.25V8H8.12868C8.32759 8 8.51836 7.92098 8.65901 7.78033L10.1893 6.25L8.65901 4.71967C8.51836 4.57902 8.32759 4.5 8.12868 4.5H5.25C4.2835 4.5 3.5 5.2835 3.5 6.25ZM2 6.25C2 4.45507 3.45507 3 5.25 3H8.12868C8.72542 3 9.29771 3.23705 9.71967 3.65901L11.5607 5.5H18.75C20.5449 5.5 22 6.95507 22 8.75V17.75C22 19.5449 20.5449 21 18.75 21H5.25C3.45507 21 2 19.5449 2 17.75V6.25ZM3.5 9.5V17.75C3.5 18.7165 4.2835 19.5 5.25 19.5H18.75C19.7165 19.5 20.5 18.7165 20.5 17.75V8.75C20.5 7.7835 19.7165 7 18.75 7H11.5607L9.71967 8.84099C9.29771 9.26295 8.72542 9.5 8.12868 9.5H3.5Z";
     }
-    if kind == "fullscreen" : Path {
+    if kind == "fullscreen" || kind == "fullscreen-enter" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
@@ -238,8 +250,20 @@ export component VectorIcon inherits Rectangle {
     if kind == "heal" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-        fill: root.icon-color; stroke-width: 0px;
-        commands: "M12.7198 16.2198C13.0127 15.9269 13.4875 15.9269 13.7803 16.2198C14.0732 16.5126 14.0732 16.9874 13.7803 17.2803L10.2803 20.7803C9.98746 21.0732 9.51269 21.0732 9.21979 20.7803C8.9269 20.4874 8.9269 20.0126 9.21979 19.7198L12.7198 16.2198ZM5.21979 17.7198C5.51269 17.4269 5.98745 17.4269 6.28034 17.7198C6.57319 18.0126 6.5732 18.4874 6.28034 18.7803L4.78034 20.2803C4.48746 20.5732 4.01269 20.5732 3.71979 20.2803C3.4269 19.9874 3.4269 19.5126 3.71979 19.2198L5.21979 17.7198ZM19.0518 11.3633C19.1542 10.8792 19.8459 10.8792 19.9483 11.3633L20.1036 12.1397C20.2811 13.0262 20.9739 13.72 21.8604 13.8975L22.6368 14.0518C23.1063 14.1509 23.1205 14.8035 22.6798 14.9366L21.8604 15.1006C20.9739 15.2781 20.2811 15.9719 20.1036 16.8584L19.9483 17.6338L19.9268 17.6953C19.7896 18.0876 19.2656 18.0918 19.0948 17.7598L19.0665 17.6797L18.8995 16.8545C18.7203 15.9702 18.0275 15.2786 17.1426 15.1016L16.3633 14.9463C15.8941 14.8472 15.8794 14.1951 16.3194 14.0616L17.1387 13.8975C18.0255 13.7201 18.719 13.0264 18.8966 12.1397L19.0518 11.3633ZM10.7198 12.2198C11.0127 11.9269 11.4875 11.9269 11.7803 12.2198C12.0732 12.5126 12.0732 12.9874 11.7803 13.2803L8.28034 16.7803C7.98746 17.0732 7.51269 17.0732 7.21979 16.7803C6.9269 16.4874 6.9269 16.0126 7.21979 15.7198L10.7198 12.2198ZM7.21979 9.71976C7.51269 9.42688 7.98745 9.42687 8.28034 9.71976C8.57319 10.0126 8.5732 10.4874 8.28034 10.7803L4.28034 14.7803C3.98746 15.0732 3.51269 15.0732 3.21979 14.7803C2.9269 14.4874 2.9269 14.0126 3.21979 13.7198L7.21979 9.71976ZM13.796 1.57034C13.9571 0.809929 15.0431 0.809924 15.2042 1.57034L15.4473 2.79007C15.7262 4.18361 16.8165 5.27392 18.21 5.55276L19.4288 5.79593C20.167 5.95141 20.1897 6.97729 19.4971 7.18655L18.21 7.44437C16.8166 7.72313 15.7263 8.81264 15.4473 10.2061L15.2042 11.4248L15.171 11.5205C14.9557 12.1375 14.1319 12.145 13.8633 11.6231L13.8184 11.4971L13.5557 10.1992C13.2741 8.80953 12.1864 7.72357 10.796 7.44534L9.57135 7.2012C8.8337 7.0456 8.81032 6.02035 9.50202 5.81058L10.7901 5.55276C12.1837 5.27397 13.273 4.18373 13.5518 2.79007L13.796 1.57034Z";
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M15.2 4.2 L19.8 8.8 A2.6 2.6 0 0 1 19.8 12.4 L12.4 19.8 A2.6 2.6 0 0 1 8.8 19.8 L4.2 15.2 A2.6 2.6 0 0 1 4.2 11.6 L11.6 4.2 A2.6 2.6 0 0 1 15.2 4.2 Z M8.5 8.5 L15.5 15.5 M10.2 13.8 H10.4 M13.8 10.2 H14.0 M12.0 12.0 H12.2 M4.5 5.2 A1.5 1.5 0 1 0 7.5 5.2 A1.5 1.5 0 1 0 4.5 5.2";
+    }
+    if kind == "patch" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.7px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M6 6 H18 V18 H6 Z M4 9 H6 M4 15 H6 M18 9 H20 M18 15 H20 M9 4 V6 M15 4 V6 M9 18 V20 M15 18 V20";
+    }
+    if kind == "remove" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M15 4 L20 9 L11 18 L6 13 Z M3 20 H21 M6 5 V8 M4.5 6.5 H7.5";
     }
     if kind == "heart" : Path {
         width: parent.width; height: parent.height;
@@ -250,8 +274,14 @@ export component VectorIcon inherits Rectangle {
     if kind == "history" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-        fill: root.icon-color; stroke-width: 0px;
-        commands: "M12 4.5C16.1421 4.5 19.5 7.85786 19.5 12C19.5 16.1421 16.1421 19.5 12 19.5C7.85786 19.5 4.5 16.1421 4.5 12C4.5 11.6236 4.52772 11.2538 4.58123 10.8923C4.64845 10.4382 4.31609 10 3.85708 10C3.48623 10 3.161 10.2562 3.10471 10.6228C3.03576 11.0718 3 11.5317 3 12C3 16.9706 7.02944 21 12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C9.69494 3 7.59227 3.86656 6 5.29168V4.25C6 3.83579 5.66421 3.5 5.25 3.5C4.83579 3.5 4.5 3.83579 4.5 4.25V7.25C4.5 7.66421 4.83579 8 5.25 8H8.25C8.66421 8 9 7.66421 9 7.25C9 6.83579 8.66421 6.5 8.25 6.5H6.90093C8.23907 5.25883 10.0309 4.5 12 4.5ZM12.5 7.75C12.5 7.33579 12.1642 7 11.75 7C11.3358 7 11 7.33579 11 7.75V12.25C11 12.6642 11.3358 13 11.75 13H14.75C15.1642 13 15.5 12.6642 15.5 12.25C15.5 11.8358 15.1642 11.5 14.75 11.5H12.5V7.75Z";
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.5 8.5 A7.5 7.5 0 1 1 6.5 17 M4.5 4.2 V8.5 H8.8 M17.5 6.0 L11.5 12.2 C9.8 12.5 8.6 13.8 8.3 15.5 C8.1 16.5 7.4 17.4 6.6 18.0 C8.2 18.4 10.2 18.0 11.6 16.6 C12.4 15.8 13.0 14.8 13.3 13.8 L19.3 7.8 Z";
+    }
+    if kind == "art-history" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.5 8.5 A7.5 7.5 0 1 1 6.5 17 M4.5 4.2 V8.5 H8.8 M9.5 14.5 C10.8 11.5 14.8 11.5 14.2 14.5 C13.6 17.0 16.8 17.2 18.0 14.0";
     }
     if kind == "image" : Path {
         width: parent.width; height: parent.height;
@@ -274,8 +304,50 @@ export component VectorIcon inherits Rectangle {
     if kind == "lasso" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.85px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.5 10.0 C4.0 5.8 8.2 3.4 13.5 4.0 C18.8 4.6 20.8 8.2 19.2 11.8 C17.6 15.4 12.8 16.4 9.2 15.2 C6.2 14.2 4.8 12.2 4.5 10.0 Z M11.2 15.5 C10.4 17.6 11.2 20.2 14.2 20.6 M9.6 16.8 A1.4 1.4 0 1 0 12.4 16.8 A1.4 1.4 0 1 0 9.6 16.8";
+    }
+    if kind == "poly-lasso" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4 11 L10 4 L20 7 L17 15 L9 15 Z M11 15 L14 20 M16 14 H18 V16 H16 Z";
+    }
+    if kind == "mag-lasso" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.5 9.5 C4.5 5.5 9 4 13 4.5 C16.5 5 18 7.5 16.5 10.5 C15 13 11.5 14 9 13.5 C6 12.8 4.5 11.2 4.5 9.5 Z M13.5 15 V18.2 A2.8 2.8 0 0 0 19.1 18.2 V15 M13.5 16.2 H15.2 M17.4 16.2 H19.1";
+    }
+    if kind == "quick-select" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M19 4 L12 11 L10 9 L17 2 Z M10 9 C7.5 9.5 6 11.2 5.5 14 C7.8 13.8 9.6 12.8 10.5 11 M4 8 A7 7 0 0 1 11 3 M15 17 A5 5 0 0 1 8 19 M18 11 A6 6 0 0 1 19 15";
+    }
+    if kind == "frame" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M3.5 5.0 H20.5 V19.0 H3.5 Z M3.5 5.0 L20.5 19.0 M20.5 5.0 L3.5 19.0";
+    }
+    if kind == "rotate-view" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.7px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M19.5 12.5 A7.5 7.5 0 1 1 16.5 6.0 M16.5 3.2 V6.2 H13.5 M9.0 9.0 H15.0 V15.0 H9.0 Z";
+    }
+    if kind == "bg-eraser" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14.5 3.5 L19.8 8.8 L11.5 17.1 L6.2 11.8 Z M9.5 8.5 L14.8 13.8 M16.5 16.0 L20.5 20.0 M20.5 16.0 L16.5 20.0";
+    }
+    if kind == "quick-mask" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
-        commands: "M9.70276 2.2653C10.4411 2.09168 11.2103 2 12 2C12.7897 2 13.5589 2.09168 14.2972 2.2653C14.7005 2.36011 14.9505 2.76385 14.8557 3.16706C14.7608 3.57028 14.3571 3.82029 13.9539 3.72547C13.3273 3.57812 12.6732 3.5 12 3.5C11.3268 3.5 10.6727 3.57812 10.0461 3.72547C9.6429 3.82029 9.23917 3.57028 9.14435 3.16706C9.04953 2.76385 9.29954 2.36011 9.70276 2.2653ZM7.77348 3.73572C7.9916 4.08785 7.88296 4.55013 7.53082 4.76825C6.4101 5.46245 5.46245 6.4101 4.76825 7.53082C4.55013 7.88296 4.08785 7.9916 3.73572 7.77348C3.38359 7.55536 3.27495 7.09308 3.49307 6.74095C4.30936 5.42312 5.42312 4.30936 6.74095 3.49307C7.09308 3.27495 7.55536 3.38359 7.77348 3.73572ZM16.2265 3.73572C16.4446 3.38359 16.9069 3.27495 17.2591 3.49307C18.5769 4.30936 19.6906 5.42312 20.5069 6.74095C20.7251 7.09308 20.6164 7.55536 20.2643 7.77348C19.9121 7.9916 19.4499 7.88296 19.2318 7.53082C18.5375 6.4101 17.5899 5.46245 16.4692 4.76825C16.117 4.55013 16.0084 4.08785 16.2265 3.73572ZM3.16706 9.14435C3.57028 9.23916 3.82029 9.6429 3.72547 10.0461C3.57812 10.6727 3.5 11.3268 3.5 12C3.5 12.6732 3.57812 13.3273 3.72547 13.9539C3.82029 14.3571 3.57028 14.7608 3.16706 14.8556C2.76385 14.9505 2.36011 14.7005 2.2653 14.2972C2.09168 13.5589 2 12.7897 2 12C2 11.2103 2.09168 10.4411 2.2653 9.70276C2.36011 9.29954 2.76385 9.04953 3.16706 9.14435ZM20.8329 9.14435C21.2362 9.04953 21.6399 9.29954 21.7347 9.70276C21.9083 10.4411 22 11.2103 22 12C22 12.7897 21.9083 13.5589 21.7347 14.2972C21.6399 14.7005 21.2362 14.9505 20.8329 14.8557C20.4297 14.7608 20.1797 14.3571 20.2745 13.9539C20.4219 13.3273 20.5 12.6732 20.5 12C20.5 11.3268 20.4219 10.6727 20.2745 10.0461C20.1797 9.6429 20.4297 9.23917 20.8329 9.14435ZM3.73572 16.2265C4.08785 16.0084 4.55013 16.117 4.76825 16.4692C5.46245 17.5899 6.4101 18.5375 7.53082 19.2317C7.88296 19.4499 7.9916 19.9121 7.77348 20.2643C7.55536 20.6164 7.09308 20.7251 6.74095 20.5069C5.42312 19.6906 4.30936 18.5769 3.49307 17.2591C3.27495 16.9069 3.38359 16.4446 3.73572 16.2265ZM20.4209 17.0854C20.6061 16.7149 20.456 16.2644 20.0855 16.0792C19.7151 15.894 19.2646 16.0445 19.0792 16.4146L19.077 16.4189L19.0619 16.4476C19.0476 16.4745 19.0248 16.5164 18.9934 16.5713C18.9307 16.6811 18.8342 16.842 18.7041 17.0371C18.479 17.3747 18.1568 17.8093 17.739 18.2559C16.5692 17.1833 14.983 16.25 12.9996 16.25C10.6523 16.25 9.00972 17.4532 9.00977 19.125C9.00981 20.7969 10.6524 22 12.9999 22C14.9406 22 16.4943 21.2505 17.6572 20.3545C18.0913 20.8865 18.4294 21.4057 18.667 21.8098C18.803 22.0411 18.9048 22.2326 18.9716 22.3642C19.0051 22.4299 19.0297 22.4805 19.0454 22.5135L19.0622 22.5494L19.066 22.5577C19.2358 22.935 19.6791 23.1037 20.0568 22.9344C20.4348 22.7649 20.6038 22.3211 20.4344 21.9432C20.3468 21.7602 20.4338 21.942 20.4338 21.942L20.4331 21.9403L20.4309 21.9356L20.424 21.9205C20.4182 21.9079 20.4101 21.8905 20.3996 21.8686C20.3787 21.8246 20.3484 21.7625 20.3089 21.6847C20.2299 21.5291 20.1134 21.3104 19.9601 21.0496C19.6855 20.5826 19.2886 19.9735 18.7712 19.3475C19.2879 18.8049 19.681 18.2759 19.9522 17.8692C20.1034 17.6423 20.2179 17.4518 20.2958 17.3155C20.3347 17.2473 20.3646 17.1925 20.3855 17.1535C20.3959 17.134 20.404 17.1183 20.4099 17.1069L20.4171 17.0929L20.4194 17.0883L20.4209 17.0854ZM12.9996 17.75C14.4326 17.75 15.6436 18.402 16.6155 19.262C15.6656 19.9627 14.4615 20.5 12.9999 20.5C11.0273 20.5 10.5098 19.5782 10.5098 19.125C10.5098 18.6718 11.0272 17.75 12.9996 17.75Z";
+        commands: "M4 4 H20 V20 H4 Z M12 7.5 A4.5 4.5 0 1 0 12 16.5 A4.5 4.5 0 1 0 12 7.5 Z";
     }
     if kind == "layers" : Path {
         width: parent.width; height: parent.height;
@@ -341,7 +413,13 @@ export component VectorIcon inherits Rectangle {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
-        commands: "M9.25 2C9.66421 2 10 2.33579 10 2.75V5.25C10 5.66421 9.66421 6 9.25 6C8.83579 6 8.5 5.66421 8.5 5.25V2.75C8.5 2.33579 8.83579 2 9.25 2ZM4.46965 3.96981C4.76253 3.67691 5.23741 3.67689 5.53031 3.96977L7.28031 5.71965C7.57322 6.01253 7.57323 6.48741 7.28035 6.78031C6.98747 7.07322 6.51259 7.07323 6.21969 6.78035L4.46969 5.03047C4.17678 4.73759 4.17677 4.26271 4.46965 3.96981ZM14.0303 3.96979C14.3232 4.26269 14.3232 4.73756 14.0303 5.03045L12.2803 6.78045C11.9874 7.07335 11.5126 7.07335 11.2197 6.78045C10.9268 6.48756 10.9268 6.01269 11.2197 5.71979L12.9697 3.96979C13.2626 3.6769 13.7374 3.6769 14.0303 3.96979ZM2.5 8.75C2.5 8.33579 2.83579 8 3.25 8H5.75C6.16421 8 6.5 8.33579 6.5 8.75C6.5 9.16421 6.16421 9.5 5.75 9.5H3.25C2.83579 9.5 2.5 9.16421 2.5 8.75ZM10.6773 8.48562C9.82176 7.75227 8.5 8.36019 8.5 9.48706V20.7608C8.5 21.9715 9.99462 22.5426 10.8019 21.6403L13.4165 18.7181C13.6918 18.4104 14.0801 18.2274 14.4927 18.2109L18.3327 18.0573C19.5304 18.0094 20.0484 16.518 19.1384 15.7379L10.6773 8.48562ZM10 20.287V9.88067L17.8123 16.5769L14.4327 16.7121C13.6146 16.7448 12.8446 17.1077 12.2986 17.7179L10 20.287Z";
+        commands: "M7.5 3.2 L18.5 13.4 L12.8 14.0 L15.5 19.8 L13.4 20.8 L10.6 15.0 L7.5 17.8 Z";
+    }
+    if kind == "direct-select" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-join: round;
+        commands: "M7.5 3.2 L18.5 13.4 L12.8 14.0 L15.5 19.8 L13.4 20.8 L10.6 15.0 L7.5 17.8 Z";
     }
     if kind == "pause" : Path {
         width: parent.width; height: parent.height;
@@ -352,8 +430,8 @@ export component VectorIcon inherits Rectangle {
     if kind == "pen" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-        fill: root.icon-color; stroke-width: 0px;
-        commands: "M20.9519 3.04712C19.5543 1.6496 17.2885 1.64967 15.8911 3.04727L3.94103 14.9987C3.5347 15.4051 3.2491 15.9162 3.116 16.4753L2.02041 21.0767C1.96009 21.3301 2.03552 21.5966 2.21968 21.7808C2.40385 21.9649 2.67037 22.0404 2.92373 21.98L7.52498 20.8845C8.08418 20.7514 8.59546 20.4656 9.00191 20.0591L18.9995 10.0604C19.6777 10.7442 19.676 11.8484 18.9943 12.5301L17.2109 14.3135C16.918 14.6064 16.918 15.0812 17.2109 15.3741C17.5038 15.667 17.9786 15.667 18.2715 15.3741L20.055 13.5907C21.3224 12.3233 21.3242 10.2693 20.0601 8.99967L20.952 8.10763C22.3493 6.71015 22.3493 4.44453 20.9519 3.04712ZM16.9518 4.10787C17.7634 3.29611 19.0795 3.29607 19.8912 4.10778C20.7028 4.91942 20.7029 6.23534 19.8913 7.04704L7.94119 18.9985C7.73104 19.2087 7.46668 19.3564 7.17755 19.4253L3.76191 20.2385L4.57521 16.8227C4.64402 16.5337 4.79168 16.2694 5.00175 16.0593L16.9518 4.10787Z";
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M12 2.5 L18.0 11.2 L15.8 17.2 H8.2 L6.0 11.2 Z M8.2 17.2 H15.8 V20.5 H8.2 Z M12 2.5 V10.5 M11.0 11.5 A1.0 1.0 0 1 0 13.0 11.5 A1.0 1.0 0 1 0 11.0 11.5";
     }
     if kind == "people" : Path {
         width: parent.width; height: parent.height;
@@ -439,11 +517,11 @@ export component VectorIcon inherits Rectangle {
         fill: root.icon-color; stroke-width: 0px;
         commands: "M16.1017 17.1624C14.717 18.3101 12.9391 19 11 19C6.58172 19 3 15.4183 3 11C3 6.58172 6.58172 3 11 3C15.4183 3 19 6.58172 19 11C19 12.9391 18.3101 14.717 17.1624 16.1018L21.7803 20.7197C22.0732 21.0126 22.0732 21.4874 21.7803 21.7803C21.4874 22.0732 21.0125 22.0732 20.7196 21.7803L16.1017 17.1624ZM17.5 11C17.5 7.41015 14.5899 4.5 11 4.5C7.41015 4.5 4.5 7.41015 4.5 11C4.5 14.5899 7.41015 17.5 11 17.5C14.5899 17.5 17.5 14.5899 17.5 11Z";
     }
-    if kind == "select-move" : Path {
+    if kind == "select-move" || kind == "move" : Path {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
-        commands: "M5.5 3.48325C5.5 2.23498 6.93571 1.53286 7.92098 2.29927L21.4353 12.8116C22.5626 13.6885 21.9425 15.4956 20.5143 15.4956H13.6619C13.1574 15.4956 12.6806 15.7264 12.3676 16.1222L8.17661 21.4224C7.2945 22.538 5.5 21.9142 5.5 20.492L5.5 3.48325ZM20.5143 13.9956L7 3.48325L7 20.492L11.191 15.1918C11.7884 14.4363 12.6987 13.9956 13.6619 13.9956H20.5143Z";
+        commands: "M12 2 L15.2 5.8 H13.0 V11.0 H18.2 V8.8 L22 12 L18.2 15.2 V13.0 H13.0 V18.2 H15.2 L12 22 L8.8 18.2 H11.0 V13.0 H5.8 V15.2 L2 12 L5.8 8.8 V11.0 H11.0 V5.8 H8.8 Z";
     }
     if kind == "settings" : Path {
         width: parent.width; height: parent.height;
@@ -485,7 +563,13 @@ export component VectorIcon inherits Rectangle {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
-        commands: "M4.5 2.75C4.5 2.33579 4.16421 2 3.75 2C3.33579 2 3 2.33579 3 2.75V6.25C3 7.2165 3.7835 8 4.75 8H5.01506L9.05072 16.9681C9.25503 17.4222 9.63811 17.759 10.0949 17.9108C10.027 18.262 10 18.6334 10 19C10 19.6711 10.0908 20.3658 10.3633 20.9213C10.6549 21.5158 11.1927 22 12 22C12.8073 22 13.3451 21.5158 13.6367 20.9213C13.9092 20.3658 14 19.6711 14 19C14 18.6334 13.973 18.262 13.9051 17.9108C14.3619 17.759 14.745 17.4222 14.9493 16.9681L18.9849 8H19.25C20.2165 8 21 7.2165 21 6.25V2.75C21 2.33579 20.6642 2 20.25 2C19.8358 2 19.5 2.33579 19.5 2.75V6.25C19.5 6.38807 19.3881 6.5 19.25 6.5H18.5171C18.506 6.49975 18.4949 6.49975 18.4838 6.5H5.51619C5.50513 6.49975 5.49404 6.49975 5.48294 6.5H4.75C4.61193 6.5 4.5 6.38807 4.5 6.25V2.75ZM6.65994 8H17.3401L13.5814 16.3526C13.541 16.4423 13.4518 16.5 13.3534 16.5H10.6466C10.5482 16.5 10.459 16.4423 10.4186 16.3526L6.65994 8ZM11.6133 18H12.3867C12.4582 18.2558 12.5 18.5937 12.5 19C12.5 19.5715 12.417 20.0019 12.29 20.2607C12.1822 20.4805 12.095 20.5 12 20.5C11.905 20.5 11.8178 20.4805 11.71 20.2607C11.583 20.0019 11.5 19.5715 11.5 19C11.5 18.5937 11.5418 18.2558 11.6133 18Z";
+        commands: "M12 2.8 C9.6 2.8 8.2 4.3 8.2 6.3 C8.2 7.8 9.0 9.0 10.1 9.8 L10.1 12.2 C10.1 13.0 8.8 13.8 6.8 14.3 L4.6 14.9 C3.8 15.2 3.4 15.9 3.4 16.8 V18.5 H20.6 V16.8 C20.6 15.9 20.2 15.2 19.4 14.9 L17.2 14.3 C15.2 13.8 13.9 13.0 13.9 12.2 V9.8 C15.0 9.0 15.8 7.8 15.8 6.3 C15.8 4.3 14.4 2.8 12 2.8 Z M4.0 19.8 H20.0 V21.4 H4.0 Z";
+    }
+    if kind == "pattern-stamp" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: root.icon-color; stroke-width: 0px;
+        commands: "M12 2.8 C9.6 2.8 8.2 4.3 8.2 6.3 C8.2 7.8 9.0 9.0 10.1 9.8 L10.1 12.2 C10.1 13.0 8.8 13.8 6.8 14.3 L4.6 14.9 C3.8 15.2 3.4 15.9 3.4 16.8 V18.2 H20.6 V16.8 C20.6 15.9 20.2 15.2 19.4 14.9 L17.2 14.3 C15.2 13.8 13.9 13.0 13.9 12.2 V9.8 C15.0 9.0 15.8 7.8 15.8 6.3 C15.8 4.3 14.4 2.8 12 2.8 Z M4.0 19.6 H7.5 V21.4 H4.0 Z M9.5 19.6 H13.0 V21.4 H9.5 Z M15.0 19.6 H19.5 V21.4 H15.0 Z";
     }
     if kind == "sun" : Path {
         width: parent.width; height: parent.height;
@@ -503,7 +587,7 @@ export component VectorIcon inherits Rectangle {
         width: parent.width; height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
-        commands: "M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22ZM12 20.5V3.5C16.6944 3.5 20.5 7.30558 20.5 12C20.5 16.6944 16.6944 20.5 12 20.5Z";
+        commands: "M14.5 3.8 A5.5 5.5 0 1 0 14.5 14.8 A5.5 5.5 0 1 0 14.5 3.8 Z M10.2 12.3 L3.8 18.7 L5.3 20.2 L11.7 13.8 Z";
     }
     if kind == "trash" : Path {
         width: parent.width; height: parent.height;
@@ -540,5 +624,311 @@ export component VectorIcon inherits Rectangle {
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         fill: root.icon-color; stroke-width: 0px;
         commands: "M12.75 9.25C13.1642 9.25 13.5 9.58579 13.5 10C13.5 10.4142 13.1642 10.75 12.75 10.75H7.25C6.83579 10.75 6.5 10.4142 6.5 10C6.5 9.58579 6.83579 9.25 7.25 9.25H12.75ZM10 2C14.4183 2 18 5.58172 18 10C18 11.9391 17.3098 13.7168 16.1621 15.1016L20.7803 19.7197C21.0731 20.0126 21.0731 20.4874 20.7803 20.7803C20.4874 21.0732 20.0126 21.0732 19.7197 20.7803L15.1016 16.1621C13.7168 17.3098 11.9391 18 10 18C5.58172 18 2 14.4183 2 10C2 5.58172 5.58172 2 10 2ZM10 3.5C6.41015 3.5 3.5 6.41015 3.5 10C3.5 13.5899 6.41015 16.5 10 16.5C13.5899 16.5 16.5 13.5899 16.5 10C16.5 6.41015 13.5899 3.5 10 3.5Z";
+    }
+    if kind == "align-left" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.5px; stroke-line-cap: round;
+        commands: "M4 5.5 H20 M4 10 H14 M4 14.5 H18 M4 19 H12";
+    }
+    if kind == "align-center" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.5px; stroke-line-cap: round;
+        commands: "M4 5.5 H20 M7 10 H17 M5 14.5 H19 M8 19 H16";
+    }
+    if kind == "align-right" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.5px; stroke-line-cap: round;
+        commands: "M4 5.5 H20 M10 10 H20 M6 14.5 H20 M12 19 H20";
+    }
+    if kind == "sel-new" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 5 H19 V19 H5 Z";
+    }
+    if kind == "sel-add" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H14 V14 H4 Z M10 10 H20 V20 H10 Z";
+    }
+    if kind == "sel-sub" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H15 V10 H10 V15 H4 Z M10 10 H20 V20 H10 Z";
+    }
+    if kind == "sel-intersect" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H15 V15 H4 Z M9 9 H20 V20 H9 Z";
+    }
+    if kind == "grad-linear" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M4 12 H20";
+    }
+    if kind == "grad-radial" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 8 A4 4 0 1 0 12 16 A4 4 0 1 0 12 8";
+    }
+    if kind == "grad-angle" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 12 L20 4 M12 12 V20";
+    }
+    if kind == "grad-reflected" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M4 9 H20 M4 15 H20";
+    }
+    if kind == "grad-diamond" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 6 L18 12 L12 18 L6 12 Z";
+    }
+    if kind == "warp-0" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 6 H19 V18 H5 Z";
+    }
+    if kind == "warp-1" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 12 Q12 3 20 12 L18 18 Q12 11 6 18 Z";
+    }
+    if kind == "warp-2" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 6 H19 V14 Q12 22 5 14 Z";
+    }
+    if kind == "warp-3" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 18 H19 V10 Q12 2 5 10 Z";
+    }
+    if kind == "warp-4" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 12 Q12 3 20 12 V19 Q12 11 4 19 Z";
+    }
+    if kind == "warp-5" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 8 Q12 2 19 8 V16 Q12 22 5 16 Z";
+    }
+    if kind == "warp-6" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 6 H19 Q12 20 5 6 M5 14 Q12 22 19 14";
+    }
+    if kind == "warp-7" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 18 H19 V11 Q12 3 5 11 Z";
+    }
+    if kind == "warp-8" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 8 Q8 3 12 8 Q16 13 20 8 V16 Q16 21 12 16 Q8 11 4 16 Z";
+    }
+    if kind == "warp-9" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 7 Q8 3 12 7 Q16 11 20 7 V17 Q16 21 12 17 Q8 13 4 17 Z";
+    }
+    if kind == "warp-10" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 8 Q11 4 16 12 Q18 9 20 7 V17 Q18 15 16 12 Q11 20 4 16 Z";
+    }
+    if kind == "warp-11" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 11 L20 5 V15 L4 19 Z";
+    }
+    if kind == "warp-12" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 4 H20 V20 H4 Z M12 7 A5 5 0 1 0 12 17 A5 5 0 1 0 12 7";
+    }
+    if kind == "warp-13" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M4 12 C4 5 20 5 20 12 C20 19 4 19 4 12 Z";
+    }
+    if kind == "warp-14" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 5 H19 Q14 12 19 19 H5 Q10 12 5 5 Z";
+    }
+    if kind == "warp-15" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M5 5 H19 V19 H5 Z M12 5 Q15 12 12 19 M5 12 Q12 9 19 12";
+    }
+    if kind == "circle" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M12 4 A8 8 0 1 0 12 20 A8 8 0 1 0 12 4 Z";
+    }
+    if kind == "bucket" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M5 12 L12 5 L18 11 L11 18 Z M9 8 L6 5 M19 14 C19 14 21 16.5 21 18 A2 2 0 0 1 17 18 C17 16.5 19 14 19 14 Z";
+    }
+    if kind == "ruler" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4 16 L16 4 L20 8 L8 20 Z M9 11 L11 13 M12 8 L14 10 M6 14 L8 16";
+    }
+    if kind == "count" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M12 4 V8 M12 16 V20 M4 12 H8 M16 12 H20 M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9 Z";
+    }
+    if kind == "cut" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M6.5 5.5 A2.5 2.5 0 1 0 6.5 10.5 A2.5 2.5 0 1 0 6.5 5.5 Z M6.5 13.5 A2.5 2.5 0 1 0 6.5 18.5 A2.5 2.5 0 1 0 6.5 13.5 Z M8.5 9.2 L19 18 M8.5 14.8 L19 6";
+    }
+    if kind == "paste" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M9 4 H15 V6.5 H9 Z M7 5.5 H5.5 V20 H18.5 V5.5 H17 M9 11 H15 M9 15 H13";
+    }
+    if kind == "invert" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-join: round;
+        commands: "M4 4 H20 V20 H4 Z M4 20 L20 4 M8 4 L4 8 M13 4 L4 13 M18 4 L4 18";
+    }
+    if kind == "color-replace" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4 4 H11 V11 H4 Z M13 13 H20 V20 H13 Z M14 6 H18 V10 M10 18 H6 V14";
+    }
+    if kind == "sharpen" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: root.icon-color; stroke-width: 0px;
+        commands: "M12 3.2 L20.5 19.5 H3.5 Z M12 6.8 L6.4 17.8 H17.6 Z";
+    }
+    if kind == "smudge" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M3.5 17.5 Q8.5 17.5 10.5 11.2 T19.0 6.8 M6.0 20.2 Q10.8 20.2 12.8 14.8 T20.5 11.5";
+    }
+    if kind == "burn" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.85px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.8 11.5 C4.8 17.2 10.0 19.5 14.5 19.5 C17.8 19.5 19.5 16.5 19.5 13.2 C19.5 10.2 17.2 8.5 14.5 8.5 C12.2 8.5 10.8 10.2 10.8 12.2 C10.8 13.8 12.2 15.0 13.8 15.0";
+    }
+    if kind == "sponge" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.8 7.0 Q4.8 4.8 7.0 4.8 H17.0 Q19.2 4.8 19.2 7.0 V17.0 Q19.2 19.2 17.0 19.2 H7.0 Q4.8 19.2 4.8 17.0 Z M8.8 9.8 H9.1 M14.8 10.2 H15.1 M11.8 14.5 H12.1 M8.5 15.2 H8.8 M15.2 15.2 H15.5";
+    }
+    if kind == "shape-round" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px;
+        commands: "M7 4 H17 Q20 4 20 7 V17 Q20 20 17 20 H7 Q4 20 4 17 V7 Q4 4 7 4 Z";
+    }
+    if kind == "shape-tri" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-join: round;
+        commands: "M12 4 L20 19 H4 Z";
+    }
+    if kind == "shape-star" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.8px; stroke-line-join: round;
+        commands: "M12 3 L14.6 8.8 L21 9.5 L16.2 13.8 L17.6 20 L12 16.8 L6.4 20 L7.8 13.8 L3 9.5 L9.4 8.8 Z";
+    }
+    if kind == "shape-line" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 2px; stroke-line-cap: round;
+        commands: "M5 19 L19 5 M4 18 H6 V20 H4 Z M18 4 H20 V6 H18 Z";
+    }
+    if kind == "pathfinder-unite" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-join: round;
+        commands: "M4 4 H14 V10 H20 V20 H10 V14 H4 Z";
+    }
+    if kind == "pathfinder-subtract" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-join: round;
+        commands: "M4 4 H14 V10 H10 V14 H4 Z M10 10 H20 V20 H10 Z";
+    }
+    if kind == "pathfinder-intersect" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-join: round;
+        commands: "M4 4 H14 V14 H4 Z M10 10 H20 V20 H10 Z";
+    }
+    if kind == "pathfinder-exclude" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-join: round;
+        commands: "M4 4 H14 V10 H20 V20 H10 V14 H4 Z M10 10 H14 V14 H10 Z";
+    }
+    if kind == "type-h" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M5 6 H17 M11 6 V16 M6 19 H18 M16 17 L18.5 19 L16 21";
+    }
+    if kind == "type-v" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M7 5 H15 M11 5 V17 M19 6 V18 M17 16 L19 18.5 L21 16";
+    }
+    if kind == "char-panel" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.icon-color; stroke-width: 1.6px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4 5 H20 V19 H4 Z M7 15 L10 8 L13 15 M8 13 H12 M15 9 H18 M15 12 H18 M15 15 H18";
     }
 }

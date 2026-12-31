@@ -32,6 +32,9 @@ See `Cargo.toml` and `Cargo.lock` for exact pinned versions.
 - `rfd` (`0.18.0`) — MIT
 - `trash` (`5.4.2`) — MIT
 - `ureq` (`3.6.1`, `native-tls`, `gzip`, `json`) — MIT OR Apache-2.0 (scoped strictly to `rustyphotos-app::updater`, click-only)
+- `parley` (`0.12.0`, `std`, includes `fontique` & `harfrust`) — MIT OR Apache-2.0 (text shaping, Bangla/complex scripts, system font enumeration)
+- `skrifa` (`0.50.0`) — MIT OR Apache-2.0 (glyph outline extraction)
+- `tiny-skia` (`0.12.0`) — BSD-3-Clause (anti-aliased vector text, stroke outline, and warp rasterization)
 
 ## Planned / Optional Future Dependencies (not yet linked in `v1.8.0` binary)
 - `rawler` (RAW decoding, pending LGPL-2.1 `only` vs `or-later` verification)

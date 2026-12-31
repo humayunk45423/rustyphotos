@@ -467,6 +467,7 @@ export component InfoRow inherits VerticalLayout {
 
 export component ChipBtn inherits Rectangle {
     in property <string> label;
+    in property <string> tooltip: "";
     in property <bool> selected: false;
     callback clicked;
 
@@ -498,9 +499,28 @@ export component ChipBtn inherits Rectangle {
 
     touch := TouchArea {
         accessible-role: button;
-        accessible-label: root.label;
+        accessible-label: root.tooltip != "" ? root.tooltip : root.label;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover && root.tooltip != "") {
+                TooltipState.text = root.tooltip;
+                TooltipState.anchor-x = root.absolute-position.x;
+                TooltipState.anchor-y = root.absolute-position.y;
+                TooltipState.anchor-w = root.width;
+                TooltipState.anchor-h = root.height;
+                TooltipState.prefer-right = false;
+                TooltipState.side-right = false;
+                TooltipState.visible = true;
+            } else if (!self.has-hover && TooltipState.text == root.tooltip) {
+                TooltipState.visible = false;
+            }
+        }
+        clicked => {
+            if (TooltipState.text == root.tooltip) {
+                TooltipState.visible = false;
+            }
+            root.clicked();
+        }
     }
 }
 
