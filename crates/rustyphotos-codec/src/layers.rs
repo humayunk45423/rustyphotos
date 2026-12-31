@@ -779,6 +779,26 @@ impl LayerStack {
         true
     }
 
+    /// Moves layer at stack index `from` to stack index `to` (drag-and-drop reorder, undoable).
+    pub fn reorder_layer(&mut self, from: usize, to: usize) -> bool {
+        let len = self.layers.len();
+        if from >= len || to >= len || from == to {
+            return false;
+        }
+        self.push_full_undo("Reorder Layer");
+        let layer = self.layers.remove(from);
+        self.layers.insert(to, layer);
+        self.active_index = to;
+        true
+    }
+
+    /// Toggles the lock flag on layer `idx`, returning the new lock state.
+    pub fn toggle_layer_lock(&mut self, idx: usize) -> Option<bool> {
+        let l = self.layers.get_mut(idx)?;
+        l.locked = !l.locked;
+        Some(l.locked)
+    }
+
     /// Records a fast tile-based copy-on-write snapshot before painting/retouching.
     pub fn push_undo(&mut self, label: &str) {
         let (w, h, idx) = (self.width, self.height, self.active_index);
@@ -1146,43 +1166,145 @@ impl LayerStack {
         (dw, dh, out)
     }
 
+    /// Exports the live Lasso polyline as alternating `(even_white, odd_black)` document-space
+    /// SVG path strings so the UI draws a razor-sharp 1px dual-contrast contour at any zoom.
+    pub fn lasso_dashed_svg(points: &[(f32, f32)], seg_len_doc: f32) -> (String, String) {
+        use std::fmt::Write;
+        if points.len() < 2 {
+            return (String::new(), String::new());
+        }
+        let step = seg_len_doc.max(0.5);
+        let mut even = String::with_capacity(points.len() * 16);
+        let mut odd = String::with_capacity(points.len() * 16);
+        let mut dist_acc = 0.0_f32;
+        for pair in points.windows(2) {
+            let (x0, y0) = pair[0];
+            let (x1, y1) = pair[1];
+            let len = (x1 - x0).hypot(y1 - y0);
+            if len < 0.001 {
+                continue;
+            }
+            let (dx, dy) = ((x1 - x0) / len, (y1 - y0) / len);
+            let mut walked = 0.0_f32;
+            while walked < len - 0.001 {
+                let seg_idx = (dist_acc / step).floor() as usize;
+                let rem_in_dash = ((seg_idx + 1) as f32) * step - dist_acc;
+                let take = rem_in_dash.max(0.25).min(len - walked);
+                let sx = x0 + dx * walked;
+                let sy = y0 + dy * walked;
+                let ex = x0 + dx * (walked + take);
+                let ey = y0 + dy * (walked + take);
+                let target = if seg_idx.is_multiple_of(2) {
+                    &mut even
+                } else {
+                    &mut odd
+                };
+                let _ = write!(target, "M {sx:.1} {sy:.1} L {ex:.1} {ey:.1} ");
+                walked += take;
+                dist_acc += take;
+            }
+        }
+        (even, odd)
+    }
+
+    /// Extracts crisp boundary edges of `self.selection` as alternating `(white_svg, black_svg)`
+    /// SVG path strings in document space, animated cleanly by `phase`.
+    /// Horizontal/vertical runs within the same dash parity are merged for speed even at 24 MP.
+    pub fn selection_marching_ants_svg(
+        &self,
+        dash_len_doc: usize,
+        phase: usize,
+    ) -> (String, String) {
+        use std::fmt::Write;
+        let Some(sel) = &self.selection else {
+            return (String::new(), String::new());
+        };
+        let (w, h) = (self.width as usize, self.height as usize);
+        if w == 0 || h == 0 || sel.len() != w * h {
+            return (String::new(), String::new());
+        }
+        let d = dash_len_doc.max(1);
+        let mut even = String::new();
+        let mut odd = String::new();
+        // Horizontal boundary edges along y = 0..=h
+        for y in 0..=h {
+            let mut x = 0;
+            while x < w {
+                let above = y > 0 && sel[(y - 1) * w + x] >= 128;
+                let below = y < h && sel[y * w + x] >= 128;
+                if above == below {
+                    x += 1;
+                } else {
+                    let parity = ((x + y + phase) / d) & 1;
+                    let x0 = x;
+                    x += 1;
+                    while x < w {
+                        let a2 = y > 0 && sel[(y - 1) * w + x] >= 128;
+                        let b2 = y < h && sel[y * w + x] >= 128;
+                        if a2 == b2 || (((x + y + phase) / d) & 1) != parity {
+                            break;
+                        }
+                        x += 1;
+                    }
+                    let dst = if parity == 0 { &mut even } else { &mut odd };
+                    let _ = write!(dst, "M {x0} {y} L {x} {y} ");
+                }
+            }
+        }
+        // Vertical boundary edges along x = 0..=w
+        for x in 0..=w {
+            let mut y = 0;
+            while y < h {
+                let left = x > 0 && sel[y * w + (x - 1)] >= 128;
+                let right = x < w && sel[y * w + x] >= 128;
+                if left == right {
+                    y += 1;
+                } else {
+                    let parity = ((x + y + phase) / d) & 1;
+                    let y0 = y;
+                    y += 1;
+                    while y < h {
+                        let l2 = x > 0 && sel[y * w + (x - 1)] >= 128;
+                        let r2 = x < w && sel[y * w + x] >= 128;
+                        if l2 == r2 || (((x + y + phase) / d) & 1) != parity {
+                            break;
+                        }
+                        y += 1;
+                    }
+                    let dst = if parity == 0 { &mut even } else { &mut odd };
+                    let _ = write!(dst, "M {x} {y0} L {x} {y} ");
+                }
+            }
+        }
+        (even, odd)
+    }
+
+    /// True if an active selection mask is present on this stack.
+    pub fn has_selection(&self) -> bool {
+        self.selection
+            .as_ref()
+            .is_some_and(|s| s.iter().any(|&v| v >= 128))
+    }
+
     fn apply_overlays_to(&self, mut out: Vec<u8>, ov: &CanvasOverlay<'_>) -> Vec<u8> {
         let (w, h) = (self.width as usize, self.height as usize);
         if w == 0 || h == 0 {
             return out;
         }
-        // Selection marching ants & optional Quick Mask red rubylith
-        if let Some(sel) = &self.selection
+        // Selection Quick Mask red rubylith (marching ants are rendered as razor-sharp screen-space GPU vectors!)
+        if ov.quick_mask
+            && let Some(sel) = &self.selection
             && sel.len() == w * h
         {
             for y in 0..h {
                 for x in 0..w {
                     let i = y * w + x;
-                    let inside = sel[i] >= 128;
-                    if ov.quick_mask && !inside {
+                    if sel[i] < 128 {
                         let o = i * 4;
                         out[o] = clamp_u8(f32::from(out[o]) * 0.55 + 235.0 * 0.45);
                         out[o + 1] = clamp_u8(f32::from(out[o + 1]) * 0.55 + 30.0 * 0.45);
                         out[o + 2] = clamp_u8(f32::from(out[o + 2]) * 0.55 + 45.0 * 0.45);
                         out[o + 3] = 255;
-                    } else if inside {
-                        let edge = x == 0
-                            || y == 0
-                            || x + 1 == w
-                            || y + 1 == h
-                            || sel[i - 1] < 128
-                            || sel[i + 1] < 128
-                            || sel[i - w] < 128
-                            || sel[i + w] < 128;
-                        if edge {
-                            let stripe = ((x + y) / 6) % 2 == 0;
-                            let o = i * 4;
-                            let v = if stripe { 255 } else { 15 };
-                            out[o] = v;
-                            out[o + 1] = v;
-                            out[o + 2] = v;
-                            out[o + 3] = 255;
-                        }
                     }
                 }
             }
@@ -1246,22 +1368,7 @@ impl LayerStack {
                 2,
             );
         }
-        // Live Lasso contour — razor-thin crisp 1px white hairline (ZERO blue/white dots, 1:1 Photoshop!)
-        if ov.lasso_points.len() >= 2 {
-            for pair in ov.lasso_points.windows(2) {
-                draw_line(
-                    &mut out,
-                    self.width,
-                    self.height,
-                    pair[0].0,
-                    pair[0].1,
-                    pair[1].0,
-                    pair[1].1,
-                    [255, 255, 255, 255],
-                    0,
-                );
-            }
-        }
+        // Live Lasso contour is rendered as razor-sharp screen-space GPU vectors in Slint (never jagged!).
         // Live Pen path anchors & segments
         if !ov.pen_points.is_empty() {
             for pair in ov.pen_points.windows(2) {
@@ -5016,5 +5123,30 @@ mod tests {
         let mut alpha = vec![0u8; 64 * 64];
         alpha[10 * 64 + 10] = 255;
         assert_eq!(s.set_selection_from_alpha(&alpha), 1);
+    }
+
+    #[test]
+    fn layer_reorder_and_lock_and_marching_ants_svg() {
+        let mut s = LayerStack::from_background(64, 64, vec![255u8; 64 * 64 * 4]);
+        s.add_layer("A");
+        s.add_layer("B");
+        assert_eq!(s.layers.len(), 3);
+        assert!(s.reorder_layer(2, 0));
+        assert_eq!(s.layers[0].name, "B");
+        assert_eq!(s.active_index, 0);
+        assert_eq!(s.toggle_layer_lock(0), Some(true));
+        assert!(s.layers[0].locked);
+        assert!(!s.delete_active_layer(), "locked layer must not delete");
+        assert_eq!(s.toggle_layer_lock(0), Some(false));
+
+        let (le, lo) = LayerStack::lasso_dashed_svg(&[(0.0, 0.0), (12.0, 0.0), (24.0, 0.0)], 6.0);
+        assert!(!le.is_empty() && !lo.is_empty());
+
+        s.select_marquee_op(10, 10, 30, 30, 0, SelectionOp::Replace);
+        let (se0, so0) = s.selection_marching_ants_svg(4, 0);
+        let (se1, so1) = s.selection_marching_ants_svg(4, 4);
+        assert!(!se0.is_empty() && !so0.is_empty());
+        assert_ne!(se0, se1);
+        assert_ne!(so0, so1);
     }
 }

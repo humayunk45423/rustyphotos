@@ -1,5 +1,8 @@
 // Real interactive Layers & History inspector panel inside the Edit dock.
+// Header toolbar, Blend mode, and Layer Opacity are PINNED above the ScrollView;
+// only the layer rows scroll. Supports drag-and-drop reorder and right-click context menu.
 
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "tokens.slint";
 import { IconBtn, ChipBtn, AdjSlider } from "controls.slint";
 
@@ -8,6 +11,7 @@ export struct LayerRow {
     name: string,
     visible: bool,
     active: bool,
+    locked: bool,
     opacity-pct: int,
     blend-name: string,
     thumbnail: image,
@@ -18,19 +22,23 @@ export component LayersPanel inherits VerticalLayout {
     in property <[LayerRow]> layers: [];
     in property <float> active-opacity: 1.0;
     in property <string> active-blend: "Normal";
+    property <int> drag-from: -1;
+    property <int> drag-to: -1;
     callback add-layer;
     callback dup-layer;
     callback del-layer;
     callback flatten;
     callback move-layer(int);         // +1 up, -1 down
+    callback reorder-layer(int, int); // (from_stack_idx, to_stack_idx)
     callback select-layer(int);
     callback toggle-visibility(int);
     callback opacity-changed(float);
     callback cycle-blend;
+    callback layer-context-menu(int, bool, length, length); // (stack_idx, locked, abs_x, abs_y)
 
-    spacing: 10px;
+    spacing: 8px;
 
-    // Explicit height + z-order keeps toolbar hover tooltips cleanly ABOVE Blend row (never underflows!)
+    // ── PINNED HEADER CONTROLS (never scroll away!) ──
     Rectangle {
         height: 34px;
         z: 10;
@@ -50,13 +58,13 @@ export component LayersPanel inherits VerticalLayout {
     }
 
     Rectangle {
-        height: 32px;
+        height: 30px;
         z: 1;
         background: transparent;
         HorizontalLayout {
             x: 0px; y: 0px;
             width: parent.width;
-            height: 32px;
+            height: 30px;
             spacing: 8px;
             Text { text: "Blend:"; font-size: Theme.fs-meta; color: Theme.text-muted; vertical-alignment: center; }
             ChipBtn { horizontal-stretch: 1; label: root.active-blend + " ↻"; tooltip: "Cycle layer blend mode (Normal / Multiply / Screen / Overlay / Darken / Lighten)"; clicked => { root.cycle-blend(); } }
@@ -76,75 +84,149 @@ export component LayersPanel inherits VerticalLayout {
 
     Rectangle { height: 1px; background: Theme.border-subtle; }
 
-    for l in root.layers : Rectangle {
-        height: 44px;
-        border-radius: Theme.r-md;
-        background: l.active ? Theme.accent-soft : Theme.card-bg;
-        border-width: 1px;
-        border-color: l.active ? Theme.accent-soft-border : Theme.border-subtle;
+    // ── SCROLLABLE LAYER ROWS ONLY (drag to reorder, right-click for menu) ──
+    ScrollView {
+        vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
 
-        HorizontalLayout {
-            padding-left: 6px;
-            padding-right: 8px;
-            spacing: 7px;
+        VerticalLayout {
+            spacing: 6px;
+            padding-right: 4px;
+            padding-bottom: 8px;
+            alignment: start;
 
-            IconBtn {
-                icon: l.visible ? "eye" : "eye-off";
-                tooltip: "Toggle visibility";
-                y: (parent.height - self.height) / 2;
-                clicked => { root.toggle-visibility(l.index); }
-            }
-            // Photoshop-style Layer Thumbnail
-            Rectangle {
-                width: 34px;
-                height: 34px;
-                y: (parent.height - self.height) / 2;
-                border-radius: Theme.r-sm;
-                background: Theme.well-bg;
+            for l in root.layers : Rectangle {
+                height: 44px;
+                border-radius: Theme.r-md;
+                background: root.drag-from == l.index
+                    ? Theme.hover-bg
+                    : (l.active ? Theme.accent-soft : Theme.card-bg);
                 border-width: 1px;
-                border-color: l.active ? Theme.accent : Theme.border-subtle;
-                clip: true;
+                border-color: root.drag-to == l.index && root.drag-from >= 0 && root.drag-from != l.index
+                    ? Theme.accent
+                    : (l.active ? Theme.accent-soft-border : Theme.border-subtle);
+                opacity: root.drag-from == l.index ? 0.72 : 1.0;
 
-                if !l.is-text : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: l.thumbnail;
-                    image-fit: contain;
+                // Crisp 2px drop indicator bar when dragging over this row
+                if root.drag-to == l.index && root.drag-from >= 0 && root.drag-from != l.index : Rectangle {
+                    x: 4px;
+                    y: root.drag-from > l.index ? parent.height - 2px : 0px;
+                    width: parent.width - 8px;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.accent;
+                    z: 8;
                 }
-                if l.is-text : Text {
-                    width: parent.width;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 8px;
+                    spacing: 7px;
+
+                    IconBtn {
+                        icon: l.visible ? "eye" : "eye-off";
+                        tooltip: "Toggle visibility";
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.toggle-visibility(l.index); }
+                    }
+                    // Photoshop-style Layer Thumbnail
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.r-sm;
+                        background: Theme.well-bg;
+                        border-width: 1px;
+                        border-color: l.active ? Theme.accent : Theme.border-subtle;
+                        clip: true;
+
+                        if !l.is-text : Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: l.thumbnail;
+                            image-fit: contain;
+                        }
+                        if l.is-text : Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "T";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: l.active ? Theme.accent : Theme.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: l.name;
+                            font-size: 12px;
+                            font-weight: l.active ? 600 : 400;
+                            color: l.active ? Theme.accent : Theme.text-primary;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: l.blend-name + " · " + l.opacity-pct + "%" + (l.locked ? " · Locked" : "");
+                            font-size: 10.5px;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+                row-ta := TouchArea {
+                    x: 40px;
+                    width: parent.width - 40px;
                     height: parent.height;
-                    text: "T";
-                    font-size: 16px;
-                    font-weight: 700;
-                    color: l.active ? Theme.accent : Theme.text-primary;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                    property <length> drag-start-y: 0px;
+                    property <bool> did-drag: false;
+                    mouse-cursor: self.pressed && self.did-drag ? grabbing : pointer;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            self.drag-start-y = self.mouse-y;
+                            self.did-drag = false;
+                            root.drag-from = l.index;
+                            root.drag-to = l.index;
+                            root.select-layer(l.index);
+                        }
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                            root.select-layer(l.index);
+                            root.layer-context-menu(
+                                l.index,
+                                l.locked,
+                                self.absolute-position.x + self.mouse-x,
+                                self.absolute-position.y + self.mouse-y
+                            );
+                        }
+                        if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                            let from = root.drag-from;
+                            let to = root.drag-to;
+                            root.drag-from = -1;
+                            root.drag-to = -1;
+                            if (self.did-drag && from >= 0 && to >= 0 && from != to) {
+                                root.reorder-layer(from, to);
+                            }
+                            self.did-drag = false;
+                        }
+                        if (ev.kind == PointerEventKind.cancel) {
+                            root.drag-from = -1;
+                            root.drag-to = -1;
+                            self.did-drag = false;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed && root.drag-from == l.index) {
+                            let dy = self.mouse-y - self.drag-start-y;
+                            if (Math.abs(dy / 1px) > 10.0) {
+                                self.did-drag = true;
+                            }
+                            let delta-rows = Math.round((dy / 1px) / 50.0);
+                            let max-i = Math.max(0, root.layers.length - 1);
+                            root.drag-to = Math.max(0, Math.min(max-i, l.index - delta-rows));
+                        }
+                    }
                 }
             }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                Text {
-                    text: l.name;
-                    font-size: 12px;
-                    font-weight: l.active ? 600 : 400;
-                    color: l.active ? Theme.accent : Theme.text-primary;
-                    overflow: elide;
-                }
-                Text {
-                    text: l.blend-name + " · " + l.opacity-pct + "%";
-                    font-size: 10.5px;
-                    color: Theme.text-muted;
-                }
-            }
-        }
-        TouchArea {
-            x: 40px;
-            width: parent.width - 40px;
-            height: parent.height;
-            mouse-cursor: pointer;
-            clicked => { root.select-layer(l.index); }
         }
     }
 }
@@ -166,26 +248,37 @@ export component HistoryPanel inherits VerticalLayout {
 
     Rectangle { height: 1px; background: Theme.border-subtle; }
 
-    for s[idx] in root.steps : Rectangle {
-        height: 30px;
-        border-radius: Theme.r-md;
-        background: idx == root.steps.length - 1 ? Theme.accent-soft : Theme.card-bg;
-        border-width: 1px;
-        border-color: Theme.border-subtle;
-        Text {
-            x: 10px;
-            text: (idx + 1) + ". " + s;
-            font-size: 12px;
-            color: idx == root.steps.length - 1 ? Theme.accent : Theme.text-primary;
-            vertical-alignment: center;
-            height: parent.height;
-        }
-    }
+    ScrollView {
+        vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
+        VerticalLayout {
+            spacing: 6px;
+            padding-right: 4px;
+            padding-bottom: 8px;
+            alignment: start;
 
-    if root.steps.length == 0 : Text {
-        text: "Original Image — drag with any tool on the canvas to record edits.";
-        font-size: 12px;
-        color: Theme.text-muted;
-        wrap: word-wrap;
+            for s[idx] in root.steps : Rectangle {
+                height: 30px;
+                border-radius: Theme.r-md;
+                background: idx == root.steps.length - 1 ? Theme.accent-soft : Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+                Text {
+                    x: 10px;
+                    text: (idx + 1) + ". " + s;
+                    font-size: 12px;
+                    color: idx == root.steps.length - 1 ? Theme.accent : Theme.text-primary;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+            }
+
+            if root.steps.length == 0 : Text {
+                text: "Original Image — drag with any tool on the canvas to record edits.";
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
     }
 }

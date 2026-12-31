@@ -162,6 +162,8 @@ pub struct LocalPrefs {
     pub high_contrast: bool,
     /// Saved height (px) of the top Adjustments/FX/Crop pane in Edit mode's split dock.
     pub editor_split_top_h: f32,
+    /// Saved width (px) of the Edit mode right dock (resizable via left edge).
+    pub editor_dock_w: f32,
     /// Active custom user theme folder name (loaded from `themes\<name>\theme.toml`).
     pub custom_theme_name: String,
     /// Favorited absolute file paths.
@@ -202,6 +204,7 @@ impl Default for LocalPrefs {
             autosave_enabled: true,
             high_contrast: false,
             editor_split_top_h: 340.0,
+            editor_dock_w: 356.0,
             custom_theme_name: String::new(),
             favorites: HashSet::new(),
         }

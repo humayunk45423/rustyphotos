@@ -115,7 +115,7 @@ export component MainWindow inherits Window {
     in-out property <int> rename-target-index: -1;
 
     // About & Inline GitHub Self-Updater state (runs INSIDE Settings -> About & Updates)
-    in-out property <string> app-version: "1.9.3";
+    in-out property <string> app-version: "1.9.4";
     // v1.8.0 Privacy, AI, Create, Editor & Forensic properties
     in-out property <bool> offline-lock: false;
     in-out property <bool> high-contrast: false;
@@ -221,6 +221,8 @@ export component MainWindow inherits Window {
     in-out property <bool> show-char-panel: false;
     in-out property <int> char-panel-tab: 0;
     in-out property <bool> show-tool-preset-menu: false;
+    in-out property <length> opt-pop-x: 8px;
+    in-out property <length> opt-pop-y: 94px;
     in-out property <bool> text-box-visible: false;
     in-out property <float> text-doc-w: 1.0;
     in-out property <float> text-doc-h: 1.0;
@@ -231,8 +233,21 @@ export component MainWindow inherits Window {
     in-out property <float> text-box-rot: 0.0;
     in-out property <bool> text-caret-on: false;
     in-out property <float> text-caret-x: 0.0;
+    in-out property <float> text-caret-x1: 0.0;
     in-out property <float> text-caret-y0: 0.0;
     in-out property <float> text-caret-y1: 0.0;
+    in-out property <bool> text-sel-visible: false;
+    in-out property <float> text-sel-x: 0.0;
+    in-out property <float> text-sel-y: 0.0;
+    in-out property <float> text-sel-w: 0.0;
+    in-out property <float> text-sel-h: 0.0;
+    in-out property <string> lasso-svg-even: "";
+    in-out property <string> lasso-svg-odd: "";
+    in-out property <string> sel-svg-even: "";
+    in-out property <string> sel-svg-odd: "";
+    in-out property <bool> has-sel-ants: false;
+    in-out property <int> ants-phase: 0;
+    callback ants-tick(int);
     in-out property <[LayerRow]> editor-layer-rows: [];
     in-out property <float> editor-layer-opacity: 1.0;
     in-out property <string> editor-layer-blend: "Normal";
@@ -242,6 +257,12 @@ export component MainWindow inherits Window {
     in-out property <float> brush-opacity: 100;
     in-out property <float> brush-flow: 100;
     in-out property <float> editor-split-top-h: 340.0;
+    in-out property <float> editor-dock-w: 356.0;
+    in-out property <bool> show-layer-menu: false;
+    in-out property <int> layer-menu-idx: 0;
+    in-out property <bool> layer-menu-locked: false;
+    in-out property <length> layer-menu-x: 0px;
+    in-out property <length> layer-menu-y: 0px;
     in-out property <int> edit-top-tab: 0;      // 0=Adj, 1=FX, 2=Crop
     in-out property <int> edit-bottom-tab: 0;   // 0=Layers, 1=Hist
     in-out property <bool> editor-can-undo: false;
@@ -468,6 +489,9 @@ export component MainWindow inherits Window {
     callback layer-del;
     callback layer-flatten;
     callback layer-move(int);
+    callback layer-reorder(int, int);
+    callback layer-toggle-lock(int);
+    callback editor-dock-resized(float);
     callback layer-select(int);
     callback layer-toggle-vis(int);
     callback layer-opacity-changed(float);
@@ -605,6 +629,9 @@ export component MainWindow inherits Window {
 
     key-handler := FocusScope {
         key-released(event) => {
+            if (event.text == Key.Shift || event.text == Key.ShiftR || event.text == Key.Control || event.text == Key.ControlR || event.text == Key.Alt || event.text == Key.AltGr) {
+                root.canvas-mod-badge = 0;
+            }
             if (event.text == " " && root.prev-tool-before-space >= 0 && root.app-mode == 2) {
                 let back = root.prev-tool-before-space;
                 root.prev-tool-before-space = -1;
@@ -615,12 +642,24 @@ export component MainWindow inherits Window {
             return reject;
         }
         key-pressed(event) => {
+            if (root.app-mode == 2) {
+                if (event.text == Key.Shift || event.text == Key.ShiftR) {
+                    root.canvas-mod-badge = 1;
+                } else if (event.text == Key.Control || event.text == Key.ControlR || event.text == Key.Alt || event.text == Key.AltGr) {
+                    root.canvas-mod-badge = 2;
+                } else if (event.modifiers.shift) {
+                    root.canvas-mod-badge = 1;
+                } else if (event.modifiers.control || event.modifiers.alt) {
+                    root.canvas-mod-badge = 2;
+                }
+            }
             if (event.text == Key.Escape) {
                 TooltipState.visible = false;
                 if (root.show-sort-menu || root.show-group-menu || root.show-filter-menu) {
                     root.show-sort-menu = false; root.show-group-menu = false; root.show-filter-menu = false; return accept;
                 }
                 if (root.show-image-menu) { root.show-image-menu = false; return accept; }
+                if (root.show-layer-menu) { root.show-layer-menu = false; return accept; }
                 if (root.show-color-picker) { root.show-color-picker = false; return accept; }
                 if (root.show-font-picker || root.show-style-picker || root.show-size-picker || root.show-aa-picker || root.show-text-res-picker || root.show-warp-dialog || root.show-char-panel || root.show-tool-preset-menu) {
                     root.show-font-picker = false;
@@ -966,6 +1005,10 @@ export component MainWindow inherits Window {
                 show-char-panel: root.show-char-panel;
                 show-tool-preset-menu: root.show-tool-preset-menu;
                 is-fullscreen: root.fullscreen-mode;
+                compare-original: root.compare-original;
+                set-popover-anchor(ax, ay) => { root.opt-pop-x = ax; root.opt-pop-y = ay; }
+                toggle-compare(on) => { root.edit-compare-changed(on); }
+                save-copy => { root.edit-save-copy(); }
                 toggle-fullscreen => { root.toggle-fullscreen(); }
                 text-param-changed => { root.text-param-changed(); }
                 text-open-font-picker => {
@@ -1629,8 +1672,8 @@ export component MainWindow inherits Window {
                                     root.editor-pointer(0, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt || event.modifiers.control, event.modifiers.shift);
                                 }
                             }
-                            if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && event.button == PointerEventButton.left) {
-                                root.canvas-mod-badge = 0;
+                            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && event.button == PointerEventButton.left {
+                                root.canvas-mod-badge = event.modifiers.shift ? 1 : ((event.modifiers.alt || event.modifiers.control) ? 2 : 0);
                                 if (root.app-mode == 2 && root.editor-tool != 18) {
                                     root.editor-pointer(2, self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px, event.modifiers.alt || event.modifiers.control, event.modifiers.shift);
                                 }
@@ -1678,6 +1721,56 @@ export component MainWindow inherits Window {
                         y: (parent.height - self.height) / 2 + root.pan-y;
                     }
 
+                    // Crisp 1px screen-space GPU Vector Lasso & Animated Black/White Marching Ants!
+                    if has-image && app-mode == 2 && root.text-doc-w > 0 && root.text-doc-h > 0
+                        && (root.has-sel-ants || root.lasso-svg-even != "" || root.lasso-svg-odd != "") : Rectangle {
+                        property <float> fit-s: Math.min((parent.width / 1px) / root.text-doc-w, (parent.height / 1px) / root.text-doc-h) * root.zoom-factor;
+                        property <length> img-w: root.text-doc-w * self.fit-s * 1px;
+                        property <length> img-h: root.text-doc-h * self.fit-s * 1px;
+                        x: (parent.width - self.img-w) / 2 + root.pan-x;
+                        y: (parent.height - self.img-h) / 2 + root.pan-y;
+                        width: self.img-w;
+                        height: self.img-h;
+                        background: transparent;
+
+                        if root.sel-svg-even != "" : Path {
+                            width: parent.width; height: parent.height;
+                            viewbox-x: 0; viewbox-y: 0;
+                            viewbox-width: root.text-doc-w; viewbox-height: root.text-doc-h;
+                            commands: root.sel-svg-even;
+                            fill: transparent;
+                            stroke: #ffffff;
+                            stroke-width: (1.0 / Math.max(0.05, parent.fit-s)) * 1px;
+                        }
+                        if root.sel-svg-odd != "" : Path {
+                            width: parent.width; height: parent.height;
+                            viewbox-x: 0; viewbox-y: 0;
+                            viewbox-width: root.text-doc-w; viewbox-height: root.text-doc-h;
+                            commands: root.sel-svg-odd;
+                            fill: transparent;
+                            stroke: #111114;
+                            stroke-width: (1.0 / Math.max(0.05, parent.fit-s)) * 1px;
+                        }
+                        if root.lasso-svg-even != "" : Path {
+                            width: parent.width; height: parent.height;
+                            viewbox-x: 0; viewbox-y: 0;
+                            viewbox-width: root.text-doc-w; viewbox-height: root.text-doc-h;
+                            commands: root.lasso-svg-even;
+                            fill: transparent;
+                            stroke: #ffffff;
+                            stroke-width: (1.0 / Math.max(0.05, parent.fit-s)) * 1px;
+                        }
+                        if root.lasso-svg-odd != "" : Path {
+                            width: parent.width; height: parent.height;
+                            viewbox-x: 0; viewbox-y: 0;
+                            viewbox-width: root.text-doc-w; viewbox-height: root.text-doc-h;
+                            commands: root.lasso-svg-odd;
+                            fill: transparent;
+                            stroke: #111114;
+                            stroke-width: (1.0 / Math.max(0.05, parent.fit-s)) * 1px;
+                        }
+                    }
+
                     // Crisp 1px Photoshop-style Type Box + 8 Square Handles + Caret (screen-space GPU vectors!)
                     if has-image && app-mode == 2 && root.text-box-visible && root.text-doc-w > 0 && root.text-doc-h > 0 : Rectangle {
                         property <float> fit-s: Math.min((parent.width / 1px) / root.text-doc-w, (parent.height / 1px) / root.text-doc-h) * root.zoom-factor;
@@ -1706,39 +1799,25 @@ export component MainWindow inherits Window {
                         Rectangle { x: parent.width / 2 - 0.5px; y: -18px; width: 1px; height: 15px; background: #0099ffcc; }
                         Rectangle { x: parent.width / 2 - 3.5px; y: -24px; width: 7px; height: 7px; border-radius: 3.5px; background: #ffffff; border-width: 1px; border-color: #0099ff; }
 
-                        // Crisp 1.5px blinking caret
+                        // Crisp translucent blue sub-range selection highlight (part-by-part editing!)
+                        if root.text-editing && root.text-sel-visible && !root.text-all-selected : Rectangle {
+                            x: (root.text-sel-x - root.text-box-x) * fit-s * 1px;
+                            y: (root.text-sel-y - root.text-box-y) * fit-s * 1px;
+                            width: Math.max(2px, root.text-sel-w * fit-s * 1px);
+                            height: Math.max(10px, root.text-sel-h * fit-s * 1px);
+                            background: #0099ff55;
+                            border-radius: 2px;
+                        }
+
+                        // Crisp 1.5px blinking caret (vertical bar for H text, horizontal bar for V text)
                         if root.text-editing && root.text-caret-on : Rectangle {
                             x: (root.text-caret-x - root.text-box-x) * fit-s * 1px;
                             y: (root.text-caret-y0 - root.text-box-y) * fit-s * 1px;
-                            width: 1.5px;
-                            height: Math.max(12px, (root.text-caret-y1 - root.text-caret-y0) * fit-s * 1px);
+                            width: root.text-vertical ? Math.max(12px, (root.text-caret-x1 - root.text-caret-x) * fit-s * 1px) : 1.5px;
+                            height: root.text-vertical ? 1.5px : Math.max(12px, (root.text-caret-y1 - root.text-caret-y0) * fit-s * 1px);
                             background: #ffffff;
                             border-width: 0.5px;
                             border-color: #000000aa;
-                        }
-                    }
-
-                    // Photoshop-style + / - Selection Mode Indicator next to cursor
-                    if has-image && app-mode == 2 && canvas-wrap.cursor-in
-                        && (root.editor-tool == 1 || root.editor-tool == 2 || root.editor-tool == 3)
-                        && (root.canvas-mod-badge != 0 || root.editor-sel-mode == 1 || root.editor-sel-mode == 2) : Rectangle {
-                        x: canvas-wrap.cursor-x + 12px;
-                        y: canvas-wrap.cursor-y + 12px;
-                        width: 16px;
-                        height: 16px;
-                        border-radius: 3px;
-                        background: #14161be0;
-                        border-width: 1px;
-                        border-color: #ffffff88;
-                        Text {
-                            width: parent.width;
-                            height: parent.height;
-                            text: (root.canvas-mod-badge == 2 || (root.canvas-mod-badge == 0 && root.editor-sel-mode == 2)) ? "−" : "+";
-                            font-size: 13px;
-                            font-weight: 700;
-                            color: #ffffff;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
                         }
                     }
 
@@ -1813,29 +1892,51 @@ export component MainWindow inherits Window {
                         border-color: #ffffff55;
                         VectorIcon {
                             kind: root.editor-tool == 0 ? "select-move"
-                                : (root.editor-tool == 1 ? "marquee"
-                                : (root.editor-tool == 2 ? "lasso"
-                                : (root.editor-tool == 3 ? "wand"
+                                : (root.editor-tool == 1 ? (root.editor-sub-tool == 1 ? "circle" : "marquee")
+                                : (root.editor-tool == 2 ? (root.editor-sub-tool == 1 ? "poly-lasso" : (root.editor-sub-tool == 2 ? "mag-lasso" : "lasso"))
+                                : (root.editor-tool == 3 ? (root.editor-sub-tool == 1 ? "quick-select" : "wand")
                                 : (root.editor-tool == 4 ? "crop"
-                                : (root.editor-tool == 5 ? "eyedropper"
-                                : (root.editor-tool == 6 ? "heal"
-                                : (root.editor-tool == 7 ? "brush"
-                                : (root.editor-tool == 8 ? "stamp"
-                                : (root.editor-tool == 9 ? "history"
-                                : (root.editor-tool == 10 ? "eraser"
-                                : (root.editor-tool == 11 ? "fill"
-                                : (root.editor-tool == 12 ? "blur"
-                                : (root.editor-tool == 13 ? "tone"
+                                : (root.editor-tool == 5 ? (root.editor-sub-tool == 1 ? "ruler" : (root.editor-sub-tool == 2 ? "count" : "eyedropper"))
+                                : (root.editor-tool == 6 ? (root.editor-sub-tool == 1 ? "eye" : (root.editor-sub-tool == 3 ? "patch" : "heal"))
+                                : (root.editor-tool == 7 ? (root.editor-sub-tool == 1 ? "pencil" : (root.editor-sub-tool == 2 ? "color-replace" : (root.editor-sub-tool == 3 ? "mixer-brush" : "brush")))
+                                : (root.editor-tool == 8 ? (root.editor-sub-tool == 1 ? "pattern-stamp" : "stamp")
+                                : (root.editor-tool == 9 ? (root.editor-sub-tool == 1 ? "art-history" : "history")
+                                : (root.editor-tool == 10 ? (root.editor-sub-tool == 1 ? "wand" : (root.editor-sub-tool == 2 ? "bg-eraser" : "eraser"))
+                                : (root.editor-tool == 11 ? (root.editor-sub-tool == 1 ? "bucket" : "grad-linear")
+                                : (root.editor-tool == 12 ? (root.editor-sub-tool == 1 ? "sharpen" : (root.editor-sub-tool == 2 ? "smudge" : "blur"))
+                                : (root.editor-tool == 13 ? (root.editor-sub-tool == 1 ? "burn" : (root.editor-sub-tool == 2 ? "sponge" : "tone"))
                                 : (root.editor-tool == 14 ? "pen"
-                                : (root.editor-tool == 15 ? "text"
-                                : (root.editor-tool == 16 ? "path-select"
-                                : (root.editor-tool == 17 ? "shape"
+                                : (root.editor-tool == 15 ? ((root.editor-sub-tool == 1 || root.editor-sub-tool == 3) ? "type-v" : (root.editor-sub-tool == 2 ? "type-h" : "text"))
+                                : (root.editor-tool == 16 ? (root.editor-sub-tool == 1 ? "direct-select" : "path-select")
+                                : (root.editor-tool == 17 ? (root.editor-sub-tool == 1 ? "shape-round" : (root.editor-sub-tool == 2 ? "circle" : (root.editor-sub-tool == 3 ? "shape-tri" : (root.editor-sub-tool == 4 ? "shape-star" : (root.editor-sub-tool == 5 ? "shape-line" : "shape")))))
                                 : (root.editor-tool == 18 ? "hand"
                                 : (root.editor-tool == 19 ? "zoom-in"
                                 : (root.editor-tool == 20 ? "frame" : "rotate-view"))))))))))))))))))));
                             icon-size: 15px;
                             icon-color: #ffffff;
                             x: 4.5px; y: 4.5px;
+                        }
+                        // Live + / − selection modifier badge tucked cleanly beside the cursor icon!
+                        if (root.editor-tool == 1 || root.editor-tool == 2 || root.editor-tool == 3)
+                            && (root.canvas-mod-badge != 0 || root.editor-sel-mode == 1 || root.editor-sel-mode == 2) : Rectangle {
+                            x: 19px;
+                            y: 16px;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 3px;
+                            background: (root.canvas-mod-badge == 2 || (root.canvas-mod-badge == 0 && root.editor-sel-mode == 2)) ? #c62828ee : #1565c0ee;
+                            border-width: 1px;
+                            border-color: #ffffffcc;
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: (root.canvas-mod-badge == 2 || (root.canvas-mod-badge == 0 && root.editor-sel-mode == 2)) ? "−" : "+";
+                                font-size: 12px;
+                                font-weight: 700;
+                                color: #ffffff;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                         }
                     }
 
@@ -2129,20 +2230,51 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // ── Non-Destructive Edit Dock (Mode 2) ──
+                // ── Non-Destructive Edit Dock (Mode 2 — left edge resizable!) ──
                 if app-mode == 2 && has-image : Rectangle {
-                    width: 356px;
+                    width: Math.max(248px, Math.min(540px, root.editor-dock-w * 1px));
                     clip: true;
                     background: Theme.surface-bg;
 
-                    Rectangle { x: 0; width: 1px; background: Theme.border-subtle; }
+                    Rectangle { x: 0; width: 1px; background: dock-edge-ta.has-hover || dock-edge-ta.pressed ? Theme.accent : Theme.border-subtle; }
+                    // Retractable / resizable left-edge splitter handle (↔ col-resize cursor!)
+                    Rectangle {
+                        x: 0px; y: 0px;
+                        width: 7px;
+                        height: parent.height;
+                        z: 20;
+                        background: dock-edge-ta.has-hover || dock-edge-ta.pressed ? Theme.accent-soft : transparent;
+                        dock-edge-ta := TouchArea {
+                            mouse-cursor: col-resize;
+                            property <float> origin-w: 356.0;
+                            property <length> origin-abs-x: 0px;
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                    self.origin-w = root.editor-dock-w;
+                                    self.origin-abs-x = self.absolute-position.x + self.mouse-x;
+                                }
+                                if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                                    root.editor-dock-resized(root.editor-dock-w);
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    let dx = (self.absolute-position.x + self.mouse-x - self.origin-abs-x) / 1px;
+                                    root.editor-dock-w = Math.max(248.0, Math.min(540.0, self.origin-w - dx));
+                                }
+                            }
+                        }
+                    }
 
                     VerticalLayout {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
-                        padding: 12px;
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
                         spacing: 8px;
 
                         HorizontalLayout {
@@ -2186,11 +2318,11 @@ export component MainWindow inherits Window {
                         }
 
                         ScrollView {
-                            height: Math.max(96px, Math.min(Math.max(96px, parent.height - 360px), root.editor-split-top-h * 1px));
+                            height: Math.max(96px, Math.min(Math.max(96px, parent.height - 320px), root.editor-split-top-h * 1px));
                             horizontal-scrollbar-policy: always-off;
 
                             VerticalLayout {
-                                width: 304px;
+                                width: Math.max(210px, root.editor-dock-w * 1px - 40px);
                                 spacing: 14px;
                                 padding-bottom: 12px;
                                 alignment: start;
@@ -2340,72 +2472,37 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        ScrollView {
+                        // Pinned controls stay FIXED inside LayersPanel; ONLY layer rows scroll!
+                        if root.edit-bottom-tab == 0 : LayersPanel {
                             vertical-stretch: 1;
-                            horizontal-scrollbar-policy: always-off;
-
-                            VerticalLayout {
-                                width: 304px;
-                                spacing: 10px;
-                                padding-bottom: 14px;
-                                alignment: start;
-
-                                if root.edit-bottom-tab == 0 : LayersPanel {
-                                    layers: root.editor-layer-rows;
-                                    active-opacity: root.editor-layer-opacity;
-                                    active-blend: root.editor-layer-blend;
-                                    add-layer => { root.editor-add-layer(); }
-                                    dup-layer => { root.layer-dup(); }
-                                    del-layer => { root.layer-del(); }
-                                    flatten => { root.layer-flatten(); }
-                                    move-layer(d) => { root.layer-move(d); }
-                                    select-layer(i) => { root.layer-select(i); }
-                                    toggle-visibility(i) => { root.layer-toggle-vis(i); }
-                                    opacity-changed(v) => { root.layer-opacity-changed(v); }
-                                    cycle-blend => { root.layer-cycle-blend(); }
-                                }
-                                if root.edit-bottom-tab == 1 : HistoryPanel {
-                                    steps: root.editor-history-steps;
-                                    can-undo: root.editor-can-undo;
-                                    can-redo: root.editor-can-redo;
-                                    undo => { root.editor-undo(); }
-                                    redo => { root.editor-redo(); }
-                                }
+                            layers: root.editor-layer-rows;
+                            active-opacity: root.editor-layer-opacity;
+                            active-blend: root.editor-layer-blend;
+                            add-layer => { root.editor-add-layer(); }
+                            dup-layer => { root.layer-dup(); }
+                            del-layer => { root.layer-del(); }
+                            flatten => { root.layer-flatten(); }
+                            move-layer(d) => { root.layer-move(d); }
+                            reorder-layer(f, t) => { root.layer-reorder(f, t); }
+                            select-layer(i) => { root.layer-select(i); }
+                            toggle-visibility(i) => { root.layer-toggle-vis(i); }
+                            opacity-changed(v) => { root.layer-opacity-changed(v); }
+                            cycle-blend => { root.layer-cycle-blend(); }
+                            layer-context-menu(idx, locked, ax, ay) => {
+                                root.layer-menu-idx = idx;
+                                root.layer-menu-locked = locked;
+                                root.layer-menu-x = Math.max(8px, Math.min(root.width - 210px, ax));
+                                root.layer-menu-y = Math.max(44px, Math.min(root.height - 348px, ay));
+                                root.show-layer-menu = true;
                             }
                         }
-
-                        Rectangle { height: 1px; background: Theme.border-subtle; }
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            padding-top: 2px;
-                            cmp-btn := Rectangle {
-                                height: Theme.btn-h;
-                                horizontal-stretch: 1;
-                                border-radius: Theme.r-md;
-                                border-width: 1px;
-                                border-color: root.compare-original ? Theme.accent : Theme.border-subtle;
-                                background: cmp-touch.pressed ? Theme.pressed-bg : (cmp-touch.has-hover ? Theme.hover-bg : Theme.card-bg);
-                                Text {
-                                    text: root.compare-original ? "Original" : "Compare";
-                                    font-size: 13px * Theme.font-scale; font-weight: 500;
-                                    color: root.compare-original ? Theme.accent : Theme.text-primary;
-                                    horizontal-alignment: center; vertical-alignment: center;
-                                }
-                                cmp-touch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    pointer-event(ev) => {
-                                        if (ev.kind == PointerEventKind.down) { root.edit-compare-changed(true); }
-                                        if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) { root.edit-compare-changed(false); }
-                                    }
-                                }
-                            }
-                            PrimaryBtn {
-                                horizontal-stretch: 1;
-                                icon: "save";
-                                label: "Save Copy";
-                                clicked => { root.edit-save-copy(); }
-                            }
+                        if root.edit-bottom-tab == 1 : HistoryPanel {
+                            vertical-stretch: 1;
+                            steps: root.editor-history-steps;
+                            can-undo: root.editor-can-undo;
+                            can-redo: root.editor-can-redo;
+                            undo => { root.editor-undo(); }
+                            redo => { root.editor-redo(); }
                         }
                     }
                 }
@@ -4687,13 +4784,59 @@ export component MainWindow inherits Window {
         }
     }
 
+    Timer {
+        interval: 140ms;
+        running: root.app-mode == 2 && root.has-sel-ants;
+        triggered => {
+            root.ants-phase = Math.mod(root.ants-phase + 1, 1024);
+            root.ants-tick(root.ants-phase);
+        }
+    }
+
+    // ─────────────────── Layer Context Menu ───────────────────
+    if root.show-layer-menu : Rectangle {
+        z: 96;
+        TouchArea {
+            scroll-event(_) => { return accept; }
+            clicked => { root.show-layer-menu = false; }
+        }
+        Rectangle {
+            x: root.layer-menu-x;
+            y: root.layer-menu-y;
+            width: 202px;
+            height: lm-col.preferred-height + 12px;
+            border-radius: Theme.r-lg;
+            background: Theme.effective-dark ? #1f1f24 : #ffffff;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 6px;
+            lm-col := VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                MenuOption { label: "New Layer"; clicked => { root.show-layer-menu = false; root.editor-add-layer(); } }
+                MenuOption { label: "Duplicate Layer"; clicked => { root.show-layer-menu = false; root.layer-dup(); } }
+                MenuOption { label: "Delete Layer"; clicked => { root.show-layer-menu = false; root.layer-del(); } }
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+                MenuOption { label: "Move Layer Up"; clicked => { root.show-layer-menu = false; root.layer-move(1); } }
+                MenuOption { label: "Move Layer Down"; clicked => { root.show-layer-menu = false; root.layer-move(-1); } }
+                MenuOption { label: "Toggle Visibility"; clicked => { let idx = root.layer-menu-idx; root.show-layer-menu = false; root.layer-toggle-vis(idx); } }
+                MenuOption { label: "Cycle Blend Mode"; clicked => { root.show-layer-menu = false; root.layer-cycle-blend(); } }
+                MenuOption { label: root.layer-menu-locked ? "Unlock Layer" : "Lock Layer"; clicked => { let idx = root.layer-menu-idx; root.show-layer-menu = false; root.layer-toggle-lock(idx); } }
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+                MenuOption { label: "Flatten Image (Ctrl+E)"; clicked => { root.show-layer-menu = false; root.layer-flatten(); } }
+            }
+        }
+    }
+
     // ─────────────────── Tool Preset Reset Popover ───────────────────
     if root.show-tool-preset-menu : Rectangle {
         z: 94;
         TouchArea { clicked => { root.show-tool-preset-menu = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: 8px;
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 178px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 80px, root.opt-pop-y));
             pop-width: 170px;
             height: self.preferred-height;
             VerticalLayout {
@@ -4736,8 +4879,8 @@ export component MainWindow inherits Window {
             clicked => { root.show-font-picker = false; key-handler.focus(); }
         }
         OptionsPopover {
-            pop-x: 180px;
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 318px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 160px, root.opt-pop-y));
             pop-width: 310px;
             height: Math.min(460px, parent.height - 115px);
             clip: true;
@@ -4870,8 +5013,8 @@ export component MainWindow inherits Window {
         z: 94;
         TouchArea { clicked => { root.show-style-picker = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: 324px;
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 176px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 120px, root.opt-pop-y));
             pop-width: 168px;
             height: Math.min(340px, self.preferred-height);
             VerticalLayout {
@@ -4904,8 +5047,8 @@ export component MainWindow inherits Window {
         z: 94;
         TouchArea { clicked => { root.show-size-picker = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: 432px;
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 118px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 268px, root.opt-pop-y));
             pop-width: 110px;
             height: 260px;
             clip: true;
@@ -4944,8 +5087,8 @@ export component MainWindow inherits Window {
         z: 94;
         TouchArea { clicked => { root.show-aa-picker = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: 528px;
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 140px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 150px, root.opt-pop-y));
             pop-width: 132px;
             height: self.preferred-height;
             VerticalLayout {
@@ -4984,8 +5127,8 @@ export component MainWindow inherits Window {
         z: 94;
         TouchArea { clicked => { root.show-text-res-picker = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: 616px;
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 256px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 260px, root.opt-pop-y));
             pop-width: 248px;
             height: self.preferred-height;
             VerticalLayout {
@@ -5058,8 +5201,8 @@ export component MainWindow inherits Window {
         z: 94;
         TouchArea { clicked => { root.show-warp-dialog = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: Math.min(root.width - 310px, 640px);
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 300px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 340px, root.opt-pop-y));
             pop-width: 292px;
             height: self.preferred-height;
             TouchArea {}
@@ -5140,8 +5283,8 @@ export component MainWindow inherits Window {
         z: 94;
         TouchArea { clicked => { root.show-char-panel = false; key-handler.focus(); } }
         OptionsPopover {
-            pop-x: Math.min(root.width - 310px, 680px);
-            pop-y: 94px;
+            pop-x: Math.max(8px, Math.min(root.width - 306px, root.opt-pop-x));
+            pop-y: Math.max(44px, Math.min(root.height - 300px, root.opt-pop-y));
             pop-width: 298px;
             height: self.preferred-height;
             TouchArea {}

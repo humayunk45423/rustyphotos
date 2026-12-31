@@ -423,6 +423,10 @@ export component EditorOptionsBar inherits Rectangle {
     in-out property <bool> show-char-panel: false;
     in-out property <bool> show-tool-preset-menu: false;
     in property <bool> is-fullscreen: false;
+    in property <bool> compare-original: false;
+    callback set-popover-anchor(length, length);
+    callback toggle-compare(bool);
+    callback save-copy;
     callback text-param-changed;
     callback text-open-font-picker;
     callback text-open-style-picker;
@@ -474,14 +478,20 @@ export component EditorOptionsBar inherits Rectangle {
         spacing: 6px;
         alignment: start;
 
-        OptionsDropdown {
+        preset-btn := OptionsDropdown {
             value: root.active-tool-name;
-            field-width: 108px;
+            field-width: 92px;
             open: root.show-tool-preset-menu;
             tooltip: "Tool Preset · Right-click to Reset";
             y: (parent.height - self.height) / 2;
-            clicked => { root.toggle-tool-preset-menu(); }
-            right-clicked => { root.toggle-tool-preset-menu(); }
+            clicked => {
+                root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                root.toggle-tool-preset-menu();
+            }
+            right-clicked => {
+                root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                root.toggle-tool-preset-menu();
+            }
         }
         OptionsSeparator { y: (parent.height - self.height) / 2; }
 
@@ -845,7 +855,7 @@ export component EditorOptionsBar inherits Rectangle {
             OptionsIconBtn { icon: "close"; label: "Clear"; danger: true; tooltip: "Clear Pen Anchors"; y: (parent.height - self.height) / 2; clicked => { root.pen-action(2); } }
         }
         if !root.free-transform-active && active-tool == 15 : HorizontalLayout {
-            spacing: 6px;
+            spacing: 4px;
             alignment: start;
 
             OptionsIconGroup {
@@ -865,14 +875,14 @@ export component EditorOptionsBar inherits Rectangle {
                 }
                 OptionsGroupSeg {
                     icon: "marquee";
-                    label: "H Mask";
+                    label: "HM";
                     tooltip: "Horizontal Type Mask (Selection)";
                     selected: root.sub-tool == 2;
                     clicked => { root.sub-tool = 2; root.text-vertical = false; root.text-param-changed(); }
                 }
                 OptionsGroupSeg {
                     icon: "marquee";
-                    label: "V Mask";
+                    label: "VM";
                     tooltip: "Vertical Type Mask (Selection)";
                     selected: root.sub-tool == 3;
                     is-last: true;
@@ -882,27 +892,33 @@ export component EditorOptionsBar inherits Rectangle {
 
             OptionsSeparator { y: (parent.height - self.height) / 2; }
 
-            OptionsDropdown {
+            font-btn := OptionsDropdown {
                 value: root.text-font-family;
-                field-width: 138px;
+                field-width: 110px;
                 open: root.show-font-picker;
                 tooltip: "Font Family";
                 y: (parent.height - self.height) / 2;
-                clicked => { root.text-open-font-picker(); }
+                clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-font-picker();
+                }
             }
 
-            OptionsDropdown {
+            style-btn := OptionsDropdown {
                 value: root.text-font-style;
-                field-width: 96px;
+                field-width: 76px;
                 open: root.show-style-picker;
                 tooltip: "Font Style";
                 y: (parent.height - self.height) / 2;
-                clicked => { root.text-open-style-picker(); }
+                clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-style-picker();
+                }
             }
 
             OptionsSeparator { y: (parent.height - self.height) / 2; }
 
-            OptionsNumberField {
+            size-btn := OptionsNumberField {
                 label: "T";
                 unit: "pt";
                 value <=> root.text-size-px;
@@ -911,32 +927,41 @@ export component EditorOptionsBar inherits Rectangle {
                 step: 1.0;
                 has-dropdown: true;
                 open: root.show-size-picker;
-                field-width: 84px;
+                field-width: 70px;
                 tooltip: "Font Size (scrub, type, wheel, or ▾ presets)";
                 y: (parent.height - self.height) / 2;
                 value-committed(v) => { root.text-size-px = v; root.text-param-changed(); }
-                dropdown-clicked => { root.text-open-size-picker(); }
+                dropdown-clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-size-picker();
+                }
                 release-focus => { root.release-focus(); }
             }
 
             OptionsSeparator { y: (parent.height - self.height) / 2; }
 
-            OptionsDropdown {
+            aa-btn := OptionsDropdown {
                 value: root.text-aa-label;
-                field-width: 82px;
+                field-width: 84px;
                 open: root.show-aa-picker;
                 tooltip: "Anti-aliasing Method";
                 y: (parent.height - self.height) / 2;
-                clicked => { root.text-open-aa-picker(); }
+                clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-aa-picker();
+                }
             }
 
-            OptionsDropdown {
+            res-btn := OptionsDropdown {
                 value: root.text-render-label;
-                field-width: 98px;
+                field-width: 76px;
                 open: root.show-text-res-picker;
                 tooltip: "Text Mode: Vector (Crisp) or Raster Resolution";
                 y: (parent.height - self.height) / 2;
-                clicked => { root.text-open-res-picker(); }
+                clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-res-picker();
+                }
             }
 
             OptionsSeparator { y: (parent.height - self.height) / 2; }
@@ -974,22 +999,26 @@ export component EditorOptionsBar inherits Rectangle {
                 clicked => { root.text-open-color(false); }
             }
 
-            OptionsIconBtn {
+            warp-btn := OptionsIconBtn {
                 icon: "warp-" + root.text-warp;
-                label: "Warp";
                 active: root.text-warp != 0 || root.show-warp-dialog;
                 tooltip: "Create Warped Text";
                 y: (parent.height - self.height) / 2;
-                clicked => { root.text-open-warp-dialog(); }
+                clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-warp-dialog();
+                }
             }
 
-            OptionsIconBtn {
+            char-btn := OptionsIconBtn {
                 icon: "char-panel";
-                label: "Char";
                 active: root.show-char-panel;
                 tooltip: "Toggle Character and Paragraph Panels";
                 y: (parent.height - self.height) / 2;
-                clicked => { root.text-open-char-panel(); }
+                clicked => {
+                    root.set-popover-anchor(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    root.text-open-char-panel();
+                }
             }
         }
         if !root.free-transform-active && active-tool == 17 : HorizontalLayout {
@@ -1079,6 +1108,44 @@ export component EditorOptionsBar inherits Rectangle {
             tooltip: "Commit Text Layer (Ctrl+Enter)";
             y: (parent.height - self.height) / 2;
             clicked => { root.text-commit(); }
+        }
+
+        OptionsSeparator { y: (parent.height - self.height) / 2; }
+
+        cmp-pill := Rectangle {
+            height: 30px;
+            width: 74px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: root.compare-original ? Theme.accent : (cmp-ta.has-hover ? Theme.border-strong : Theme.border-subtle);
+            background: root.compare-original ? Theme.accent-soft : (cmp-ta.pressed ? Theme.pressed-bg : (cmp-ta.has-hover ? Theme.hover-bg : Theme.card-bg));
+            Text {
+                text: root.compare-original ? "Original" : "Compare";
+                font-size: 11px;
+                font-weight: root.compare-original ? 600 : 500;
+                color: root.compare-original ? Theme.accent : Theme.text-primary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+            cmp-ta := TouchArea {
+                mouse-cursor: pointer;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) { root.toggle-compare(true); }
+                    if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) { root.toggle-compare(false); }
+                }
+            }
+        }
+
+        OptionsIconBtn {
+            icon: "save";
+            label: "Save Copy";
+            primary: true;
+            tooltip: "Save Copy (originals are never modified)";
+            y: (parent.height - self.height) / 2;
+            clicked => { root.save-copy(); }
         }
     }
 }

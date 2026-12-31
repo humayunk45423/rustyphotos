@@ -170,6 +170,7 @@ export component OptionsGroupSeg inherits Rectangle {
 
     width: label != "" ? Math.max(seg-width, (icon != "" ? 20px : 0px) + lbl.preferred-width + 16px) : seg-width;
     height: 30px;
+    z: selected ? 5 : (ta.has-hover ? 2 : 0);
     background: selected ? Theme.accent-soft : (ta.has-hover ? Theme.hover-bg : Theme.card-bg);
     border-width: 1px;
     border-color: selected ? Theme.accent : Theme.border-subtle;
